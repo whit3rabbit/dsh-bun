@@ -1,0 +1,207 @@
+name: Upstream Sync & Release Watcher
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  sync-evinelias:
+    name: Sync evinelias/dsh-bun -> master
+    if: github.event_name != 'push' && github.repository != 'deepseek-ai/deepseek-harness' && github.repository != 'evinelias/dsh-bun'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - name: Sync from evinelias/dsh-bun
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          SYNC_BRANCH: sync/evinelias-master
+          CONFLICT_TITLE: '[Upstream Sync Conflict] evinelias/dsh-bun'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add evinelias https://github.com/evinelias/dsh-bun.git || git remote set-url evinelias https://github.com/evinelias/dsh-bun.git
+          git fetch evinelias master --tags
+
+          BEHIND_COUNT="$(git rev-list --count HEAD..evinelias/master)"
+          if [ "$BEHIND_COUNT" -eq 0 ]; then
+            echo "master is already up to date with evinelias/dsh-bun."
+            exit 0
+          fi
+
+          COMMITS="$(git log --oneline -n 20 HEAD..evinelias/master)"
+          LATEST_TAG="$(git tag --list 'v*' --merged evinelias/master --sort=-creatordate | head -n 1 || true)"
+
+          git checkout -B "$SYNC_BRANCH" HEAD
+          if git merge --no-edit evinelias/master; then
+            bun install
+            bun scripts/generate-builtin-registry.ts
+            if [ -n "$(git status --porcelain)" ]; then
+              git add -A
+              git commit -m "chore(sync): refresh lockfile and builtin registry"
+            fi
+            git push --force-with-lease origin "$SYNC_BRANCH"
+
+            PR_TITLE="chore(sync): merge evinelias/dsh-bun master (${BEHIND_COUNT} commits)"
+            PR_BODY="$(printf "Automated sync of \`evinelias/dsh-bun\` \`master\` into \`master\`.\n\n- **New commits:** %s\n- **Latest \`evinelias\` tag:** %s\n\n\`\`\`text\n%s\n\`\`\`\n" "$BEHIND_COUNT" "${LATEST_TAG:-none}" "$COMMITS")"
+
+            EXISTING_PR="$(gh pr list --state open --base master --head "$SYNC_BRANCH" --json number --jq '.[0].number // empty')"
+            if [ -n "$EXISTING_PR" ]; then
+              gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body "$PR_BODY"
+            else
+              gh pr create --base master --head "$SYNC_BRANCH" --title "$PR_TITLE" --body "$PR_BODY"
+            fi
+          else
+            CONFLICTS="$(git diff --name-only --diff-filter=U)"
+            git merge --abort || true
+
+            ISSUE_BODY="$(printf "Automated merge of \`evinelias/dsh-bun\` \`master\` (%s new commits, latest tag: %s) into \`master\` encountered conflicts.\n\n### Conflicting files\n\`\`\`text\n%s\n\`\`\`\n\n### Incoming commits\n\`\`\`text\n%s\n\`\`\`\n" "$BEHIND_COUNT" "${LATEST_TAG:-none}" "$CONFLICTS" "$COMMITS")"
+
+            EXISTING_ISSUE="$(gh issue list --state open --limit 50 --json number,title --jq ".[] | select(.title == \"${CONFLICT_TITLE}\") | .number" | head -n 1 || true)"
+            if [ -n "$EXISTING_ISSUE" ]; then
+              gh issue comment "$EXISTING_ISSUE" --body "$ISSUE_BODY"
+            else
+              gh issue create --title "$CONFLICT_TITLE" --body "$ISSUE_BODY"
+            fi
+            exit 1
+          fi
+
+  watch-deepseek-releases:
+    name: Watch deepseek-ai/deepseek-harness releases
+    if: github.event_name != 'push' && github.repository != 'deepseek-ai/deepseek-harness' && github.repository != 'evinelias/dsh-bun'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 1
+
+      - name: Check latest upstream DeepSeek Harness release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          LOCAL_VER="$(jq -r '.version' package.json)"
+          RELEASE_JSON="$(gh api repos/deepseek-ai/deepseek-harness/releases --jq '.[0]')"
+          TAG="$(echo "$RELEASE_JSON" | jq -r '.tag_name')"
+          URL="$(echo "$RELEASE_JSON" | jq -r '.html_url')"
+          PUBLISHED_AT="$(echo "$RELEASE_JSON" | jq -r '.published_at')"
+          PRERELEASE="$(echo "$RELEASE_JSON" | jq -r '.prerelease')"
+
+          if [ -z "$TAG" ] || [ "$TAG" = "null" ]; then
+            echo "No releases found on deepseek-ai/deepseek-harness."
+            exit 0
+          fi
+
+          UPSTREAM_VER="${TAG#dsh-v}"
+          UPSTREAM_VER="${UPSTREAM_VER#v}"
+
+          echo "Local version:    $LOCAL_VER"
+          echo "Upstream release: $TAG (normalized: $UPSTREAM_VER, prerelease: $PRERELEASE)"
+
+          if [ "$UPSTREAM_VER" = "$LOCAL_VER" ]; then
+            echo "Local version matches latest upstream release."
+            exit 0
+          fi
+
+          ISSUE_TITLE="[Upstream Release] deepseek-ai/deepseek-harness ${TAG}"
+          ALREADY_OPENED="$(gh issue list --state all --limit 50 --json title --jq ".[] | select(.title == \"${ISSUE_TITLE}\") | .title" | head -n 1 || true)"
+          if [ -n "$ALREADY_OPENED" ]; then
+            echo "Issue already exists for ${TAG}; skipping."
+            exit 0
+          fi
+
+          EVIN_VER="$(gh api repos/evinelias/dsh-bun/contents/package.json --jq '.content' | base64 -d | jq -r '.version' || echo 'unknown')"
+          EVIN_TAG="$(gh api repos/evinelias/dsh-bun/releases --jq '.[0].tag_name // "none"' || echo 'unknown')"
+
+          ISSUE_BODY="$(printf "A newer release of \`deepseek-ai/deepseek-harness\` is available.\n\n| Repository | Version / Tag |\n| :--- | :--- |\n| \`%s\` (\`master\`) | \`%s\` |\n| \`evinelias/dsh-bun\` (\`master\`) | \`%s\` (latest release: \`%s\`) |\n| \`deepseek-ai/deepseek-harness\` | \`%s\` (prerelease: \`%s\`, published: \`%s\`) |\n\n- **Release URL:** %s\n\n### Next steps\n- Wait for \`evinelias/dsh-bun\` to port \`%s\` (auto-synced by \`sync-evinelias\`), or port directly from upstream using \`bun run scripts/sync-upstream.ts\`.\n" "${GITHUB_REPOSITORY}" "$LOCAL_VER" "$EVIN_VER" "$EVIN_TAG" "$TAG" "$PRERELEASE" "$PUBLISHED_AT" "$URL" "$TAG")"
+
+          gh issue create --title "$ISSUE_TITLE" --body "$ISSUE_BODY"
+
+  sync-privacy:
+    name: Sync master -> privacy
+    if: github.repository != 'deepseek-ai/deepseek-harness' && github.repository != 'evinelias/dsh-bun'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Merge master into privacy PR branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          SYNC_BRANCH: sync/privacy-from-master
+          CONFLICT_TITLE: '[Privacy Sync Conflict] master -> privacy'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git ls-remote --exit-code --heads origin privacy >/dev/null 2>&1; then
+            echo "origin/privacy does not exist yet; skipping sync."
+            exit 0
+          fi
+
+          git fetch origin master privacy
+          BEHIND_COUNT="$(git rev-list --count origin/privacy..origin/master)"
+          if [ "$BEHIND_COUNT" -eq 0 ]; then
+            echo "privacy is already up to date with master."
+            exit 0
+          fi
+
+          COMMITS="$(git log --oneline -n 20 origin/privacy..origin/master)"
+
+          git checkout -B "$SYNC_BRANCH" origin/privacy
+          if git merge --no-edit origin/master; then
+            git push --force-with-lease origin "$SYNC_BRANCH"
+
+            PR_TITLE="chore(sync): merge master into privacy (${BEHIND_COUNT} commits)"
+            PR_BODY="$(printf "Automated sync of \`master\` into \`privacy\`.\n\n- **New commits:** %s\n\n\`\`\`text\n%s\n\`\`\`\n" "$BEHIND_COUNT" "$COMMITS")"
+
+            EXISTING_PR="$(gh pr list --state open --base privacy --head "$SYNC_BRANCH" --json number --jq '.[0].number // empty')"
+            if [ -n "$EXISTING_PR" ]; then
+              gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body "$PR_BODY"
+            else
+              gh pr create --base privacy --head "$SYNC_BRANCH" --title "$PR_TITLE" --body "$PR_BODY"
+            fi
+          else
+            CONFLICTS="$(git diff --name-only --diff-filter=U)"
+            git merge --abort || true
+
+            ISSUE_BODY="$(printf "Automated merge of \`master\` (%s new commits) into \`privacy\` encountered conflicts.\n\n### Conflicting files\n\`\`\`text\n%s\n\`\`\`\n\n### Incoming commits\n\`\`\`text\n%s\n\`\`\`\n" "$BEHIND_COUNT" "$CONFLICTS" "$COMMITS")"
+
+            EXISTING_ISSUE="$(gh issue list --state open --limit 50 --json number,title --jq ".[] | select(.title == \"${CONFLICT_TITLE}\") | .number" | head -n 1 || true)"
+            if [ -n "$EXISTING_ISSUE" ]; then
+              gh issue comment "$EXISTING_ISSUE" --body "$ISSUE_BODY"
+            else
+              gh issue create --title "$CONFLICT_TITLE" --body "$ISSUE_BODY"
+            fi
+            exit 1
+          fi
