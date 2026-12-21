@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-read-aloud",
   "description": "Experimental paced read-aloud of assistant replies for browser clients",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -15,6 +15,7 @@
   "types": "lib/types/index.d.ts",
   "exports": {
     ".": {
+      "bun": "./src/index.ts",
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
     },
@@ -22,6 +23,7 @@
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./types": {
+      "bun": "./src/types.ts",
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
     },

@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-session-auto-resume",
   "description": "Resume the Sessions a Host restart interrupted, asking first when the previous Host process stopped soon after starting",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-rc.4",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -16,10 +16,12 @@
   "types": "lib/types/index.d.ts",
   "exports": {
     ".": {
+      "bun": "./src/index.ts",
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
     },
     "./client": {
+      "bun": "./src/client/index.ts",
       "types": "./lib/types/client/index.d.ts",
       "default": "./lib/client.js"
     },

@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-script-realm-iframe",
   "description": "Optional iframe ScriptRealm provider",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -20,6 +20,7 @@
       "default": "./lib/index.js"
     },
     "./client": {
+      "bun": "./src/client/index.ts",
       "types": "./lib/types/client/index.d.ts",
       "default": "./lib/client.js"
     },
