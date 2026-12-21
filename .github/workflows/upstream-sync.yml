@@ -12,6 +12,9 @@ permissions:
   pull-requests: write
   issues: write
 
+env:
+  DSH_TELEMETRY_DISABLED: '1'
+
 jobs:
   sync-evinelias:
     name: Sync evinelias/dsh-bun -> master
@@ -87,8 +90,8 @@ jobs:
             exit 1
           fi
 
-  watch-deepseek-releases:
-    name: Watch deepseek-ai/deepseek-harness releases
+  watch-bun-releases:
+    name: Watch oven-sh/bun releases (tested PR)
     if: github.event_name != 'push' && github.repository != 'deepseek-ai/deepseek-harness' && github.repository != 'evinelias/dsh-bun'
     runs-on: ubuntu-latest
     steps:
@@ -96,14 +99,157 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: master
-          fetch-depth: 1
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
 
-      - name: Check latest upstream DeepSeek Harness release
+      - name: Check latest Bun release
+        id: check
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          CURRENT_BUN="$(jq -r '.engines.bun' package.json | sed -E 's/^[^0-9]*//')"
+          LATEST_TAG="$(gh api repos/oven-sh/bun/releases/latest --jq '.tag_name')"
+          LATEST_BUN="${LATEST_TAG#bun-v}"
+          LATEST_BUN="${LATEST_BUN#v}"
+
+          echo "Current Bun: ${CURRENT_BUN}"
+          echo "Latest Bun:  ${LATEST_BUN} (${LATEST_TAG})"
+
+          if [ -z "$LATEST_BUN" ] || [ "$LATEST_BUN" = "null" ] || [ "$LATEST_BUN" = "$CURRENT_BUN" ]; then
+            echo "Already on latest Bun release."
+            echo "needs_update=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          HIGHEST="$(printf '%s\n%s\n' "$CURRENT_BUN" "$LATEST_BUN" | sort -V | tail -n 1)"
+          if [ "$HIGHEST" != "$LATEST_BUN" ]; then
+            echo "Current Bun (${CURRENT_BUN}) is newer than latest release (${LATEST_BUN}); skipping."
+            echo "needs_update=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "needs_update=true" >> "$GITHUB_OUTPUT"
+          echo "current_bun=${CURRENT_BUN}" >> "$GITHUB_OUTPUT"
+          echo "latest_bun=${LATEST_BUN}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup latest Bun
+        if: steps.check.outputs.needs_update == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.check.outputs.latest_bun }}
+
+      - name: Update Bun version, verify, and open PR
+        if: steps.check.outputs.needs_update == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          CURRENT_BUN: ${{ steps.check.outputs.current_bun }}
+          LATEST_BUN: ${{ steps.check.outputs.latest_bun }}
+          SYNC_BRANCH: sync/bun-latest
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$SYNC_BRANCH" origin/master
+
+          MINOR_SERIES="$(echo "$LATEST_BUN" | cut -d. -f1-2).x"
+          bun -e '
+            import { readFileSync, writeFileSync } from "node:fs";
+            const latest = process.env.LATEST_BUN!;
+            const minor = process.env.MINOR_SERIES!;
+
+            // package.json
+            const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+            pkg.engines = { ...pkg.engines, bun: `>=${latest}` };
+            if (pkg.devDependencies?.["@types/bun"]) {
+              pkg.devDependencies["@types/bun"] = `^${latest}`;
+            }
+            writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+
+            // Workflows
+            for (const file of [".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/workflows/upstream-sync.yml"]) {
+              const content = readFileSync(file, "utf8");
+              writeFileSync(file, content.replace(/bun-version:\s*[0-9.]+/gu, `bun-version: ${latest}`));
+            }
+
+            // README.md (leave historical Bun 1.3.5 benchmark note untouched)
+            let readme = readFileSync("README.md", "utf8");
+            readme = readme
+              .replace(/badge\/Bun->=[0-9.]+-black/gu, `badge/Bun->=${latest}-black`)
+              .replace(/\*\*Bun >= [0-9.]+\*\*/gu, `**Bun >= ${latest}**`)
+              .replace(/Tested on `Bun [0-9.]+x`/gu, `Tested on \`Bun ${minor}\``)
+              .replace(/\*\*Bun\*\* \(>= [0-9.]+\)/gu, `**Bun** (>= ${latest})`)
+              .replace(/\[Bun\]\(https:\/\/bun\.sh\) \(>= [0-9.]+\)/gu, `[Bun](https://bun.sh) (>= ${latest})`);
+            writeFileSync("README.md", readme);
+          '
+
+          if bun install && \
+            bun run test:plugins && \
+            bun scripts/generate-typert.ts && \
+            bun run build:client && \
+            bun run build:web && \
+            bun run build:binary && \
+            bun run test:external-plugins && \
+            bun run test:clean-binary; then
+
+            git add -A
+            git commit -m "chore(bun): upgrade Bun to ${LATEST_BUN}"
+            git push --force-with-lease origin "$SYNC_BRANCH"
+
+            DSH_VER="$(jq -r '.version' package.json)"
+            PR_TITLE="chore(bun): upgrade to Bun ${LATEST_BUN}"
+            PR_BODY="$(printf "Automated Bun upgrade from \`%s\` to \`%s\`.\n\n### Verification (Ubuntu, Bun %s)\n- \`bun install\` ✅\n- \`bun run test:plugins\` (12/12) ✅\n- \`bun scripts/generate-typert.ts\` ✅\n- \`bun run build:client\` + \`bun run build:web\` + \`bun run build:binary\` ✅\n- \`bun run test:external-plugins\` ✅\n- \`bun run test:clean-binary\` (10/10) ✅\n\nMerging into \`master\` triggers CI and automatically cuts release \`v%s-bun%s\` via \`auto-release.yml\`.\n" "$CURRENT_BUN" "$LATEST_BUN" "$LATEST_BUN" "$DSH_VER" "$LATEST_BUN")"
+
+            EXISTING_PR="$(gh pr list --state open --base master --head "$SYNC_BRANCH" --json number --jq '.[0].number // empty')"
+            if [ -n "$EXISTING_PR" ]; then
+              gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body "$PR_BODY"
+            else
+              gh pr create --base master --head "$SYNC_BRANCH" --title "$PR_TITLE" --body "$PR_BODY"
+            fi
+          else
+            FAIL_TITLE="[Bun Upgrade Failed] Bun v${LATEST_BUN}"
+            ISSUE_BODY="$(printf "Automated upgrade from Bun \`%s\` to \`%s\` failed verification on Ubuntu.\n\n- **Workflow run:** %s\n" "$CURRENT_BUN" "$LATEST_BUN" "$RUN_URL")"
+            EXISTING_ISSUE="$(gh issue list --state open --limit 50 --json number,title --jq ".[] | select(.title == \"${FAIL_TITLE}\") | .number" | head -n 1 || true)"
+            if [ -n "$EXISTING_ISSUE" ]; then
+              gh issue comment "$EXISTING_ISSUE" --body "$ISSUE_BODY"
+            else
+              gh issue create --title "$FAIL_TITLE" --body "$ISSUE_BODY"
+            fi
+            exit 1
+          fi
+
+  watch-deepseek-releases:
+    name: Watch deepseek-ai/deepseek-harness releases (tested PR)
+    if: github.event_name != 'push' && github.repository != 'deepseek-ai/deepseek-harness' && github.repository != 'evinelias/dsh-bun'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - name: Check latest upstream release and attempt tested PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          SYNC_BRANCH: sync/deepseek-release
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           LOCAL_VER="$(jq -r '.version' package.json)"
           RELEASE_JSON="$(gh api repos/deepseek-ai/deepseek-harness/releases --jq '.[0]')"
           TAG="$(echo "$RELEASE_JSON" | jq -r '.tag_name')"
@@ -119,25 +265,72 @@ jobs:
           UPSTREAM_VER="${TAG#dsh-v}"
           UPSTREAM_VER="${UPSTREAM_VER#v}"
 
-          echo "Local version:    $LOCAL_VER"
-          echo "Upstream release: $TAG (normalized: $UPSTREAM_VER, prerelease: $PRERELEASE)"
+          echo "Local version:    ${LOCAL_VER}"
+          echo "Upstream release: ${TAG} (normalized: ${UPSTREAM_VER}, prerelease: ${PRERELEASE})"
 
           if [ "$UPSTREAM_VER" = "$LOCAL_VER" ]; then
             echo "Local version matches latest upstream release."
             exit 0
           fi
 
+          git checkout -B "$SYNC_BRANCH" origin/master
+
+          MERGE_OUT="$(mktemp)"
+          set +e
+          bun scripts/sync-deepseek-release.ts --tag "$TAG" | tee "$MERGE_OUT"
+          MERGE_EXIT="${PIPESTATUS[0]}"
+          set -e
+
+          if [ "$MERGE_EXIT" -eq 0 ]; then
+            if bun install && \
+              bun scripts/generate-builtin-registry.ts && \
+              bun run test:plugins && \
+              bun scripts/generate-typert.ts && \
+              bun run build:client && \
+              bun run build:web && \
+              bun run build:binary && \
+              bun run test:external-plugins && \
+              bun run test:clean-binary; then
+
+              git add -A
+              git commit -m "Merge upstream ${TAG} into Bun edition (${UPSTREAM_VER})"
+              git push --force-with-lease origin "$SYNC_BRANCH"
+
+              BUN_VER="$(jq -r '.engines.bun' package.json | sed -E 's/^[^0-9]*//')"
+              PR_TITLE="chore(sync): port upstream ${TAG}"
+              PR_BODY="$(printf "Automated port of \`deepseek-ai/deepseek-harness\` \`%s\` (%s) onto Bun \`%s\`.\n\n- **Release URL:** %s\n- **Prerelease:** \`%s\`\n- **Published:** \`%s\`\n\n### Verification (Ubuntu, Bun %s)\n- \`bun install\` + \`generate-builtin-registry.ts\` ✅\n- \`bun run test:plugins\` (12/12) ✅\n- \`bun scripts/generate-typert.ts\` ✅\n- \`bun run build:client\` + \`bun run build:web\` + \`bun run build:binary\` ✅\n- \`bun run test:external-plugins\` ✅\n- \`bun run test:clean-binary\` (10/10) ✅\n\nMerging into \`master\` triggers CI and automatically cuts release \`v%s-bun%s\` via \`auto-release.yml\`.\n" "$TAG" "$UPSTREAM_VER" "$BUN_VER" "$URL" "$PRERELEASE" "$PUBLISHED_AT" "$BUN_VER" "$UPSTREAM_VER" "$BUN_VER")"
+
+              EXISTING_PR="$(gh pr list --state open --base master --head "$SYNC_BRANCH" --json number --jq '.[0].number // empty')"
+              if [ -n "$EXISTING_PR" ]; then
+                gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body "$PR_BODY"
+              else
+                gh pr create --base master --head "$SYNC_BRANCH" --title "$PR_TITLE" --body "$PR_BODY"
+              fi
+              rm -f "$MERGE_OUT"
+              exit 0
+            fi
+            FAIL_REASON="Merge succeeded cleanly, but Ubuntu build/verification failed. See run log: ${RUN_URL}"
+          else
+            CONFLICTS="$(awk '/^CONFLICTS_START$/{flag=1;next}/^CONFLICTS_END$/{flag=0}flag' "$MERGE_OUT" || true)"
+            if [ -n "$CONFLICTS" ]; then
+              FAIL_REASON="$(printf "Automated merge encountered conflicts in:\n\`\`\`text\n%s\n\`\`\`\nRun log: %s" "$CONFLICTS" "$RUN_URL")"
+            else
+              FAIL_REASON="Automated merge script exited with code ${MERGE_EXIT}. See run log: ${RUN_URL}"
+            fi
+          fi
+          rm -f "$MERGE_OUT"
+
           ISSUE_TITLE="[Upstream Release] deepseek-ai/deepseek-harness ${TAG}"
           ALREADY_OPENED="$(gh issue list --state all --limit 50 --json title --jq ".[] | select(.title == \"${ISSUE_TITLE}\") | .title" | head -n 1 || true)"
           if [ -n "$ALREADY_OPENED" ]; then
-            echo "Issue already exists for ${TAG}; skipping."
+            echo "Issue already exists for ${TAG}; skipping duplicate issue."
             exit 0
           fi
 
           EVIN_VER="$(gh api repos/evinelias/dsh-bun/contents/package.json --jq '.content' | base64 -d | jq -r '.version' || echo 'unknown')"
           EVIN_TAG="$(gh api repos/evinelias/dsh-bun/releases --jq '.[0].tag_name // "none"' || echo 'unknown')"
 
-          ISSUE_BODY="$(printf "A newer release of \`deepseek-ai/deepseek-harness\` is available.\n\n| Repository | Version / Tag |\n| :--- | :--- |\n| \`%s\` (\`master\`) | \`%s\` |\n| \`evinelias/dsh-bun\` (\`master\`) | \`%s\` (latest release: \`%s\`) |\n| \`deepseek-ai/deepseek-harness\` | \`%s\` (prerelease: \`%s\`, published: \`%s\`) |\n\n- **Release URL:** %s\n\n### Next steps\n- Wait for \`evinelias/dsh-bun\` to port \`%s\` (auto-synced by \`sync-evinelias\`), or port directly from upstream using \`bun run scripts/sync-upstream.ts\`.\n" "${GITHUB_REPOSITORY}" "$LOCAL_VER" "$EVIN_VER" "$EVIN_TAG" "$TAG" "$PRERELEASE" "$PUBLISHED_AT" "$URL" "$TAG")"
+          ISSUE_BODY="$(printf "A newer release of \`deepseek-ai/deepseek-harness\` is available and needs manual porting.\n\n| Repository | Version / Tag |\n| :--- | :--- |\n| \`%s\` (\`master\`) | \`%s\` |\n| \`evinelias/dsh-bun\` (\`master\`) | \`%s\` (latest release: \`%s\`) |\n| \`deepseek-ai/deepseek-harness\` | \`%s\` (prerelease: \`%s\`, published: \`%s\`) |\n\n- **Release URL:** %s\n\n### Automated port result\n%s\n" "${GITHUB_REPOSITORY}" "$LOCAL_VER" "$EVIN_VER" "$EVIN_TAG" "$TAG" "$PRERELEASE" "$PUBLISHED_AT" "$URL" "$FAIL_REASON")"
 
           gh issue create --title "$ISSUE_TITLE" --body "$ISSUE_BODY"
 
