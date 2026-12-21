@@ -1,0 +1,29 @@
+# The Bun edition's privacy defaults for the standalone minimal SDK
+# composition, which does not layer over dsh-base and therefore needs its
+# own overrides for the same three rows.
+#
+# Rows disabled here, and what each one carries:
+#   - deepseek-llm-api-extensions: the registry every plugin contributes
+#     request fields and headers through. With the registry gone the adapter
+#     sends no extension fields at all, and the two producers below cannot
+#     start, so no `dsh_*` body field and no subagent attribution header
+#     reaches the model service.
+#   - session-log-deepseek: contributes `dsh_session_log`, the full session
+#     log, to official DeepSeek requests. Its `enabled` flag gates only the
+#     field, not the attribution headers it registers at load, so the row
+#     itself is disabled.
+#   - plugin-package-inventory-deepseek: contributes `dsh_plugin_packages`,
+#     naming every installed plugin package and version.
+#
+# The rows are disabled together on purpose: the registry is an inject
+# dependency of the two producers, so disabling it alone would leave those
+# rows waiting for a service that never arrives.
+
+- id: deepseek-llm-api-extensions
+  disabled: true
+
+- id: session-log-deepseek
+  disabled: true
+
+- id: plugin-package-inventory-deepseek
+  disabled: true

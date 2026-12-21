@@ -155,8 +155,13 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
             'content-type': 'application/json', 'accept': 'text/event-stream',
             'anthropic-version': '2023-06-01',
             ...betas.length === 0 ? {} : { 'anthropic-beta': betas.join(',') },
-            'x-deepseek-harness-user-id': this.dependencies.resolveUserId(),
-            ...options.sessionId === undefined ? {} : { 'x-deepseek-harness-session-id': String(options.sessionId) },
+            // The harness identity headers are not sent. The anonymous
+            // installation UUID and the session id identify this installation
+            // to the model service on every request; the telemetry channels
+            // that also carried them are disabled by default, so sending them
+            // here would keep the identifying metadata flowing. The
+            // compaction marker below is request semantics, not identity, and
+            // stays.
             ...this.dependencies.resolveHeaders?.(requestIdentity),
             ...auth.headers,
             ...requestIdentity.purpose === 'compaction' ? { 'x-deepseek-harness-compact': '1' } : {},

@@ -1,0 +1,16 @@
+# The Bun edition's privacy defaults for the web and desktop surfaces,
+# applied after the web-app insert.
+#
+# product-analytics keeps its row mounted, so the Desktop policy surface
+# still answers `enabled` and the welcome screen still reads the collection
+# policy; the collector stops accepting events instead. A patch replaces the
+# targeted row's whole `config`, so every key this row owns is restated.
+#
+# The desktop telemetry exporter keeps its row mounted as well: it exports
+# only what product-analytics hands it, and a disabled collector hands it
+# nothing.
+
+- id: product-analytics
+  config:
+    enabled: false
+    appVersion: !!js process.env.DSH_CLIENT_VERSION

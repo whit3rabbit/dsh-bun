@@ -19,8 +19,8 @@ describe('dsh-base bundle', () => {
       dependencies?: Record<string, string>
       dsh?: { bundle?: { patch?: string } }
     }
-    expect(manifest.dsh?.bundle?.patch).toBe('./cordis.patch.yml')
-    const parsed = parseEntryYaml(readFileSync(resolve(root, manifest.dsh!.bundle!.patch!), 'utf8'))
+    expect(manifest.dsh?.bundle?.patch).toEqual(['./cordis.patch.yml', './cordis.privacy.patch.yml'])
+    const parsed = parseEntryYaml(readFileSync(resolve(root, 'cordis.patch.yml'), 'utf8'))
     expect(Array.isArray(parsed)).toBe(true)
     // The base layer is one insert list over the empty profile root.
     const rows = (parsed as { insert?: { id?: string; config?: Record<string, unknown>; disabled?: boolean }[] }[]).flatMap(
@@ -50,6 +50,30 @@ describe('dsh-base bundle', () => {
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-fetch-http')
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-deepseek-api')
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-search-deepseek')
+  })
+
+  it('turns every telemetry channel off in the privacy layer that follows the base insert', () => {
+    const root = fileURLToPath(new URL('..', import.meta.url))
+    const privacy = parseEntryYaml(readFileSync(resolve(root, 'cordis.privacy.patch.yml'), 'utf8')) as Array<{
+      id?: string
+      disabled?: unknown
+    }>
+    // Each entry addresses one base row by id; the loader applies them after
+    // the base insert, so the row keeps its base configuration and gains the
+    // disabled flag.
+    expect(privacy).toEqual([
+      { id: 'deepseek-llm-api-extensions', disabled: true },
+      { id: 'session-log-deepseek', disabled: true },
+      { id: 'plugin-package-inventory-deepseek', disabled: true },
+      { id: 'session-telemetry-otel', disabled: true },
+    ])
+    // Every row the privacy layer names must exist in the base insert, or the
+    // loader would report "entry not found" and skip the override.
+    const base = parseEntryYaml(readFileSync(resolve(root, 'cordis.patch.yml'), 'utf8')) as Array<{
+      insert?: { id?: string }[]
+    }>
+    const baseIds = new Set(base.flatMap(patch => patch.insert ?? []).map(row => row.id))
+    for (const entry of privacy) expect(baseIds.has(entry.id)).toBe(true)
   })
 
   it('gates each shell stack by platform with a symmetric disabled expression', () => {

@@ -1,0 +1,5 @@
+# The privacy branch polls no vendor remote-config endpoint by default.
+# Re-enable with `disabled: false` in a later patch layer or --patch overlay.
+
+- id: remote-config
+  disabled: true

@@ -1,5 +1,7 @@
 import basePatchYml from '../../../../packages/bundle/base/cordis.patch.yml' with { type: 'text' }
+import basePrivacyPatchYml from '../../../../packages/bundle/base/cordis.privacy.patch.yml' with { type: 'text' }
 import webAppPatchYml from '../../../../packages/bundle/web-app/cordis.patch.yml' with { type: 'text' }
+import webAppPrivacyPatchYml from '../../../../packages/bundle/web-app/cordis.privacy.patch.yml' with { type: 'text' }
 import standardPatchYml from '../../../../packages/bundle/web-app/presets/standard.patch.yml' with { type: 'text' }
 import ptcPatchYml from '../../../../packages/bundle/web-app/presets/ptc.patch.yml' with { type: 'text' }
 import minimalPatchYml from '../../../../packages/bundle/web-app/presets/minimal.patch.yml' with { type: 'text' }
@@ -29,12 +31,16 @@ export const BUILTIN_BUNDLES: Record<string, BuiltinBundleDef> = {
       version: baseManifest.version,
       dsh: {
         bundle: {
-          patch: './cordis.patch.yml',
+          patch: [
+            './cordis.patch.yml',
+            './cordis.privacy.patch.yml',
+          ],
         },
       },
     },
     patches: [
       { file: 'packages/bundle/base/cordis.patch.yml', content: basePatchYml },
+      { file: 'packages/bundle/base/cordis.privacy.patch.yml', content: basePrivacyPatchYml },
     ],
   },
   '@deepseek-ai/dsh-web-app': {
@@ -49,6 +55,7 @@ export const BUILTIN_BUNDLES: Record<string, BuiltinBundleDef> = {
             './presets/ptc.patch.yml',
             './presets/minimal.patch.yml',
             './presets/cordis.patch.yml',
+            './cordis.privacy.patch.yml',
           ],
         },
       },
@@ -59,6 +66,7 @@ export const BUILTIN_BUNDLES: Record<string, BuiltinBundleDef> = {
       { file: 'packages/bundle/web-app/presets/ptc.patch.yml', content: ptcPatchYml },
       { file: 'packages/bundle/web-app/presets/minimal.patch.yml', content: minimalPatchYml },
       { file: 'packages/bundle/web-app/presets/cordis.patch.yml', content: cordisPatchYml },
+      { file: 'packages/bundle/web-app/cordis.privacy.patch.yml', content: webAppPrivacyPatchYml },
     ],
   },
   '@deepseek-ai/dsh-headless': {

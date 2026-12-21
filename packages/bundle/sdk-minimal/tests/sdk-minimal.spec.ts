@@ -17,8 +17,8 @@ describe('dsh-sdk-minimal bundle', () => {
       dependencies?: Record<string, string>
       dsh?: { bundle?: { patch?: string } }
     }
-    expect(manifest.dsh?.bundle?.patch).toBe('./cordis.patch.yml')
-    const patches = parseEntryYaml(readFileSync(resolve(root, manifest.dsh!.bundle!.patch!), 'utf8')) as Array<{ insert?: Array<{ id?: string; inject?: string[]; name?: string; config?: Record<string, unknown>; disabled?: unknown }> }>
+    expect(manifest.dsh?.bundle?.patch).toEqual(['./cordis.patch.yml', './cordis.privacy.patch.yml'])
+    const patches = parseEntryYaml(readFileSync(resolve(root, 'cordis.patch.yml'), 'utf8')) as Array<{ insert?: Array<{ id?: string; inject?: string[]; name?: string; config?: Record<string, unknown>; disabled?: unknown }> }>
     expect(patches).toHaveLength(1)
     const rows = patches[0]?.insert ?? []
     expect(rows.map(row => [row.id, row.name])).toEqual([
@@ -89,5 +89,25 @@ describe('dsh-sdk-minimal bundle', () => {
     expect(Object.keys(manifest.dependencies ?? {}).sort()).toEqual(
       [...new Set(rows.map(row => row.name).filter((name): name is string => name !== undefined).map(packageName))].sort(),
     )
+  })
+
+  it('turns every telemetry channel off in the privacy layer that follows the insert', () => {
+    const root = fileURLToPath(new URL('..', import.meta.url))
+    const privacy = parseEntryYaml(readFileSync(resolve(root, 'cordis.privacy.patch.yml'), 'utf8')) as Array<{
+      id?: string
+      disabled?: unknown
+    }>
+    // The standalone composition layers over nothing, so it needs its own
+    // overrides for the same three rows the base bundle disables.
+    expect(privacy).toEqual([
+      { id: 'deepseek-llm-api-extensions', disabled: true },
+      { id: 'session-log-deepseek', disabled: true },
+      { id: 'plugin-package-inventory-deepseek', disabled: true },
+    ])
+    const base = parseEntryYaml(readFileSync(resolve(root, 'cordis.patch.yml'), 'utf8')) as Array<{
+      insert?: { id?: string }[]
+    }>
+    const baseIds = new Set(base.flatMap(patch => patch.insert ?? []).map(row => row.id))
+    for (const entry of privacy) expect(baseIds.has(entry.id)).toBe(true)
   })
 })
