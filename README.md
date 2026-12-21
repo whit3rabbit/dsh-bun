@@ -4,7 +4,7 @@
 > Completely eliminates Node.js, pnpm, and Electron while preserving the upstream **Cordis** kernel, official Web UI, and plugin ecosystem compatibility.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Bun](https://img.shields.io/badge/Bun->=1.4.0-black?logo=bun)](https://bun.sh)
+[![Bun](https://img.shields.io/badge/Bun->=1.5.0-black?logo=bun)](https://bun.sh)
 [![Elysia](https://img.shields.io/badge/Elysia-v1.4.32-blueviolet)](https://elysiajs.com)
 [![Tauri](https://img.shields.io/badge/Tauri-v2.12.5-24C8DB?logo=tauri)](https://v2.tauri.app)
 
@@ -15,7 +15,7 @@
 | Audience | Target | Prerequisite | Notes |
 | :--- | :--- | :--- | :--- |
 | **End-User (Desktop / Binary)** | Standalone App / CLI | **None** | Zero external Node.js, Bun, or pnpm required |
-| **Contributor / Developer** | Source Build & CI | **Bun >= 1.4.0** | Tested on `Bun 1.4.x` across Linux, macOS, Windows |
+| **Contributor / Developer** | Source Build & CI | **Bun >= 1.5.0** | Tested on `Bun 1.5.x` across Linux, macOS, Windows |
 | **Desktop Shell Packager** | Tauri v2 Installer | **Rust >= 1.75** | Optional; only needed to compile the Tauri native shell |
 
 ---
@@ -37,7 +37,7 @@
 
 | Upstream Component | Upstream Architecture | DSH Bun Edition | Advantages |
 | :--- | :--- | :--- | :--- |
-| **JavaScript Runtime** | Node.js (v20+) | **Bun** (>= 1.3.14) | Instant startup, native TS/JSX execution, zero transpilation build step needed during development. |
+| **JavaScript Runtime** | Node.js (v20+) | **Bun** (>= 1.5.0) | Instant startup, native TS/JSX execution, zero transpilation build step needed during development. |
 | **Package Manager** | `pnpm` (pnpm-workspace) | **Bun Workspaces** | Clean, fast monorepo workspace management with a unified lockfile and instant package resolution. |
 | **Web & WS Server** | Node `node:http` + WS | **Elysia on Bun** | High-throughput HTTP & WebSockets mapped seamlessly to Cordis `ctx.webServer` with socket upgrade bridge. |
 | **CLI & Runtime Distribution** | Multi-file Node script + external `node_modules` | **Single Standalone Binary (`dsh-bun`)** | 2,882 modules and 231 core plugins compiled into a single executable via `bun build --compile`. |
@@ -137,7 +137,7 @@ The server maintains the standard socket upgrade lifecycle contract (`server.emi
 
 ### Prerequisites
 
-- [Bun](https://bun.sh) (>= 1.3.14)
+- [Bun](https://bun.sh) (>= 1.5.0)
 - (Optional for Desktop Shell build) [Rust](https://rustup.rs) (>= 1.75) and Tauri v2 prerequisites
 
 ### 1. Installation

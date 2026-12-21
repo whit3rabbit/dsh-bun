@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+env:
+  # Release builds must never report to the production telemetry endpoint
+  # baked into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
+  DSH_TELEMETRY_DISABLED: '1'
+
 jobs:
   release:
     strategy:
@@ -61,7 +66,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.5.0
 
       - name: Setup Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
