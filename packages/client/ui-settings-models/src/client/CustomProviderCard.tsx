@@ -238,7 +238,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   }, [create, ready, refused.attempt, unmet])
 
   return (
-    <div ref={card} className={styles['editor']}>
+    <div ref={card} className={styles['editor']} data-footer-note={failure !== undefined || undefined}>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
         <button
           type="button"

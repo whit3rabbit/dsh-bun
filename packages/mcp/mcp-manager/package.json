@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-mcp-manager",
   "description": "MCP server manager: a settings-driven fleet of mcp-client instances with runtime status, restart, and probe",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -20,6 +20,7 @@
       "default": "./lib/index.js"
     },
     "./types": {
+      "bun": "./src/types.ts",
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
     },
@@ -32,6 +33,7 @@
       "default": "./lib/typert.remote-client.js"
     },
     "./server": {
+      "bun": "./src/server-row.ts",
       "types": "./lib/types/server-row.d.ts",
       "default": "./lib/server-row.js"
     },

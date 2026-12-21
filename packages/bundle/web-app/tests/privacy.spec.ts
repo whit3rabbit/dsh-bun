@@ -55,7 +55,9 @@ it('declares the privacy layer in the bundle manifest and the published files', 
   }
   expect(manifest.dsh.bundle.patch).toEqual([
     './cordis.patch.yml',
+    './cua.patch.yml',
     './presets/standard.patch.yml',
+    './presets/chat.patch.yml',
     './presets/ptc.patch.yml',
     './presets/minimal.patch.yml',
     './presets/cordis.patch.yml',

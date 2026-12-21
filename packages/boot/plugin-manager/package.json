@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-plugin-manager",
   "description": "Current-profile plugin and bundle management shared by dsh CLI, Web and agent tools",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -25,10 +25,12 @@
       "default": "./lib/types/types.js"
     },
     "./catalog": {
+      "bun": "./src/catalog.ts",
       "types": "./lib/types/catalog.d.ts",
       "default": "./lib/types/catalog.js"
     },
     "./grammar": {
+      "bun": "./src/grammar.ts",
       "types": "./lib/types/grammar.d.ts",
       "default": "./lib/types/grammar.js"
     },
@@ -60,6 +62,7 @@
     "./tools/locale/*.json": "./locale/tools/*.json",
     "./locale/*.json": "./locale/*.json",
     "./diagnostic": {
+      "bun": "./src/diagnostic.ts",
       "types": "./lib/types/diagnostic.d.ts",
       "default": "./lib/types/diagnostic.js"
     }

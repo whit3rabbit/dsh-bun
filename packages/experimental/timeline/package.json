@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-timeline",
   "description": "Replace Todo in long-running sessions with task trees, a live progress bar, and timed reports",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-rc.4",
   "icon": "./icon.svg",
   "type": "module",
   "license": "MIT",
@@ -22,6 +22,7 @@
       "default": "./lib/index.js"
     },
     "./client": {
+      "bun": "./src/client/index.ts",
       "types": "./lib/types/client/index.d.ts",
       "default": "./lib/client.js"
     },

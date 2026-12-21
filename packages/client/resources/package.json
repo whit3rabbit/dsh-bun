@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-resources",
   "description": "Unified client resource model: protocol-registered providers turn URL addresses into live values, consumed through the useResource global standard hook",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-rc.4",
   "publishConfig": {
     "access": "public"
   },
@@ -20,6 +20,7 @@
       "default": "./lib/index.js"
     },
     "./client": {
+      "bun": "./src/client/index.ts",
       "types": "./lib/types/client/index.d.ts",
       "default": "./lib/client.js"
     },

@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/cordis-plugin-im-core",
   "description": "Core components of Satorijs",
-  "version": "5.0.1-alpha.3",
+  "version": "5.0.2",
   "type": "module",
   "files": [
     "lib/*.js",
@@ -61,10 +61,12 @@
   "types": "lib/types/index.d.ts",
   "exports": {
     ".": {
+      "bun": "./src/index.ts",
       "types": "./lib/types/index.d.ts",
       "default": "./lib/index.js"
     },
     "./testing": {
+      "bun": "./src/testing.ts",
       "types": "./lib/types/testing.d.ts",
       "default": "./lib/testing.js"
     },
