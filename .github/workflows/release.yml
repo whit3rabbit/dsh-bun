@@ -4,7 +4,28 @@ on:
   push:
     tags:
       - "v*"
+  workflow_call:
+    inputs:
+      tag_name:
+        description: "Release tag name to publish (e.g. v0.3.0-rc.4-bun1.5.0)"
+        required: true
+        type: string
+      ref:
+        description: "Git ref or commit SHA to build (defaults to tag_name)"
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Optional tag name to publish (defaults to current ref)"
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: release-${{ inputs.tag_name || github.ref_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -49,6 +70,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || inputs.tag_name || '' }}
 
       - name: Install Linux WebKitGTK & Tauri system dependencies
         if: matrix.os == 'ubuntu-22.04'
@@ -96,10 +119,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: apps/desktop
-          tagName: ${{ github.ref_name }}
-          releaseName: "DeepSeek Harness (Bun Edition) ${{ github.ref_name }}"
+          tagName: ${{ inputs.tag_name || github.ref_name }}
+          releaseName: "DeepSeek Harness (Bun Edition) ${{ inputs.tag_name || github.ref_name }}"
           releaseBody: |
-            ## DeepSeek Harness — Native Bun + Elysia + Tauri v2 Edition (${{ github.ref_name }})
+            ## DeepSeek Harness — Native Bun + Elysia + Tauri v2 Edition (${{ inputs.tag_name || github.ref_name }})
             Zero Node.js. Zero Electron. Powered by Bun, Elysia, Cordis, and Tauri v2.
 
             ### Downloads
@@ -115,10 +138,21 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag_name || github.ref_name }}
         run: |
           cp ./apps/desktop/src-tauri/binaries/dsh-bun-${{ matrix.rust_target }}${{ matrix.ext }} ./dsh-bun-${{ matrix.rust_target }}${{ matrix.ext }}
-          gh release upload ${{ github.ref_name }} ./dsh-bun-${{ matrix.rust_target }}${{ matrix.ext }} --clobber
+          gh release upload "${RELEASE_TAG}" ./dsh-bun-${{ matrix.rust_target }}${{ matrix.ext }} --clobber
           if [ -f "./apps/desktop/src-tauri/binaries/rg${{ matrix.ext }}" ]; then
             cp ./apps/desktop/src-tauri/binaries/rg${{ matrix.ext }} ./rg-${{ matrix.rust_target }}${{ matrix.ext }}
-            gh release upload ${{ github.ref_name }} ./rg-${{ matrix.rust_target }}${{ matrix.ext }} --clobber
+            gh release upload "${RELEASE_TAG}" ./rg-${{ matrix.rust_target }}${{ matrix.ext }} --clobber
           fi
+
+      - name: Keep master release as repository Latest
+        if: matrix.os == 'ubuntu-22.04' && endsWith(inputs.tag_name || github.ref_name, '-privacy')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag_name || github.ref_name }}
+        run: |
+          RELEASE_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" --jq '.id')"
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" -f make_latest=false >/dev/null

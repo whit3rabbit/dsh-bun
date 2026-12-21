@@ -1,0 +1,142 @@
+name: Auto Tag & Release
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [master, privacy]
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch to evaluate for tagging/release"
+        required: true
+        default: master
+        type: choice
+        options: [master, privacy]
+      force:
+        description: "Force creating/publishing the versioned tag even if version did not change"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: Evaluate version & create tag
+    if: >-
+      github.repository != 'deepseek-ai/deepseek-harness' &&
+      github.repository != 'evinelias/dsh-bun' &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event.workflow_run.conclusion == 'success' &&
+          (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+          (github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'privacy')
+        )
+      )
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+      tag_name: ${{ steps.check.outputs.tag_name }}
+      target_sha: ${{ steps.check.outputs.target_sha }}
+    steps:
+      - name: Determine target branch and ref
+        id: target
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_BRANCH: ${{ inputs.branch }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "branch=${INPUT_BRANCH}" >> "$GITHUB_OUTPUT"
+            echo "ref=${INPUT_BRANCH}" >> "$GITHUB_OUTPUT"
+          else
+            echo "branch=${RUN_BRANCH}" >> "$GITHUB_OUTPUT"
+            echo "ref=${RUN_SHA}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout target ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.target.outputs.ref }}
+          fetch-depth: 0
+          # Default GITHUB_TOKEN prevents pushing the tag from re-triggering release.yml's on: push: tags.
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check version delta and tag if new
+        id: check
+        shell: bash
+        env:
+          TARGET_BRANCH: ${{ steps.target.outputs.branch }}
+          FORCE: ${{ inputs.force || 'false' }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          DSH_VER="$(jq -r '.version' package.json)"
+          BUN_VER="$(jq -r '.engines.bun' package.json | sed -E 's/^[^0-9]*//')"
+          SUFFIX=""
+          if [ "$TARGET_BRANCH" = "privacy" ]; then
+            SUFFIX="-privacy"
+          fi
+
+          TAG="v${DSH_VER}-bun${BUN_VER}${SUFFIX}"
+          TARGET_SHA="$(git rev-parse HEAD)"
+
+          echo "Target branch: ${TARGET_BRANCH}"
+          echo "Target SHA:    ${TARGET_SHA}"
+          echo "DSH version:   ${DSH_VER}"
+          echo "Bun version:   ${BUN_VER}"
+          echo "Candidate tag: ${TAG}"
+
+          git fetch origin --tags
+
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "Tag ${TAG} already exists; skipping release."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$FORCE" != "true" ]; then
+            if [ "$TARGET_BRANCH" = "privacy" ]; then
+              PREV_TAG="$(git tag --merged HEAD --list 'v*-privacy' --sort=-creatordate | head -n 1 || true)"
+            else
+              PREV_TAG="$(git tag --merged HEAD --list 'v*' --sort=-creatordate | grep -v -- '-privacy$' | head -n 1 || true)"
+            fi
+
+            if [ -n "$PREV_TAG" ]; then
+              PREV_PKG="$(git show "${PREV_TAG}:package.json" 2>/dev/null || true)"
+              if [ -n "$PREV_PKG" ]; then
+                PREV_DSH_VER="$(echo "$PREV_PKG" | jq -r '.version')"
+                PREV_BUN_VER="$(echo "$PREV_PKG" | jq -r '.engines.bun // ""' | sed -E 's/^[^0-9]*//')"
+                echo "Previous tag:  ${PREV_TAG} (DSH=${PREV_DSH_VER}, Bun=${PREV_BUN_VER})"
+                if [ "$DSH_VER" = "$PREV_DSH_VER" ] && [ "$BUN_VER" = "$PREV_BUN_VER" ]; then
+                  echo "No DSH (${DSH_VER}) or Bun (${BUN_VER}) version change since ${PREV_TAG}; skipping release."
+                  echo "should_release=false" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+              fi
+            fi
+          fi
+
+          git tag -a "$TAG" "$TARGET_SHA" -m "DeepSeek Harness (Bun Edition) ${TAG}"
+          git push origin "refs/tags/${TAG}"
+
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Build & publish release
+    needs: prepare
+    if: needs.prepare.outputs.should_release == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      tag_name: ${{ needs.prepare.outputs.tag_name }}
+      ref: ${{ needs.prepare.outputs.target_sha }}
+    secrets: inherit
