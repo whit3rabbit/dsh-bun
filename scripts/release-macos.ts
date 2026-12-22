@@ -1,0 +1,158 @@
+/**
+ * Builds the Apple silicon release files for an existing tag on this Mac and,
+ * with `--publish`, adds them to that tag's GitHub Release. GitHub's hosted
+ * arm64 macOS runners are often unavailable, which leaves releases without them.
+ *
+ * Usage: bun run release:macos <tag> [--publish]
+ */
+import { execFileSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const TRIPLE = 'aarch64-apple-darwin'
+const root = resolve(import.meta.dir, '..')
+
+function run(cmd: string, args: string[], cwd = root, env: Record<string, string> = {}): void {
+  execFileSync(cmd, args, { cwd, stdio: 'inherit', env: { ...process.env, ...env } })
+}
+
+function read(cmd: string, args: string[]): string {
+  return execFileSync(cmd, args, { cwd: root, encoding: 'utf8' }).trim()
+}
+
+/** Fails when a binary targets another CPU or contains this user's home directory. */
+function checkBinary(path: string): void {
+  const archs = read('lipo', ['-archs', path])
+  if (archs !== 'arm64') throw new Error(`${path} is built for ${archs}, expected arm64`)
+  if (readFileSync(path).includes(homedir())) throw new Error(`${path} contains the path ${homedir()}`)
+}
+
+/** Fails unless the binary starts, accepts its own access token, serves the web UI and answers an API call. */
+async function checkStartup(cli: string, src: string): Promise<void> {
+  const home = join(src, '.dsh-home')
+  mkdirSync(home)
+  const server = Bun.spawn([cli, 'web', '--no-open', '--port', '0'], {
+    cwd: home,
+    env: { ...process.env, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1' },
+    stdout: 'pipe',
+    stderr: 'inherit',
+  })
+  const timeout = setTimeout(() => { server.kill() }, 60_000)
+  try {
+    let output = ''
+    let url: string | undefined
+    const decoder = new TextDecoder()
+    for await (const chunk of server.stdout) {
+      output += decoder.decode(chunk, { stream: true })
+      url = /http:\/\/127\.0\.0\.1:\d+\/\?token=\S+(?=\s)/.exec(output)?.[0]
+      if (url) break
+    }
+    if (!url) throw new Error(`The binary printed no address:\n${output}`)
+    const login = await fetch(url, { redirect: 'manual' })
+    const cookie = login.headers.get('set-cookie')?.split(';')[0]
+    if (!cookie) throw new Error(`The access token was rejected with HTTP ${login.status}`)
+    const page = await fetch(new URL('/', url), { headers: { cookie } })
+    const html = await page.text()
+    if (!page.ok || !html.includes('<script')) throw new Error(`The web UI answered HTTP ${page.status}: ${html.slice(0, 200)}`)
+    // A binary whose embedded API definitions fail to load still serves the page, but every call from it fails.
+    const method = 'llm/listProviders'
+    const call = await fetch(new URL(`/api/${method}`, url), {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'client-request', rpcId: 'release-check', method, payload: { args: {} } }),
+    })
+    const reply = await call.text()
+    if (!call.ok || !reply.includes('"ok":true')) throw new Error(`${method} answered HTTP ${call.status}: ${reply.slice(0, 300)}`)
+    console.log('The signed binary starts, serves the web UI and answers API calls')
+  } finally {
+    clearTimeout(timeout)
+    server.kill()
+    await server.exited
+  }
+}
+
+async function build(tag: string, src: string, out: string): Promise<string[]> {
+  const pinned = /bun-version:\s*([\d.]+)/.exec(readFileSync(join(src, '.github/workflows/release.yml'), 'utf8'))?.[1]
+  if (pinned !== Bun.version) throw new Error(`${tag} is released with Bun ${pinned}, this is Bun ${Bun.version}`)
+
+  const env = {
+    // Same reason as release.yml: builds must not report to the production telemetry endpoint.
+    DSH_TELEMETRY_DISABLED: '1',
+    TARGET_TRIPLE: TRIPLE,
+    BUN_TARGET: 'bun-darwin-aarch64',
+    // Skips the Finder automation that otherwise styles the disk image window.
+    CI: 'true',
+    // Ad-hoc signature: macOS reports downloaded arm64 apps without a valid one as damaged.
+    APPLE_SIGNING_IDENTITY: '-',
+    RUSTFLAGS: `--remap-path-prefix=${homedir()}=/home`,
+  }
+  run('bun', ['install', '--frozen-lockfile'], src, env)
+  run('bun', ['run', 'build:sidecar'], src, env)
+  const desktop = join(src, 'apps/desktop')
+  run('cargo', ['tauri', 'build', '--target', TRIPLE], desktop, env)
+
+  const bundle = join(desktop, 'src-tauri/target', TRIPLE, 'release/bundle')
+  const app = readdirSync(join(bundle, 'macos')).find(name => name.endsWith('.app'))
+  const dmg = readdirSync(join(bundle, 'dmg')).find(name => name.endsWith('.dmg'))
+  if (!app || !dmg) throw new Error(`Tauri produced no app or disk image in ${bundle}`)
+
+  const contents = join(bundle, 'macos', app, 'Contents')
+  const cli = join(contents, 'MacOS/dsh-bun')
+  const rg = join(contents, 'Resources/binaries/rg')
+  for (const path of [cli, rg, join(contents, 'MacOS/dsh-desktop')]) checkBinary(path)
+  run('codesign', ['--verify', '--deep', '--strict', join(bundle, 'macos', app)])
+  run('hdiutil', ['verify', '-quiet', join(bundle, 'dmg', dmg)])
+  // Runs the signed copy from the app, because signing can remove the JIT permission Bun needs.
+  await checkStartup(cli, src)
+
+  // GitHub turns spaces and parentheses into dots, as in the files the release workflow uploads.
+  const name = dmg.replace(/[^\w.-]+/g, '.')
+  const files = {
+    dmg: join(out, name),
+    app: join(out, name.replace(/\.dmg$/, '.app.tar.gz')),
+    cli: join(out, `dsh-bun-${TRIPLE}`),
+    rg: join(out, `rg-${TRIPLE}`),
+  }
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  cpSync(join(bundle, 'dmg', dmg), files.dmg)
+  run('tar', ['-czf', files.app, '-C', join(bundle, 'macos'), app])
+  cpSync(cli, files.cli)
+  cpSync(rg, files.rg)
+  return Object.values(files)
+}
+
+async function main(): Promise<void> {
+  const [tag, flag, ...rest] = process.argv.slice(2)
+  if (!tag || tag.startsWith('-') || (flag && flag !== '--publish') || rest.length > 0) {
+    throw new Error('Usage: bun run release:macos <tag> [--publish]')
+  }
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('Run this on an Apple silicon Mac')
+
+  // gh would otherwise pick the upstream repository of this fork.
+  const repo = /github\.com[:/](.+?)(?:\.git)?$/.exec(read('git', ['remote', 'get-url', 'origin']))?.[1]
+  if (!repo) throw new Error('The origin remote is not a GitHub repository')
+  const commit = read('git', ['rev-parse', '--verify', `refs/tags/${tag}^{commit}`])
+  const published = read('gh', ['api', `repos/${repo}/commits/${encodeURIComponent(tag)}`, '--jq', '.sha'])
+  if (commit !== published) throw new Error(`Local tag ${tag} is ${commit}, but ${repo} has ${published}`)
+
+  const out = join(root, '.artifacts/release', tag)
+  // The per-user temporary directory: the desktop binary records its build path and looks for it at startup.
+  const temp = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-release-')))
+  const src = join(temp, 'src')
+  let files: string[]
+  try {
+    run('git', ['worktree', 'add', '--detach', src, commit])
+    files = await build(tag, src, out)
+  } finally {
+    if (existsSync(src)) run('git', ['worktree', 'remove', '--force', src])
+    rmSync(temp, { recursive: true, force: true })
+  }
+
+  console.log(`\nBuilt and checked ${tag}:\n${files.join('\n')}`)
+  if (flag === '--publish') run('gh', ['release', 'upload', tag, ...files, '--repo', repo])
+  else console.log('\nNothing was uploaded. Add --publish to upload.')
+}
+
+await main()

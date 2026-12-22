@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { compileBinary } from './compile-binary.ts'
 import { isExcludedPackage } from './excluded-assets.ts'
 
 interface PkgJson {
@@ -163,14 +164,9 @@ function main(): void {
   mkdirSync(binariesDir, { recursive: true })
   const sidecarPath = join(binariesDir, sidecarName)
 
-  // 4. Compile standalone sidecar binary (supports optional Ahead-Of-Time bytecode via BUN_AOT=1)
-  const targetFlag = process.env.BUN_TARGET ? `--target=${process.env.BUN_TARGET}` : ''
-  const aotFlag = process.env.BUN_AOT === '1' ? '--bytecode --format=esm' : ''
-  console.log(`[4/5] Compiling Bun standalone sidecar binary to ${sidecarPath} ${aotFlag} ${targetFlag}...`)
-  execSync(`bun build apps/cli/src/bin.ts --compile ${aotFlag} ${targetFlag} --outfile "${sidecarPath}"`, {
-    cwd: root,
-    stdio: 'inherit',
-  })
+  // 4. Compile standalone sidecar binary
+  console.log(`[4/5] Compiling Bun standalone sidecar binary to ${sidecarPath}...`)
+  compileBinary(sidecarPath, process.env.BUN_TARGET)
 
   // 4b. Optional Executable Compression (Release Only)
   if (process.env.COMPRESS_BINARY === '1') {

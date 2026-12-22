@@ -1,0 +1,12 @@
+{
+  // Program for scripts/check-types.ts. `references` are not inherited, so workspace imports resolve to
+  // package sources; with them, the checker would read built declarations and skip the sources.
+  "extends": "./tsconfig.client.json",
+  "compilerOptions": {
+    // Package exports list their sources under the "bun" condition, so results do not depend on built output.
+    "customConditions": ["bun"],
+    // Composite output would leave a build-info file behind.
+    "composite": false,
+    "incremental": false
+  }
+}

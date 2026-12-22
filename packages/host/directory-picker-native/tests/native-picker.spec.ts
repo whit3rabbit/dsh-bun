@@ -1,6 +1,6 @@
 /**
  * Native picker tier selection and the execFile adapter: the macOS Edit-menu
- * panel, the Win32 dialog primary (failures surface as-is, no fallback tier),
+ * panel, the Win32 dialog primary with its PowerShell fallback,
  * the abort rule, and the POSIX command tiers (Zenity → KDialog).
  */
 
@@ -30,7 +30,7 @@ function failure(code: string | number, stderr = ''): Error {
 
 const signal = () => new AbortController().signal
 
-/** A Win32 dialog that always fails — the no-fallback case. */
+/** A Win32 dialog that always fails, which selects the PowerShell fallback. */
 const noDialog = async (): Promise<string | null> => { throw new Error('dialog unavailable') }
 
 describe('native directory picker', () => {
@@ -178,11 +178,20 @@ describe('native directory picker', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
-  it('surfaces the Win32 dialog failure with no fallback', async () => {
-    const run = vi.fn<DirectoryPickerRunner>()
+  it('falls back to PowerShell when the Win32 dialog fails', async () => {
+    const run = vi.fn<DirectoryPickerRunner>(async () => ({ stdout: 'C:\\work\\fallback', stderr: '' }))
     await expect(pickNativeDirectory(signal(), { platform: 'win32', run, pickWin32Dialog: noDialog }))
-      .rejects.toThrow('dialog unavailable')
-    expect(run).not.toHaveBeenCalled()
+      .resolves.toBe('C:\\work\\fallback')
+    expect(run).toHaveBeenCalledOnce()
+    expect(run.mock.calls[0]![0]).toBe('powershell')
+    expect(run.mock.calls[0]![3]).toBe('hidden')
+  })
+
+  it('surfaces the PowerShell failure when both Win32 tiers fail', async () => {
+    const run = vi.fn<DirectoryPickerRunner>(async () => { throw new Error('powershell unavailable') })
+    await expect(pickNativeDirectory(signal(), { platform: 'win32', run, pickWin32Dialog: noDialog }))
+      .rejects.toThrow('powershell unavailable')
+    expect(run).toHaveBeenCalledOnce()
   })
 
   it('wires the real Win32 dialog as the default tier', async () => {

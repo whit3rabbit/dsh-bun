@@ -225,8 +225,8 @@ export abstract class EntryTree {
    */
   import(name: string, getOuterStack?: () => string[]) {
     if (name.startsWith('cordis:')) {
-      const builtin = this.ctx.loader.builtins[name.slice(7)]
-      return typeof builtin === 'function' && !builtin.prototype ? builtin() : builtin
+      // The builtin is the plugin itself, which may be an arrow function; only unprefixed names hold lazy importers.
+      return this.ctx.loader.builtins[name.slice(7)]
     }
     const builtin = this.ctx.loader.builtins[name]
     if (builtin !== undefined) {

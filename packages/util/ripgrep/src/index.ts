@@ -26,6 +26,10 @@ export function resolveRgPath(): Promise<string> {
     const adjacentBinariesRg = join(executable.dir, 'binaries', bareRg)
     if (existsSync(adjacentBinariesRg)) return adjacentBinariesRg
 
+    // A macOS app keeps bundled files in Contents/Resources, beside the executable's directory.
+    const appResourcesRg = join(executable.dir, '..', 'Resources', 'binaries', bareRg)
+    if (existsSync(appResourcesRg)) return appResourcesRg
+
     const cwdRg = join(process.cwd(), bareRg)
     if (existsSync(cwdRg)) return cwdRg
 

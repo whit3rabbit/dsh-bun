@@ -146,7 +146,7 @@ function mergeRootPackageJson(workspaceNames: Set<string>): void {
   }
   const merged: PackageJson = {
     ...ours,
-    version: theirs.version,
+    ...(theirs.version === undefined ? {} : { version: theirs.version }),
     engines: ours.engines ?? { bun: '>=1.5.0' },
     scripts,
     devDependencies: filterRemovedWorkspaceDeps(mergedDev, workspaceNames),
@@ -169,7 +169,6 @@ function mergeDesktopPackageJson(): void {
   const theirs = gitShowJson(':3:apps/desktop/package.json')
   const merged: PackageJson = {
     ...theirs,
-    version: theirs.version,
     scripts: { ...theirs.scripts, ...ours.scripts },
   }
   writeFileSync('apps/desktop/package.json', JSON.stringify(merged, null, 2) + '\n', 'utf8')
