@@ -55,3 +55,6 @@ jobs:
 
       - name: Verify Clean-Machine Standalone Binary (10-Step E2E)
         run: bun run test:clean-binary
+
+      - name: Verify Profiles Make No Outbound Requests
+        run: bun run test:no-callouts

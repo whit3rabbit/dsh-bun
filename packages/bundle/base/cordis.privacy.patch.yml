@@ -66,3 +66,21 @@
       - xiaomi-token-plan-sgp
       - zai
       - zai-coding-cn
+
+# No model is preselected: the base default names the disabled DeepSeek route.
+- id: agent-default-model
+  config:
+    provider: ''
+    model: ''
+
+# Search without DeepSeek: queries go to DuckDuckGo, and only when a search runs.
+# The pin keeps search working when another provider is installed. A patch replaces
+# the whole config, so the base row's fetchProvider is repeated.
+- id: web
+  config:
+    searchProvider: duckduckgo
+    fetchProvider: http
+
+- insert:
+    - id: web-search-duckduckgo
+      name: '@deepseek-ai/dsh-web-search-duckduckgo'

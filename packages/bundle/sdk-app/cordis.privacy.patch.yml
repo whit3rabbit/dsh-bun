@@ -1,0 +1,5 @@
+# Privacy defaults for the SDK application, applied after its insert. The
+# web-app bundle carries the same override for its own copy of this row.
+
+- id: plugin-recommendations
+  disabled: true

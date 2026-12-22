@@ -23,7 +23,7 @@
 ```ts config-catalog
 /** Plugin config: the provider/model selection used for each ACP-created agent. */
 export interface AcpConfig {
-  /** Provider route for created agents. */
+  /** Provider route for created agents; omitted together with `model`, the agent-default-model selection applies. */
   provider?: string
   /** Model name for created agents. */
   model?: string
@@ -2964,6 +2964,8 @@ export interface Config {
    * and registers them the moment a settings section supplies profiles.
    */
   providers: Volatile<Record<string, PiAiProviderProfile>>
+  /** Catalog provider ids omitted from the configurable-provider directory unless explicitly configured. */
+  excludedCatalogProviders: Volatile<string[]>
 }
 
 /** Configuration for one pi-ai provider route; the `providers` dict key IS the route. */
@@ -5131,9 +5133,9 @@ export interface Config {
   patches: string[]
   /** Absolute isolated Harness home for every nested child process. */
   dshHome: string
-  /** Provider route the child runtime initializes with (default `deepseek-official`). */
+  /** Provider route the child runtime initializes with. */
   provider: string
-  /** Model the child runtime initializes with (default `deepseek-v4-flash`). */
+  /** Model the child runtime initializes with. */
   model: string
   /** Optional per-request output-token cap for the child runtime. */
   maxTokens?: number
@@ -5204,7 +5206,7 @@ export interface Config {
 ```ts config-catalog
 /** Plugin config: the deployment-authored fragment of the system prompt (see {@link Config.personaPrefix} for its contract). */
 export interface Config {
-  /** Include the fixed DeepSeek Harness identity before the deployment persona (default true). */
+  /** Include {@link HARNESS_IDENTITY_TEXT} before the deployment persona (default true). */
   includeHarnessIdentity?: boolean
   /** Include optional runtime-context snapshots in model history (default true); required context remains. */
   includeRuntimeContext?: boolean
@@ -6404,7 +6406,7 @@ export interface Config {
    * share the account limit without coordination. Defaults to 5.
    */
   searchRequestsPerSecond: Volatile<number>
-  /** Send the triggering user question, bounded to 128 characters, as `ori_question`. Defaults to true. */
+  /** Send the triggering user question, bounded to 128 characters, as `ori_question`. Defaults to false. */
   sendOriginalQuestion: Volatile<boolean>
   /**
    * Credential Search sends without {@link searchBaseURL} and {@link searchApiKeyEnv}. `auto` uses the conversation's
@@ -6486,6 +6488,32 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-web-search-deepseek -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-web-search-duckduckgo -->
+<a id="deepseek-aidsh-web-search-duckduckgo"></a>
+
+## `@deepseek-ai/dsh-web-search-duckduckgo`
+
+- `inject`: `web`
+- `source`: [`packages/web/web-search-duckduckgo/src/index.ts`](../packages/web/web-search-duckduckgo/src/index.ts)
+
+```ts config-catalog
+/** Plugin config; every field has a default. */
+export interface Config {
+  /** DuckDuckGo region code such as `us-en`. Empty lets DuckDuckGo choose. */
+  region?: string
+  /** Adult-content filter. */
+  safeSearch?: SafeSearch
+  /** Limit on one search request, in milliseconds. */
+  timeoutMs?: number
+  /** Shortest time between the starts of two requests, in milliseconds. DuckDuckGo refuses bursts. */
+  minIntervalMs?: number
+}
+
+/** How strictly DuckDuckGo filters adult content. */
+export type SafeSearch = keyof typeof SAFE_SEARCH
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-web-search-duckduckgo -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-webhook-github -->
 <a id="deepseek-aidsh-webhook-github"></a>

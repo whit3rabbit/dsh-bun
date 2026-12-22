@@ -1,8 +1,9 @@
 import { execSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isExcludedPackage } from './excluded-assets.ts'
 
 interface PkgJson {
   name?: string
@@ -25,6 +26,8 @@ function copyClientPlugins(targetDir: string, rootDir: string): number {
     return results
   }
 
+  // Start empty: an earlier build's copy of a now-excluded plugin would otherwise ship.
+  rmSync(join(targetDir, 'client-plugins'), { recursive: true, force: true })
   const pkgs = walk(join(rootDir, 'packages'))
   let count = 0
   for (const p of pkgs) {
@@ -32,6 +35,7 @@ function copyClientPlugins(targetDir: string, rootDir: string): number {
       const json = JSON.parse(readFileSync(p, 'utf8')) as PkgJson
       if (json.dsh?.client && typeof json.name === 'string') {
         const srcDir = dirname(p)
+        if (isExcludedPackage(json.name, relative(rootDir, srcDir))) continue
         const destDir = join(targetDir, 'client-plugins', ...json.name.split('/'))
         mkdirSync(destDir, { recursive: true })
         cpSync(p, join(destDir, 'package.json'))

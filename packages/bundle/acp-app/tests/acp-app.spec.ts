@@ -11,11 +11,11 @@ describe('dsh-acp-app bundle', () => {
     const root = fileURLToPath(new URL('..', import.meta.url))
     const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as {
       dependencies?: Record<string, string>
-      dsh?: { bundle?: { patch?: string } }
+      dsh?: { bundle?: { patch?: string[] } }
     }
-    expect(manifest.dsh?.bundle?.patch).toBe('./cordis.patch.yml')
+    expect(manifest.dsh?.bundle?.patch).toEqual(['./cordis.patch.yml', './cordis.privacy.patch.yml'])
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-acp')
-    const patches = parseEntryYaml(readFileSync(resolve(root, manifest.dsh!.bundle!.patch!), 'utf8')) as Array<{
+    const patches = parseEntryYaml(readFileSync(resolve(root, 'cordis.patch.yml'), 'utf8')) as Array<{
       id?: string
       disabled?: boolean
       insert?: Array<{ config?: { model?: string; provider?: string }; id?: string; inject?: string[]; name?: string }>
@@ -28,5 +28,7 @@ describe('dsh-acp-app bundle', () => {
       inject: ['acpAppStartup'],
       config: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
     })
+    // The privacy layer removes the pinned route, so the profile's default selection applies.
+    expect(parseEntryYaml(readFileSync(resolve(root, 'cordis.privacy.patch.yml'), 'utf8'))).toEqual([{ id: 'acp', config: {} }])
   })
 })

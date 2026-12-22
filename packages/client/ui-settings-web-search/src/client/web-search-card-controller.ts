@@ -180,6 +180,8 @@ export interface WebSearchCardState extends SettingsFormShell {
    * incomplete.
    */
   providersFailed: boolean
+  /** Whether the Host has answered with its provider list. */
+  providersLoaded: boolean
   /** The Search section. */
   search: WebProviderSectionState<WebSearchKind>
   /** The Fetch section. */
@@ -448,6 +450,7 @@ export class WebSearchCardController {
       ...shell,
       selectionBlocked: shell.invalid || shell.failed,
       providersFailed: this.providersFailed,
+      providersLoaded: this.providers !== undefined,
       search: {
         selected: searchSelected,
         options: this.options('search', searchSelected),

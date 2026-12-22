@@ -20,10 +20,10 @@ export interface InitializeParams {
   cwd: string
   /** Enable server-to-client approval/request calls; omission leaves existing answerers in control. */
   approvalRequests?: boolean
-  /** Provider route every SDK-created agent runs on. */
-  provider: string
+  /** Provider route every SDK-created agent runs on; omitted together with `model`, the profile's default selection applies. */
+  provider?: string
   /** Model name every SDK-created agent runs on (the server may mount a fallback adapter; see `HarnessSdkJsonRpcServer.initialize`). */
-  model: string
+  model?: string
   /** Optional adapter-owned reasoning effort for the selected provider/model route. */
   reasoningEffort?: ReasoningEffortId
   /** Optional positive output-token cap inherited by SDK-created agents and their in-process descendants. */

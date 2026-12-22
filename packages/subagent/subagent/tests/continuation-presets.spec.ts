@@ -1,4 +1,5 @@
 /** Independent spawn presets and compatibility of persisted child compositions. */
+import { HARNESS_IDENTITY_TEXT } from '@deepseek-ai/dsh-system-prompt'
 import { mountWorkingDirectoryFixture } from './working-directory-fixture.ts'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -295,7 +296,7 @@ describe('continuable child presets', () => {
     const system = JSON.stringify(adapter.requests[0]?.messages.filter(message => message.role === 'system'))
     expect(system).toContain('Historical child persona.')
     expect(system).toContain('Keep project policy.')
-    expect(system).toContain('You are an AI agent powered by DeepSeek Harness.')
+    expect(system).toContain(HARNESS_IDENTITY_TEXT)
     expect(system).not.toContain('Deployment persona.')
   })
 

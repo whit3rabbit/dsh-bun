@@ -88,7 +88,7 @@ describe('dsh-sdk-minimal bundle', () => {
       config: { shellDialect: 'pwsh', timeoutMs: 300000 },
     })
     expect(Object.keys(manifest.dependencies ?? {}).sort()).toEqual(
-      [...new Set(rows.map(row => row.name).filter((name): name is string => name !== undefined).map(packageName))].sort(),
+      [...new Set([...rows, { name: '@deepseek-ai/dsh-llm-pi-ai' }].map(row => row.name).filter((name): name is string => name !== undefined).map(packageName))].sort(),
     )
   })
 
@@ -104,11 +104,14 @@ describe('dsh-sdk-minimal bundle', () => {
       { id: 'deepseek-llm-api-extensions', disabled: true },
       { id: 'session-log-deepseek', disabled: true },
       { id: 'plugin-package-inventory-deepseek', disabled: true },
+      { id: 'deepseek-auth', disabled: true },
+      { id: 'llm-deepseek', disabled: true },
+      { insert: [{ id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai' }] },
     ])
     const base = parseEntryYaml(readFileSync(resolve(root, 'cordis.patch.yml'), 'utf8')) as Array<{
       insert?: { id?: string }[]
     }>
     const baseIds = new Set(base.flatMap(patch => patch.insert ?? []).map(row => row.id))
-    for (const entry of privacy) expect(baseIds.has(entry.id)).toBe(true)
+    for (const entry of privacy) if (entry.id !== undefined) expect(baseIds.has(entry.id)).toBe(true)
   })
 })

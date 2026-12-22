@@ -1,0 +1,7 @@
+# Privacy defaults for the ACP application, applied after its insert.
+#
+# The insert pins the DeepSeek route. Without a pin, ACP agents use the
+# profile's agent-default-model selection.
+
+- id: acp
+  config: {}

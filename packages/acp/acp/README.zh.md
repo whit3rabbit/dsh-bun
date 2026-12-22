@@ -33,7 +33,7 @@ kind: "package-reference"
 
 ### 最小配置
 
-服务器创建的每个会话都使用此处配置的提供方与模型。两个字段都是可选的，以便由另一个 agent/request 监听器提供；可运行的演示组合会同时设置两者。Stdout 只承载协议流量，因此请让日志远离它。
+服务器创建的每个会话都使用此处配置的提供方与模型。两者都省略时，会话使用 `agent-default-model` 选择，或由 request 监听器提供；可运行的演示组合会同时设置两者。Stdout 只承载协议流量，因此请让日志远离它。
 
 ```yaml
 - name: '@deepseek-ai/dsh-acp'

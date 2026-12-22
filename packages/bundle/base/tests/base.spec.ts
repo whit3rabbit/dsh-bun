@@ -49,6 +49,7 @@ describe('dsh-base bundle', () => {
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-fetch-http')
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-deepseek-api')
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-search-deepseek')
+    expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-search-duckduckgo')
   })
 
   it('turns every DeepSeek, telemetry, and China-mirror channel off in the privacy layer that follows the base insert', () => {
@@ -105,6 +106,9 @@ describe('dsh-base bundle', () => {
           ],
         },
       },
+      { id: 'agent-default-model', config: { provider: '', model: '' } },
+      { id: 'web', config: { searchProvider: 'duckduckgo', fetchProvider: 'http' } },
+      { insert: [{ id: 'web-search-duckduckgo', name: '@deepseek-ai/dsh-web-search-duckduckgo' }] },
     ])
     // Every row the privacy layer names must exist in the base insert, or the
     // loader would report "entry not found" and skip the override.
@@ -112,7 +116,7 @@ describe('dsh-base bundle', () => {
       insert?: { id?: string }[]
     }>
     const baseIds = new Set(base.flatMap(patch => patch.insert ?? []).map(row => row.id))
-    for (const entry of privacy) expect(baseIds.has(entry.id)).toBe(true)
+    for (const { id } of privacy) if (id !== undefined) expect(baseIds.has(id)).toBe(true)
   })
 
   it('gates each shell stack by platform with a symmetric disabled expression', () => {

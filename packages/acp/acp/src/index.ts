@@ -49,6 +49,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 // Side-effect type import: declaration-merges the approval waterfall answered below.
 import type {} from '@deepseek-ai/dsh-user-approval'
+import type {} from '@deepseek-ai/dsh-agent-default-model'
 import { supportsAcpImagePrompts } from './content.ts'
 import { AcpMcpConfigError } from './mcp.ts'
 import { AcpModelConfigError } from './model-control.ts'
@@ -72,7 +73,7 @@ function internalError(detail: string): RequestError {
 
 /** Plugin config: the provider/model selection used for each ACP-created agent. */
 export interface AcpConfig {
-  /** Provider route for created agents. */
+  /** Provider route for created agents; omitted together with `model`, the agent-default-model selection applies. */
   provider?: string
   /** Model name for created agents. */
   model?: string
@@ -179,7 +180,7 @@ export function apply(ctx: Context, config: AcpConfig): void {
     async initialize(_params: InitializeRequest): Promise<InitializeResponse> {
       // Single-version agent: the spec's "same version if supported, else
       // the latest supported" both resolve to this server's one version.
-      imagePromptEnabled = await supportsAcpImagePrompts(ctx, config.provider, config.model)
+      imagePromptEnabled = await supportsAcpImagePrompts(ctx, agentOptions(ctx, config).provider, agentOptions(ctx, config).model)
       return {
         protocolVersion: PROTOCOL_VERSION,
         agentInfo: { name: 'deepseek-harness-acp', version: '0.0.1' },
@@ -210,7 +211,7 @@ export function apply(ctx: Context, config: AcpConfig): void {
           sessionId,
           cwd: params.cwd,
           mcpServers: params.mcpServers,
-          agentOptions: agentOptions(config),
+          agentOptions: agentOptions(ctx, config),
           signal,
           notify,
         })
@@ -260,7 +261,7 @@ export function apply(ctx: Context, config: AcpConfig): void {
             sessionId,
             cwd: params.cwd,
             mcpServers: params.mcpServers ?? [],
-            agentOptions: agentOptions(config),
+            agentOptions: agentOptions(ctx, config),
             signal,
             notify,
           })
@@ -438,10 +439,12 @@ export function apply(ctx: Context, config: AcpConfig): void {
 
 /**
  * Build per-agent options from plugin config without assigning absent optional fields.
+ * @param ctx - plugin context, read for the profile's default selection.
  * @param config - ACP provider/model configuration.
- * @returns the configured fields only.
+ * @returns the configured fields, or the default selection when neither is configured.
  */
-function agentOptions(config: AcpConfig): { provider?: string; model?: string } {
+function agentOptions(ctx: Context, config: AcpConfig): { provider?: string; model?: string } {
+  if (config.provider === undefined && config.model === undefined) return { ...ctx.get('agentDefaultModel')?.currentSelection() }
   return {
     ...config.provider !== undefined ? { provider: config.provider } : {},
     ...config.model !== undefined ? { model: config.model } : {},

@@ -5,7 +5,7 @@ import type { SettingsFormLabels } from '@deepseek-ai/dsh-client-ui-primitives/c
 /** Locale keys the page renders. */
 export type WebSearchSettingsLocaleKey =
   | 'title' | 'description' | 'searchSection' | 'fetchSection'
-  | 'providerDeepSeek' | 'providerLocal' | 'providerDeepSeekFetch' | 'providerMissing' | 'providerAuto' | 'searchAutoHint'
+  | 'providerDeepSeek' | 'providerLocal' | 'providerDeepSeekFetch' | 'providerMissing' | 'providerAuto' | 'searchAutoHint' | 'searchNoneHint'
   | 'providerLegacy' | 'legacyKeyHint' | 'maxUses' | 'maxUsesHint' | 'invalidMaxUses'
   | 'providersFailed' | 'retry'
   | 'pluginProviderHint' | 'searchGuide' | 'searchGuideUrl'
@@ -34,6 +34,7 @@ export const en: Record<WebSearchSettingsLocaleKey, string> = {
   providerMissing: '{id} (not loaded)',
   providerAuto: 'Automatic',
   searchAutoHint: "Follows the conversation's model: DeepSeek models use DeepSeek server-side search, which has no per-search charge; other models use DeepSeek Search API.",
+  searchNoneHint: 'No web search provider is installed, so web search does not work. Install a plugin that provides one.',
   providersFailed: "Couldn't load the provider list, so this menu may be incomplete.",
   retry: 'Retry',
   pluginProviderHint: 'Configure this provider in its own plugin settings.',
@@ -82,6 +83,7 @@ export const zh: Record<WebSearchSettingsLocaleKey, string> = {
   providerMissing: '{id}（未加载）',
   providerAuto: '自动选择',
   searchAutoHint: '跟随当前会话的模型：DeepSeek 模型使用 DeepSeek 服务端搜索，搜索不按次收费；其他模型使用 DeepSeek Search API。',
+  searchNoneHint: '未安装网页搜索提供方，网页搜索无法使用。请安装提供搜索功能的插件。',
   providersFailed: '无法读取提供方列表，此菜单可能不完整',
   retry: '重试',
   pluginProviderHint: '请在该插件自己的设置中配置',
@@ -139,6 +141,7 @@ export const ja = {
   'providerMissing': '{id}（未読み込み）',
   'providerAuto': '自動',
   'searchAutoHint': '会話のモデルに従います。DeepSeek モデルでは検索ごとの料金がかからない DeepSeek サーバー側検索を、他のモデルでは DeepSeek Search API を使います。',
+  'searchNoneHint': 'ウェブ検索プロバイダーがインストールされていないため、ウェブ検索は使用できません。検索を提供するプラグインをインストールしてください。',
   'providersFailed': 'プロバイダー一覧を読み込めなかったため、このメニューは不完全な可能性があります。',
   'retry': '再試行',
   'pluginProviderHint': 'このプロバイダーは、そのプラグイン自身の設定で構成してください。',
@@ -187,6 +190,7 @@ export const es = {
   providerMissing: '{id} (no cargado)',
   providerAuto: 'Automático',
   searchAutoHint: 'Sigue el modelo de la conversación: los modelos de DeepSeek usan la búsqueda en servidor de DeepSeek, sin cargo por búsqueda; los demás modelos usan DeepSeek Search API.',
+  searchNoneHint: 'No hay ningún proveedor de búsqueda web instalado, por lo que la búsqueda web no funciona. Instala un complemento que lo proporcione.',
   providersFailed: 'No se pudo cargar la lista de proveedores, por lo que este menú puede estar incompleto.',
   retry: 'Reintentar',
   pluginProviderHint: 'Configure este proveedor en la configuración de su propio complemento.',
@@ -235,6 +239,7 @@ export const fr = {
   providerMissing: '{id} (non chargé)',
   providerAuto: 'Automatique',
   searchAutoHint: 'Suit le modèle de la conversation : les modèles DeepSeek utilisent la recherche côté serveur DeepSeek, sans frais par recherche ; les autres modèles utilisent DeepSeek Search API.',
+  searchNoneHint: "Aucun fournisseur de recherche web n'est installé : la recherche web ne fonctionne pas. Installez un plugin qui en fournit un.",
   providersFailed: 'Impossible de charger la liste des fournisseurs ; ce menu peut être incomplet.',
   retry: 'Réessayer',
   pluginProviderHint: 'Configurez ce fournisseur dans les paramètres de son propre plugin.',
@@ -283,6 +288,7 @@ export const de = {
   providerMissing: '{id} (nicht geladen)',
   providerAuto: 'Automatisch',
   searchAutoHint: 'Folgt dem Modell der Unterhaltung: DeepSeek-Modelle verwenden die DeepSeek-Serversuche ohne Kosten pro Suche; andere Modelle verwenden DeepSeek Search API.',
+  searchNoneHint: 'Es ist kein Websuchanbieter installiert, daher funktioniert die Websuche nicht. Installieren Sie ein Plugin, das einen bereitstellt.',
   providersFailed: 'Die Anbieterliste konnte nicht geladen werden, daher ist dieses Menü möglicherweise unvollständig.',
   retry: 'Erneut versuchen',
   pluginProviderHint: 'Konfigurieren Sie diesen Anbieter in den Einstellungen seines eigenen Plugins.',
@@ -331,6 +337,7 @@ export const ru = {
   providerMissing: '{id} (не загружен)',
   providerAuto: 'Автоматически',
   searchAutoHint: 'Следует модели разговора: модели DeepSeek используют серверный поиск DeepSeek без платы за каждый поиск; остальные модели используют DeepSeek Search API.',
+  searchNoneHint: 'Поставщик веб-поиска не установлен, поэтому веб-поиск не работает. Установите плагин, который его предоставляет.',
   providersFailed: 'Не удалось загрузить список поставщиков, поэтому это меню может быть неполным.',
   retry: 'Повторить',
   pluginProviderHint: 'Настройте этого поставщика в настройках его собственного плагина.',
@@ -379,6 +386,7 @@ export const pt = {
   providerMissing: '{id} (não carregado)',
   providerAuto: 'Automático',
   searchAutoHint: 'Segue o modelo da conversa: os modelos da DeepSeek usam a pesquisa no servidor da DeepSeek, sem cobrança por pesquisa; os outros modelos usam DeepSeek Search API.',
+  searchNoneHint: 'Nenhum provedor de pesquisa na web está instalado, então a pesquisa na web não funciona. Instale um plug-in que forneça um.',
   providersFailed: 'Não foi possível carregar a lista de provedores, por isso este menu pode estar incompleto.',
   retry: 'Tentar novamente',
   pluginProviderHint: 'Configure este provedor nas configurações do próprio plugin.',

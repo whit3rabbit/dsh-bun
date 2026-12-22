@@ -125,11 +125,29 @@ Because `sdk-minimal` does not layer over `dsh-base`, it independently disables 
 
 ---
 
+## Provider-Neutral Defaults
+
+- **No default model.** The base privacy layer clears `agent-default-model`; choose a model in Settings > Models or set that row. The ACP profile, the SDK server, and both SDK clients use this selection when no route is given. `subagent-dsh-sdk` requires `provider` and `model`.
+- **Explicit DeepSeek route.** The SDK server still mounts the DeepSeek adapter when a client passes `provider: 'deepseek-official'`. Nothing selects it by default.
+- **`sdk-minimal`** disables `deepseek-auth` and `llm-deepseek`, and mounts `llm-pi-ai`.
+- **System prompt.** `HARNESS_IDENTITY_TEXT` in `packages/core/system-prompt/src/index.ts` holds the opener and rules of the pi coding agent's default prompt. The `chat` and `cordis` presets are edited in place, because an overlay replaces a preset row's entire config.
+- **Web search** uses `dsh-web-search-duckduckgo`, which needs no account or key. When the model or user runs a search, the query goes to `html.duckduckgo.com`; nothing is sent otherwise. Select another provider under Plugins > Web search and fetch.
+- **Branding** is unchanged: the DeepSeek name, artwork, and first-run notice stay. Only account prompts and outbound requests are removed.
+- **MCP OAuth** registers as `Agent Client`.
+
+## Checking for Outbound Requests
+
+The privacy layers are a denylist: a plugin added by an upstream sync is on until a layer disables it. After `bun run build:binary`, `bun run test:no-callouts` boots `web` from the binary and `acp`, `sdk`, `sdk-preset`, and `sdk-minimal` from source behind a recording proxy; CI runs it on every platform. It covers the first 12 seconds after boot, and does not see connections that ignore the proxy variables or requests that need user interaction.
+
+Run source commands from the repository root: Bun reads `bunfig.toml` from the working directory, so a source run started elsewhere can query npm.
+
+---
+
 ## Bundles Moved to On-Demand & Excluded from Packaged Assets
 
 ### Moved from `OPTIONAL_BUNDLES` to `ON_DEMAND_BUNDLES`
 
-Updated `packages/util/official-bundles/src/bundles.ts`, removed dependencies from `apps/cli/package.json`, regenerated `packages/util/official-bundles/src/catalog.generated.ts`, and regenerated `apps/cli/src/builtin-plugins.generated.ts` (285 builtin plugins, 533 runtime exports).
+Updated `packages/util/official-bundles/src/bundles.ts`, removed dependencies from `apps/cli/package.json`, regenerated `packages/util/official-bundles/src/catalog.generated.ts`. `apps/cli/src/builtin-plugins.generated.ts` still lists the moved packages: the binary contains their code, but no profile mounts it. Only the packaged asset trees leave them out.
 
 | Bundle package | Avoided external / China endpoints |
 | --- | --- |
@@ -256,8 +274,9 @@ dsh plugin install @deepseek-ai/dsh-experimental-cot-translation-bundle
 | Bundles & packaging | `packages/util/official-bundles/src/bundles.ts` | Moves 8 bundles from `OPTIONAL_BUNDLES` to `ON_DEMAND_BUNDLES` |
 | Bundles & packaging | `packages/util/official-bundles/src/catalog.generated.ts` | Regenerated official bundle catalog |
 | Bundles & packaging | `apps/cli/package.json` | Removes the 8 moved on-demand bundle dependencies |
-| Bundles & packaging | `apps/cli/src/builtin-plugins.generated.ts` | Regenerated builtin plugin registry (285 plugins, 533 exports) |
-| Build & constraints | `scripts/package-builtin-assets.ts` | Excludes on-demand, connector, IM, and external-calling experimental packages |
+| Build & constraints | `scripts/excluded-assets.ts` | Lists the on-demand, connector, IM, and external-calling experimental packages left out by `package-builtin-assets.ts` and `build-sidecar.ts` |
+| Build & constraints | `bunfig.toml` | Turns off Bun's package auto-install, which queried npm during source runs |
+| Build & constraints | `scripts/verify-no-callouts.ts` | `bun run test:no-callouts`: boots each profile and fails on any outbound request |
 | Build & constraints | `scripts/check-workspace-constraints.ts` | Allowlists `cordis.privacy.patch.yml` for `@deepseek-ai/dsh-desktop-host` |
 | Tests | `packages/bundle/base/tests/base.spec.ts` | Verifies base privacy overlay defaults |
 | Tests | `packages/bundle/web-app/tests/privacy.spec.ts` | Verifies web-app privacy overlay defaults |

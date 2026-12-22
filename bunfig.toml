@@ -1,0 +1,4 @@
+[install]
+# Bun otherwise resolves missing packages from the npm registry while running
+# source, which asks registry.npmjs.org for @deepseek-ai/* at every launch.
+auto = "disable"

@@ -1,0 +1,107 @@
+/**
+ * Boot the shipped profiles and fail on any outbound request.
+ *
+ * The privacy layers are a denylist, so a plugin added by an upstream sync is on by
+ * default. Each profile runs with a fresh home and a proxy that records and refuses
+ * every request. Connections that ignore the proxy variables are not seen.
+ *
+ * Usage: `bun scripts/verify-no-callouts.ts`, after `bun run build:binary`.
+ */
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const root = resolve(import.meta.dir, '..')
+const binary = join(root, 'dist', process.platform === 'win32' ? 'dsh-bun.exe' : 'dsh-bun')
+/** Time each profile stays up, so work scheduled shortly after boot is included. */
+const OBSERVE_MS = 12_000
+const source = [process.execPath, join(root, 'apps/cli/src/bin.ts')]
+/**
+ * Launch command of each profile that serves until stopped. The binary embeds only the `web` and `headless`
+ * bundles, so the others run from source. `headless` needs a task and a model; `web` covers its `base` rows.
+ */
+const PROFILES: Record<string, string[]> = {
+  'web': [binary, 'web', '--no-open', '--port', '0'],
+  'acp': [...source, '--profile', 'acp'],
+  'sdk': [...source, '--profile', 'sdk'],
+  'sdk-preset': [...source, '--profile', 'sdk-preset'],
+  'sdk-minimal': [...source, '--profile', 'sdk-minimal'],
+}
+
+/** Start a proxy that records the target of each request and refuses it. */
+async function recordingProxy(): Promise<{ url: string; requests: string[]; close: () => void }> {
+  const requests: string[] = []
+  const server = createServer((socket) => {
+    socket.on('error', () => socket.destroy())
+    socket.once('data', (data) => {
+      requests.push(data.toString('latin1').split('\r\n', 1)[0] ?? '')
+      socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+    })
+  })
+  await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done) })
+  const { port } = server.address() as AddressInfo
+  return { url: `http://127.0.0.1:${String(port)}`, requests, close: () => { server.close() } }
+}
+
+/** Boot one profile and return the requests it attempted, or why it did not stay up. */
+async function observe(command: string[]): Promise<{ requests: string[]; failure?: string }> {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-no-callouts-'))
+  const proxy = await recordingProxy()
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:DSH_|DEEPSEEK_|no_proxy$)/iu.test(key)))
+  // A pipe that stays open keeps the stdio profiles serving.
+  const child = Bun.spawn(command, {
+    // Bun reads bunfig.toml, which turns off package auto-install, from the working directory.
+    cwd: root, stdin: 'pipe', stdout: 'ignore', stderr: 'pipe',
+    env: {
+      ...inherited, HOME: home, USERPROFILE: home, DSH_HOME: join(home, '.dsh'),
+      HTTP_PROXY: proxy.url, HTTPS_PROXY: proxy.url, ALL_PROXY: proxy.url,
+      http_proxy: proxy.url, https_proxy: proxy.url, all_proxy: proxy.url,
+      NO_PROXY: 'localhost,127.0.0.1,::1',
+    },
+  })
+  const stderr = new Response(child.stderr).text()
+  try {
+    const exited = await Promise.race([child.exited, Bun.sleep(OBSERVE_MS)])
+    const requests = [...proxy.requests]
+    child.kill()
+    const log = await stderr
+    // A profile whose bundle did not load can stay up without exercising any of its rows.
+    if (exited !== undefined) return { requests, failure: `exited with ${String(exited)} during boot:\n${log.slice(-2000)}` }
+    if (log.includes('skipping profile bundle')) return { requests, failure: `did not load its bundle:\n${log.slice(-2000)}` }
+    return { requests }
+  } finally {
+    child.kill()
+    await child.exited
+    proxy.close()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+}
+
+/** Fail unless a fetch made by the binary's own runtime reaches the proxy, so a bypassed recorder cannot pass as a quiet profile. */
+async function checkRecorder(): Promise<void> {
+  const proxy = await recordingProxy()
+  const child = Bun.spawn([binary, '-e', "await fetch('https://recorder.invalid').catch(() => {})"], {
+    stdout: 'ignore', stderr: 'ignore',
+    env: { ...process.env, BUN_BE_BUN: '1', HTTPS_PROXY: proxy.url, https_proxy: proxy.url },
+  })
+  await child.exited
+  proxy.close()
+  if (!proxy.requests.some(line => line.includes('recorder.invalid'))) throw new Error('a request made by the binary did not reach the recording proxy')
+}
+
+if (!existsSync(binary)) {
+  console.error(`[-] ${binary} is missing; run \`bun run build:binary\` first.`)
+  process.exit(1)
+}
+await checkRecorder()
+const results = await Promise.all(Object.entries(PROFILES).map(async ([name, command]) => ({ name, ...await observe(command) })))
+let failed = false
+for (const { name, requests, failure } of results) {
+  if (failure !== undefined) console.error(`[-] ${name}: ${failure}`)
+  if (requests.length > 0) console.error(`[-] ${name}: ${String(requests.length)} outbound request(s)\n    ${[...new Set(requests)].join('\n    ')}`)
+  if (failure === undefined && requests.length === 0) console.log(`[+] ${name}: no outbound requests`)
+  else failed = true
+}
+process.exit(failed ? 1 : 0)

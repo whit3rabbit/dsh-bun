@@ -51,6 +51,7 @@ function shipped(): WebSearchCardState {
     ...settled,
     selectionBlocked: false,
     providersFailed: false,
+    providersLoaded: true,
     search: { selected: 'deepseek-search-api', options: SEARCH_OPTIONS, kind: 'deepseek', auto: false },
     fetch: { selected: 'http', options: FETCH_OPTIONS, kind: 'local', auto: false },
     count: field('10'),
@@ -402,6 +403,19 @@ describe('WebSearchCard', () => {
     expect(screen.getByText(en.searchAutoHint)).toBeTruthy()
     expect(screen.getByRole('link', { name: en.searchGuide }).getAttribute('href')).toBe(en.searchGuideUrl)
     expect(screen.queryByLabelText(en.count)).toBeNull()
+  })
+
+  it('says that search does not work when no provider is installed, without the DeepSeek guide', () => {
+    const base = shipped()
+    const none = { ...base.search, selected: '', options: [], kind: 'none' as const, auto: true }
+    renderPage({ ...base, search: none })
+    expect(screen.getByText(en.searchNoneHint)).toBeTruthy()
+    expect(screen.queryByText(en.searchAutoHint)).toBeNull()
+    expect(screen.queryByRole('link', { name: en.searchGuide })).toBeNull()
+    cleanup()
+    // Before the Host answers, an empty list says nothing about what is installed.
+    renderPage({ ...base, providersLoaded: false, search: none })
+    expect(screen.queryByText(en.searchNoneHint)).toBeNull()
   })
 
   it('does not explain automatic Search selection while a provider is selected or under automatic Fetch selection', () => {

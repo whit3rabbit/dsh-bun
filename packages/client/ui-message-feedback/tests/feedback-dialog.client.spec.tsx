@@ -42,8 +42,8 @@ function mount(overrides: Partial<FeedbackDialogState> = {}) {
 
 describe('FeedbackDialog', () => {
   it('owns the conversation-log disclosure and stability category in both supported locales', () => {
-    expect(zh['dialog.hint']).toBe('填写详情以帮助我们改进体验，提交内容会包括当前对话的日志')
-    expect(en['dialog.hint']).toBe('Add details to help us improve. Your submission will include the current conversation log.')
+    expect(zh['dialog.hint']).toBe('填写详情。反馈只保存在本机的会话日志中，不会发送给任何人')
+    expect(en['dialog.hint']).toBe("Add details. Feedback is saved only in this session's log on this device and is not sent to anyone.")
     expect(zh['category.service-stability']).toBe('稳定性和速度')
     expect(en['category.service-stability']).toBe('Stability and speed')
   })

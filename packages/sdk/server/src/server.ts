@@ -23,6 +23,7 @@ import { WorkingDirectoryError } from '@deepseek-ai/dsh-working-directory'
 import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-permission-presets'
+import type {} from '@deepseek-ai/dsh-agent-default-model'
 
 import type {} from '@deepseek-ai/dsh-schedule'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
@@ -298,8 +299,16 @@ export class HarnessSdkJsonRpcServer {
       throw new TypeError('initialize maxTokens must be a positive safe integer')
     }
     const cwd = resolve(params.cwd)
-    const provider = params.provider
-    const model = params.model
+    if ((params.provider === undefined) !== (params.model === undefined)) {
+      throw new TypeError('initialize provider and model must be given together')
+    }
+    const route = params.provider === undefined || params.model === undefined
+      ? this.ctx.get('agentDefaultModel')?.currentSelection()
+      : { provider: params.provider, model: params.model }
+    if (route === undefined || route.provider === '' || route.model === '') {
+      throw new Error('initialize requires a provider and model: pass both, or set them on the profile\'s agent-default-model row')
+    }
+    const { provider, model } = route
     const reasoningEffort = params.reasoningEffort === undefined
       ? undefined
       : brandString<ReasoningEffortId>(params.reasoningEffort)

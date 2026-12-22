@@ -74,6 +74,10 @@ export function WebSearchCard(props: WebSearchCardProps) {
   }
   // Automatic Search selection names no provider, so the page states which provider the Host runs.
   const searchAuto = search.auto && search.selected === AUTO_ID
+  const installed = search.options.filter(option => option.id !== AUTO_ID && !option.missing)
+  // The automatic rule and its guide describe the DeepSeek providers, which a deployment can leave out.
+  const deepSeekAuto = searchAuto && installed.some(({ id }) => id === PROVIDER_IDS.apiSearch || id === PROVIDER_IDS.legacySearch)
+  const noProvider = searchAuto && installed.length === 0 && state.providersLoaded
   return (
     <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
       <section className={styles.section} aria-labelledby="plugin-config-web-search-section">
@@ -81,8 +85,8 @@ export function WebSearchCard(props: WebSearchCardProps) {
         <ProviderSelect id="plugin-config-web-search-provider" labelledBy="plugin-config-web-search-section" t={t}
           section={search} disabled={menuDisabled} field="searchProvider" onSelect={props.selectProvider}
           providersFailed={state.providersFailed} onRetry={props.retryProviders}
-          description={searchAuto ? t('searchAutoHint') : describe(search)}
-          hint={search.kind === 'deepseek' || searchAuto
+          description={deepSeekAuto ? t('searchAutoHint') : noProvider ? t('searchNoneHint') : describe(search)}
+          hint={search.kind === 'deepseek' || deepSeekAuto
             ? <a className={styles.link} href={t('searchGuideUrl')} target="_blank" rel="noopener noreferrer">{t('searchGuide')}</a>
             : search.kind === 'plugin' ? t('pluginProviderHint') : undefined} />
         {search.kind === 'deepseek' && (

@@ -1014,7 +1014,11 @@ export class LlmRuntime extends TypertRemoteService {
 
   private registration(provider: string): AdapterRegistration {
     const registration = this.adapters.get(provider)
-    if (!registration) throw new LlmError(`no adapter registered for provider "${provider}"`, 'NO_ADAPTER')
+    if (!registration) {
+      throw new LlmError(provider === ''
+        ? 'no model selected: choose one in Settings > Models, or set the provider and model of the agent-default-model row'
+        : `no adapter registered for provider "${provider}"`, 'NO_ADAPTER')
+    }
     return registration
   }
 
