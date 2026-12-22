@@ -60,7 +60,7 @@ if (existsSync(presetsDir)) {
       const regex = /name:\s*['"]?(@deepseek-ai\/[^\s'"]+|cordis-plugin-[^\s'"]+)['"]?/g
       let match: RegExpExecArray | null
       while ((match = regex.exec(text)) !== null) {
-        allPlugins.add(match[1])
+        if (match[1]) allPlugins.add(match[1])
       }
     }
   }
@@ -155,14 +155,15 @@ console.log(`Discovered ${validPlugins.length} verified builtin plugins. Generat
 
 const lines = [
   '// Auto-generated builtin plugin registry for standalone Bun builds',
+  '/* oxlint-disable typescript/no-unsafe-return -- The loaded modules are consumed as unknown. */',
   'export const BUILTIN_PLUGINS: Record<string, () => Promise<unknown>> = {',
-  ...validPlugins.map(name => `  ${JSON.stringify(name)}: () => import(${JSON.stringify(name)}),`),
-  '};\n',
+  ...validPlugins.map(name => `  '${name}': () => import('${name}'),`),
+  '}\n',
   '/* oxlint-disable typescript/no-require-imports -- Bun object loaders need synchronous exports for require() consumers. */',
   'export const BUILTIN_MODULES: Record<string, () => Record<string, unknown>> = {',
-  ...[...runtimeModules].sort(([a], [b]) => a.localeCompare(b)).map(([name, path]) => `  ${JSON.stringify(name)}: () => require(${JSON.stringify(path)}),`),
-  '};\n',
-  '/* oxlint-enable typescript/no-require-imports */\n',
+  ...[...runtimeModules].sort(([a], [b]) => a.localeCompare(b)).map(([name, path]) => `  '${name}': () => require('${path}'),`),
+  '}\n',
+  '/* oxlint-enable typescript/no-require-imports, typescript/no-unsafe-return */\n',
 ]
 
 writeFileSync(outputFile, lines.join('\n'), 'utf8')

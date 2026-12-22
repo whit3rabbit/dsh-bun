@@ -15,10 +15,10 @@ We are converting a direct clone/fork of `https://github.com/deepseek-ai/deepsee
    - Replace the Node HTTP/WebSocket host server with **Elysia** running on Bun (`Bun.serve` / Elysia routes & WebSockets), wiring it directly into the existing Cordis `ctx` service registration so upstream plugins and the official Web UI work without knowing the underlying server changed.
 5. **Remove Electron & Replace with Tauri v2 Sidecar:**
    - Strip out any Electron packaging/dependencies.
-   - Compile the Bun + Elysia CLI/host entrypoint into a standalone executable via `bun build --compile`.
+   - Compile the Bun + Elysia CLI/host entrypoint into a standalone executable via `bun build --compile`. `scripts/compile-binary.ts` owns the flags for both the CLI and the sidecar: bytecode for faster startup, and no automatic `bunfig.toml` or `.env*` loading, because either file in the working directory could otherwise run code in or reconfigure the executable. Do not add `--trim` or `--aot`: both drop the Bun command line that `BUN_BE_BUN=1` plugin installs need.
    - Wrap the official Web UI and the compiled Bun binary inside a lightweight Tauri v2 shell (`src-tauri`) using `bundle.externalBin`.
 6. **Strict Prohibition on `--minify` for Binary Builds:**
-   - NEVER add `--minify` to `bun build --compile` in `package.json`, `scripts/build-sidecar.ts`, or CI release workflows.
+   - NEVER add `--minify` to `bun build --compile` in `package.json`, `scripts/compile-binary.ts`, `scripts/build-sidecar.ts`, or CI release workflows.
    - *Reason:* Upstream Cordis and the Typert RPC Gateway use runtime parameter reflection (`Function.prototype.toString()`) to extract method argument names (e.g. across `SettingsController`, `AccountController`, `TerminalController`). Minifying mangles argument names into single characters (`e`, `t`), breaking RPC parameter binding and causing the UI to hang indefinitely on "Loading settings...".
 
 ## Fork Branches, CI & Release Automation
@@ -35,7 +35,7 @@ We are converting a direct clone/fork of `https://github.com/deepseek-ai/deepsee
 - **Adapter headers:** `packages/llm/llm-deepseek/src/adapter.ts` omits `x-deepseek-harness-user-id` and `x-deepseek-harness-session-id` (`x-deepseek-harness-compact: 1` remains as request semantics; `User-Agent` remains in `packages/llm/llm/src/attribution.ts`).
 
 ### CI & Automated Upstream Sync
-- **Main CI (`.github/workflows/ci.yml`):** triggers on `push` (`main`, `master`, `privacy`), `pull_request`, and `workflow_dispatch`; sets `DSH_TELEMETRY_DISABLED: '1'` and pins `bun-version`. Runs across `ubuntu-latest`, `windows-latest`, and `macos-latest`: `bun install` → `bun run test:plugins` → `bun scripts/generate-typert.ts` → `bun run build:client` → `bun run build:web` → `bun run build:binary` → `bun run test:external-plugins` → `bun run test:clean-binary`.
+- **Main CI (`.github/workflows/ci.yml`):** triggers on `push` (`main`, `master`, `privacy`), `pull_request`, and `workflow_dispatch`; sets `DSH_TELEMETRY_DISABLED: '1'` and pins `bun-version`. Runs across `ubuntu-latest`, `windows-latest`, and `macos-latest`: `bun install --frozen-lockfile` → `bun run test:plugins` → `bun scripts/generate-typert.ts` → `bun run check:types` (Linux only) → `bun run build:client` → `bun run build:web` → `bun run build:binary` → `bun run test:external-plugins` → `bun run test:clean-binary`.
 - **Upstream workflows:** inherited DeepSeek workflows in `.github/workflows/` are guarded by `github.repository == 'deepseek-ai/deepseek-harness'` and skip on this fork.
 - **Upstream sync (`.github/workflows/upstream-sync.yml`):** runs on schedule (`17 */6 * * *`), `workflow_dispatch`, and `push` to `master` (for `sync-privacy`):
   - `sync-evinelias`: merges new `evinelias/dsh-bun` `master` commits into PR branch `sync/evinelias-master` → `master` (or opens `[Upstream Sync Conflict] evinelias/dsh-bun`).

@@ -246,7 +246,7 @@ createAcpAgentApp({ name: 'dsh-subagent-acp-test-agent' })
   .onNotification(methods.agent.session.cancel, ({ params }) => implementation.cancel(params))
   .connect(ndJsonStream(
     Writable.toWeb(process.stdout) as WritableStream<Uint8Array>,
-    Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>,
+    Readable.toWeb(process.stdin) as object as ReadableStream<Uint8Array>,
   ))
 
 // Under MOCK_TRAP_SIGTERM, ignore SIGTERM and keep stdin open so the process

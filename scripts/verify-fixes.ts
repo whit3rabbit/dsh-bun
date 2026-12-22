@@ -98,7 +98,7 @@ try {
   })
 
   if (initRes.ok) {
-    const json = await initRes.json()
+    const json = await initRes.json() as { code?: number; data?: { biz_data?: { authorize_url?: string } } }
     if (json.code === 0 && json.data?.biz_data?.authorize_url) {
       console.log('  ✓ DeepSeek auth_init succeeded (code=0). Authorize URL received.')
     } else {
@@ -132,7 +132,7 @@ if (!existsSync(exePath)) {
     subproc.stdout?.on('data', (d: Buffer) => {
       const text = d.toString()
       const match = text.match(/dsh web:\s+(https?:\/\/127\.0\.0\.1:\d+\/\?token=[a-zA-Z0-9_\-]+)/)
-      if (match) {
+      if (match?.[1]) {
         tokenUrl = match[1]
         const u = new URL(tokenUrl)
         port = Number(u.port)
@@ -164,8 +164,10 @@ if (!existsSync(exePath)) {
         // Test remote websocket connection
         const wsUrl = `ws://127.0.0.1:${port}/api/remote.mux`
         const wsConnected = await new Promise<boolean>((resolve) => {
-          const timeout = setTimeout(() => resolve(false), 5000)
-          const ws = new WebSocket(wsUrl, { headers: { Cookie: cookie } })
+          const timeout = setTimeout(() => { resolve(false) }, 5000)
+          // The DOM constructor type hides Bun's options argument.
+          const BunWebSocket = WebSocket as typeof WebSocket & (new (url: string, options: Bun.WebSocketOptions) => WebSocket)
+          const ws = new BunWebSocket(wsUrl, { headers: { Cookie: cookie } })
           ws.onopen = () => {
             clearTimeout(timeout)
             ws.close()

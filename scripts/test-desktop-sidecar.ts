@@ -50,7 +50,7 @@ const timeout = setTimeout(() => {
   process.exit(1)
 }, 15000)
 
-child.stdout.on('data', async (chunk) => {
+const onOutput = async (chunk: Buffer): Promise<void> => {
   const text = chunk.toString()
   process.stdout.write(`[Sidecar Output] ${text}`)
 
@@ -72,7 +72,7 @@ child.stdout.on('data', async (chunk) => {
 
       const origin = new URL(capturedUrl).origin
       const uiRes = await fetch(`${origin}/`, {
-        headers: cookie ? { Cookie: cookie.split(';')[0] } : {},
+        headers: cookie ? { Cookie: cookie.split(';', 1).join() } : {},
       })
       const html = await uiRes.text()
       console.log(`[+] Authenticated UI response: ${uiRes.status} ${uiRes.statusText}`)
@@ -86,7 +86,8 @@ child.stdout.on('data', async (chunk) => {
       process.exit(1)
     }
   }
-})
+}
+child.stdout.on('data', (chunk: Buffer) => { void onOutput(chunk) })
 
 child.stderr.on('data', (chunk) => {
   process.stderr.write(`[Sidecar Stderr] ${chunk}`)

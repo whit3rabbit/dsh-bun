@@ -1,4 +1,5 @@
 // Auto-generated builtin plugin registry for standalone Bun builds
+/* oxlint-disable typescript/no-unsafe-return -- The loaded modules are consumed as unknown. */
 export const BUILTIN_PLUGINS: Record<string, () => Promise<unknown>> = {
   '@deepseek-ai/cordis-plugin-timer': () => import('@deepseek-ai/cordis-plugin-timer'),
   '@deepseek-ai/dsh-acp': () => import('@deepseek-ai/dsh-acp'),
@@ -824,4 +825,4 @@ export const BUILTIN_MODULES: Record<string, () => Record<string, unknown>> = {
   '@deepseek-ai/schemastery': () => require('../../../vendor/schemastery/src/index.ts'),
 }
 
-/* oxlint-enable typescript/no-require-imports */
+/* oxlint-enable typescript/no-require-imports, typescript/no-unsafe-return */
