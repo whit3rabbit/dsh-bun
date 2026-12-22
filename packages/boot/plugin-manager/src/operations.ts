@@ -2,7 +2,7 @@
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, open, rm } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join, resolve, win32 } from 'node:path'
 import { execa } from 'execa'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
@@ -16,6 +16,7 @@ import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import { parseInstallSpec } from './install-spec.ts'
 import { awaitTreeGone, treeAlive, type RunTree } from './run-tree.ts'
 import { incompatiblePlugin } from './failure.ts'
+import { readBunRegistry } from './bun-registry.ts'
 import type { IncompatiblePlugin, PackageResult, Registry } from './types.ts'
 export { setProfileVersionExemption, readProfileVersionExemptions } from '@deepseek-ai/dsh-app-boot'
 
@@ -70,6 +71,20 @@ export function defaultPackageManager(): string {
     return 'bun'
   }
   return 'bun'
+}
+
+/**
+ * Whether a package-manager command runs Bun, whose arguments differ from pnpm's.
+ * @param command The executable name or path.
+ * @param args Prefix arguments: an executable given any runs the package manager they name, whatever its own name.
+ * @returns True for an executable named after Bun, and for the one running this process under Bun: a compiled
+ * executable keeps acting as Bun under whatever name it was installed.
+ */
+export function isBunCommand(command: string, args: readonly string[] = []): boolean {
+  if (args.length > 0) return false
+  if (typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined' && command === process.execPath) return true
+  // Only the file name counts: a directory such as `/home/bunny` says nothing. win32 splits on both separators.
+  return win32.basename(command).toLowerCase().includes('bun')
 }
 
 /** Resolve relative package specs against the caller's directory.
@@ -201,9 +216,9 @@ async function namedSpecManifest(
   }
   if (parsed.kind !== 'registry') return undefined
   const pm = options.command ?? defaultPackageManager()
-  const isBunPm = pm === 'bun' || pm.toLowerCase().includes('bun')
+  const isBunPm = isBunCommand(pm, options.args)
   const viewArgs = isBunPm
-    ? [...options.args ?? [], 'info', parsed.spec, '--json']
+    ? ['info', parsed.spec, '--json', ...flags]
     : [...options.args ?? [], 'view', parsed.spec, 'name', 'version', 'engines', 'peerDependencies', '--json', ...flags, '--config.fetch-retries=0']
   const viewed = await execa(pm, viewArgs, {
     cwd: dir, env: { ...environment, ...(isBunPm ? { BUN_BE_BUN: '1' } : {}) }, extendEnv: false, reject: false, stdin: 'ignore',
@@ -660,22 +675,21 @@ export interface PackageViewOptions {
 }
 
 /**
- * Read the registry pnpm's own configuration names in the profile: its `.npmrc` chain and workspace settings,
- * as `pnpm config get registry` resolves them.
+ * Read the registry the package manager's own configuration names in the profile: for pnpm its `.npmrc` chain and
+ * workspace settings, as `pnpm config get registry` resolves them; for Bun, which has no such command, the
+ * environment and files `readBunRegistry` lists.
  * @param dir Profile directory.
- * @param options The pnpm executable and the time bound.
- * @returns The registry URL as pnpm printed it, or null when pnpm did not answer with one.
+ * @param options The package-manager executable and the time bound of running it.
+ * @returns The registry URL, or null when it could not be told.
  */
 export async function readProfileRegistry(
   dir: string, options: { command?: string; args?: readonly string[]; env?: Readonly<Record<string, string>>; timeoutMs: number },
 ): Promise<string | null> {
   const pm = options.command ?? defaultPackageManager()
-  const isBunPm = pm === 'bun' || pm.toLowerCase().includes('bun')
-  const registryArgs = isBunPm
-    ? [...options.args ?? [], 'pm', 'config', 'get', 'registry']
-    : [...options.args ?? [], 'config', 'get', 'registry']
-  const result = await execa(pm, registryArgs, {
-    cwd: dir, env: { ...scrubbedParentEnv(), ...(isBunPm ? { BUN_BE_BUN: '1' } : {}), ...options.env }, extendEnv: false, reject: false, stdin: 'ignore', timeout: options.timeoutMs,
+  const env = { ...scrubbedParentEnv(), ...options.env }
+  if (isBunCommand(pm, options.args)) return await readBunRegistry(dir, env)
+  const result = await execa(pm, [...options.args ?? [], 'config', 'get', 'registry'], {
+    cwd: dir, env, extendEnv: false, reject: false, stdin: 'ignore', timeout: options.timeoutMs,
   })
   // The registry is the last line: pnpm may print a notice before it.
   const answer = result.exitCode === 0 ? result.stdout.trim().replace(/^[\s\S]*\n/, '').trim() : ''
@@ -692,7 +706,21 @@ export function registryArguments(registry: Registry): string[] {
 }
 
 /**
- * Ask the registry what a spec names through `pnpm view`, run in the profile
+ * The argument that sends one removal to a registry.
+ * @param packageManager - the package-manager executable and its prefix arguments.
+ * @param registry - the registry, or null for the one the package manager's own configuration names.
+ * @returns the flag that executable honours. `pnpm remove` takes no `--registry`, and its generic configuration flag
+ * sets the same setting; Bun ignores that flag without reporting it.
+ */
+export function removalRegistryArguments(
+  packageManager: { readonly command: string; readonly args?: readonly string[] }, registry: Registry,
+): string[] {
+  if (registry === null || isBunCommand(packageManager.command, packageManager.args)) return registryArguments(registry)
+  return [`--config.registry=${registry}`]
+}
+
+/**
+ * Ask the registry what a spec names through `pnpm view` or `bun info`, run in the profile
  * directory so the registry, proxy, and authentication settings of an install
  * apply. The lookup makes one request without pnpm's own retries: a registry
  * that does not answer is reported within `timeoutMs`, and the registries
@@ -704,9 +732,9 @@ export function registryArguments(registry: Registry): string[] {
  */
 export async function viewProfilePackage(dir: string, spec: string, options: PackageViewOptions): Promise<PackageViewResult> {
   const pm = options.command ?? defaultPackageManager()
-  const isBunPm = pm === 'bun' || pm.toLowerCase().includes('bun')
+  const isBunPm = isBunCommand(pm, options.args)
   const viewArgs = isBunPm
-    ? [...options.args ?? [], 'info', spec, '--json']
+    ? ['info', spec, '--json', ...registryArguments(options.registry ?? null)]
     : [...options.args ?? [], 'view', spec, ...options.fields, '--json', ...registryArguments(options.registry ?? null), '--config.fetch-retries=0']
   const result = await execa(pm, viewArgs, {
     cwd: dir, env: { ...scrubbedParentEnv(), ...(isBunPm ? { BUN_BE_BUN: '1' } : {}), ...options.env }, extendEnv: false, reject: false, stdin: 'ignore',

@@ -38,9 +38,9 @@ interface FakePnpm {
   output: string
   /** Exit code of the `install` run that repairs a post-install refusal. */
   repairExit: number
-  /** What the pre-install `pnpm view` lookup answers for one spec; `{}` declares no peers. */
+  /** What the pre-install `bun info` or `pnpm view` lookup answers for one spec; `{}` declares no peers. */
   view: (spec: string) => { exitCode: number; stdout: string }
-  /** The specs the pre-install check asked `pnpm view` about, in order. */
+  /** The specs the pre-install check looked up, in order. */
   views: string[]
 }
 
@@ -78,7 +78,7 @@ function fixture() {
   command.run.mockImplementation((...call: unknown[]) => {
     const argv = call[1] as readonly string[]
     const runDir = (call[2] as { cwd: string }).cwd
-    const lookup = argv.indexOf('view')
+    const lookup = argv.findIndex(argument => argument === 'view' || argument === 'info')
     if (lookup !== -1) {
       const spec = argv[lookup + 1] as string
       pnpm.views.push(spec)
@@ -267,7 +267,7 @@ it.each(['plugin@1.0.0', '@scope/plugin@1.0.0'])('rejects the registry spec %s t
   // The lookup is the only pnpm invocation: the refused spec never reached an install.
   expect(pnpm.views).toEqual([spec])
   expect(command.run).toHaveBeenCalledTimes(1)
-  expect(command.run.mock.calls[0]?.[1] as readonly string[]).toContain('view')
+  expect(command.run.mock.calls[0]?.[1]).toEqual(['info', spec, '--json'])
   expect(existsSync(join(dir, 'node_modules'))).toBe(false)
   expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(manifestBefore)
 })
@@ -278,7 +278,7 @@ it('rejects a registry spec whose engines.dsh the pre-install lookup denies, ign
     exitCode: 0,
     stdout: JSON.stringify({ name: 'plugin', version: '1.0.0', engines: { dsh: '999.0.0' }, peerDependencies: { '@deepseek-ai/dsh': '*' } }),
   })
-  const outcome = await runProfilePnpm(context, ['add', 'plugin@1.0.0'], { execution: 'service', outputBytes: 8192 })
+  const outcome = await runProfilePnpm(context, ['add', 'plugin@1.0.0'], { command: 'pnpm', execution: 'service', outputBytes: 8192 })
   expect(outcome).toMatchObject({ exitCode: 1 })
   expect(outcome.incompatible).toMatchObject([{ name: 'plugin', version: '1.0.0', requirements: { 'engines.dsh': '999.0.0' } }])
   expect(command.run.mock.calls[0]?.[1] as readonly string[]).toEqual(expect.arrayContaining(['view', 'engines', 'peerDependencies']))
@@ -1057,44 +1057,44 @@ it('reads the registry pnpm\'s own configuration names in the profile, and answe
   const { dir } = fixture()
   const answer = (value: object) => command.run.mockResolvedValueOnce(value as never)
   answer({ exitCode: 0, stdout: 'https://registry.npmmirror.com/\n', stderr: '' })
-  expect(await readProfileRegistry(dir, { timeoutMs: 5 })).toBe('https://registry.npmmirror.com/')
+  expect(await readProfileRegistry(dir, { command: 'pnpm', timeoutMs: 5 })).toBe('https://registry.npmmirror.com/')
   expect(command.run).toHaveBeenLastCalledWith('pnpm', ['config', 'get', 'registry'], expect.objectContaining({ cwd: dir, timeout: 5, reject: false, stdin: 'ignore' }))
   // Output pnpm prefixes with a notice keeps its last line; a failed or empty answer, or one that is no URL, reads as unknown.
   answer({ exitCode: 0, stdout: 'WARN  something\nhttps://npm.corp.example/', stderr: '' })
   expect(await readProfileRegistry(dir, { command: '/app/pnpm', args: ['--x'], timeoutMs: 5 })).toBe('https://npm.corp.example/')
   expect((command.run.mock.lastCall as unknown[]).slice(0, 2)).toEqual(['/app/pnpm', ['--x', 'config', 'get', 'registry']])
   answer({ exitCode: 1, stdout: '', stderr: 'ERR' })
-  expect(await readProfileRegistry(dir, { timeoutMs: 5 })).toBeNull()
+  expect(await readProfileRegistry(dir, { command: 'pnpm', timeoutMs: 5 })).toBeNull()
   answer({ exitCode: 0, stdout: 'undefined\n', stderr: '' })
-  expect(await readProfileRegistry(dir, { timeoutMs: 5 })).toBeNull()
+  expect(await readProfileRegistry(dir, { command: 'pnpm', timeoutMs: 5 })).toBeNull()
   answer({ exitCode: 0, stdout: '', stderr: '' })
-  expect(await readProfileRegistry(dir, { timeoutMs: 5 })).toBeNull()
+  expect(await readProfileRegistry(dir, { command: 'pnpm', timeoutMs: 5 })).toBeNull()
 })
 
 it('asks the registry through pnpm view in the profile directory, without pnpm\'s own retries, and reports how the lookup ended', async () => {
   const { dir } = fixture()
   const answer = (value: object) => command.run.mockResolvedValueOnce(value as never)
   answer({ exitCode: 0, stdout: '{"name":"x"}', stderr: '', timedOut: false, isCanceled: false })
-  expect(await viewProfilePackage(dir, 'x@^1', { fields: VIEW_FIELDS, timeoutMs: 5 })).toEqual({ exitCode: 0, stdout: '{"name":"x"}', stderr: '', timedOut: false })
+  expect(await viewProfilePackage(dir, 'x@^1', { command: 'pnpm', fields: VIEW_FIELDS, timeoutMs: 5 })).toEqual({ exitCode: 0, stdout: '{"name":"x"}', stderr: '', timedOut: false })
   expect(command.run).toHaveBeenLastCalledWith('pnpm', ['view', 'x@^1', 'name', 'version', 'description', 'dsh', '--json', '--config.fetch-retries=0'],
     expect.objectContaining({ cwd: dir, timeout: 5, reject: false, stdin: 'ignore' }))
   expect((command.run.mock.lastCall as unknown[])[2]).not.toHaveProperty('cancelSignal')
   // A registry asked by URL goes on the command line; null leaves the choice to pnpm's own configuration.
   answer({ exitCode: 0, stdout: '{"name":"x"}', stderr: '', timedOut: false, isCanceled: false })
-  await viewProfilePackage(dir, 'x', { fields: VIEW_FIELDS, timeoutMs: 5, registry: 'https://registry.npmmirror.com/' })
+  await viewProfilePackage(dir, 'x', { command: 'pnpm', fields: VIEW_FIELDS, timeoutMs: 5, registry: 'https://registry.npmmirror.com/' })
   expect((command.run.mock.lastCall as unknown[])[1]).toEqual(['view', 'x', 'name', 'version', 'description', 'dsh', '--json', '--registry=https://registry.npmmirror.com/', '--config.fetch-retries=0'])
   answer({ exitCode: 0, stdout: '{"name":"x"}', stderr: '', timedOut: false, isCanceled: false })
-  await viewProfilePackage(dir, 'x', { fields: VIEW_FIELDS, timeoutMs: 5, registry: null })
+  await viewProfilePackage(dir, 'x', { command: 'pnpm', fields: VIEW_FIELDS, timeoutMs: 5, registry: null })
   expect((command.run.mock.lastCall as unknown[])[1]).toEqual(['view', 'x', 'name', 'version', 'description', 'dsh', '--json', '--config.fetch-retries=0'])
   const signal = AbortSignal.abort()
   answer({ exitCode: undefined, stdout: '', stderr: '', timedOut: true, isCanceled: false })
-  expect(await viewProfilePackage(dir, 'x', { fields: VIEW_FIELDS, timeoutMs: 5, signal })).toEqual({ exitCode: null, stdout: '', stderr: '', timedOut: true })
+  expect(await viewProfilePackage(dir, 'x', { command: 'pnpm', fields: VIEW_FIELDS, timeoutMs: 5, signal })).toEqual({ exitCode: null, stdout: '', stderr: '', timedOut: true })
   expect((command.run.mock.lastCall as unknown[])[2]).toMatchObject({ cancelSignal: signal })
   answer({ exitCode: undefined, stdout: '', stderr: '', timedOut: false, isCanceled: true })
   expect(await viewProfilePackage(dir, 'x', { command: 'node', fields: VIEW_FIELDS, timeoutMs: 5 })).toEqual({ exitCode: null, stdout: '', stderr: '', timedOut: false })
   expect((command.run.mock.lastCall as unknown[])[0]).toBe('node')
   answer({ exitCode: undefined, stdout: '', stderr: '', timedOut: false, isCanceled: false, code: 'ENOENT', shortMessage: 'spawn pnpm ENOENT' })
-  const missing = await viewProfilePackage(dir, 'x', { fields: VIEW_FIELDS, timeoutMs: 5 })
+  const missing = await viewProfilePackage(dir, 'x', { command: 'pnpm', fields: VIEW_FIELDS, timeoutMs: 5 })
   expect(missing).toMatchObject({ exitCode: null, timedOut: false })
   expect(missing.cause).toMatchObject({ message: 'spawn pnpm ENOENT', code: 'ENOENT' })
 })
