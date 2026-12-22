@@ -570,7 +570,10 @@ export class PluginManager extends TypertRemoteService {
     const { manifest, exemptions, installation } = readProfileState(() => ({
       manifest: readProfileManifest('dsh', this.profile.dir),
       exemptions: readProfileVersionExemptions(this.profile.dir),
-      installation: JSON.parse(readFileSync(this.profile.installAnchor, 'utf8')) as InstallationManifest,
+      // A standalone executable outside a checkout has no installation manifest; a corrupt one still fails.
+      installation: existsSync(this.profile.installAnchor)
+        ? JSON.parse(readFileSync(this.profile.installAnchor, 'utf8')) as InstallationManifest
+        : {},
     }))
     const selected = bundleSelection(manifest)
     const recorded = manifest.dependencies ?? {}

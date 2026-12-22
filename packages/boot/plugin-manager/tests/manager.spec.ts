@@ -2647,6 +2647,14 @@ it('refuses an update whose target does not match where the copy was installed f
   expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
 })
 
+it('lists profile bundles when the installation has no manifest and reports a corrupt one', async () => {
+  const { manager, profile } = await fixture()
+  rmSync(profile.installAnchor)
+  expect((await manager.listBundles()).map(bundle => bundle.name)).toContain('extra')
+  writeFileSync(profile.installAnchor, '{')
+  await expect(manager.listBundles()).rejects.toMatchObject({ code: 'PLUGIN_MANAGER_PROFILE_READ_FAILED' })
+})
+
 it('reports profile read, lock, and disposal failures with error codes', async () => {
   const { ctx, manager, dir } = await fixture('startup', false, undefined, { lockWaitMs: 0 })
   const manifest = join(dir, 'package.json')

@@ -50,7 +50,7 @@ Source compositions requiring strict Remote validation prebuild and load the ord
 
 ### Observable behavior and failures
 
-Packages without the export are skipped silently. Resolution verdicts and imported manifests are cached for the process lifetime, so adding a `./typert` export requires a restart. A malformed artifact among already-mounted entries fails activation loudly; a later failure is logged per package without preventing unrelated packages from registering. An explicit `packages` entry that cannot be resolved from the config tree, or that lacks the export, fails loudly and names the package.
+Packages without the export are skipped silently. Resolution verdicts and imported manifests are cached for the process lifetime, so adding a `./typert` export requires a restart. A malformed artifact among already-mounted entries fails activation loudly; a later failure is logged per package without preventing unrelated packages from registering. A package without a directory in the config tree is registered from the Loader builtin `<package>/typert` when one exists, as in the standalone executable. An explicit `packages` entry found in neither place, or that lacks the export, fails loudly and names the package.
 
 -----
 

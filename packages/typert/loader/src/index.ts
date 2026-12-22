@@ -383,6 +383,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         : resolvedPackage.manifestPath
       pkg = resolvedPackage?.manifest
     } catch (cause) {
+      // A standalone executable embeds manifests as Loader builtins and has no package directory to resolve.
+      const specifier = `${pkgName}/typert`
+      if ((ctx.loader.builtins as Record<string, unknown> | undefined)?.[specifier] !== undefined) {
+        const embedded = { packageName: pkgName, path: specifier }
+        artifactPath.set(pkgName, embedded)
+        return embedded
+      }
       if (configured.has(pkgName)) {
         throw new Error(
           `typert-loader: configured package "${pkgName}" cannot be resolved from the config tree — add it to the composition package dependencies or remove it from packages`,
@@ -410,7 +417,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (loading === undefined) {
       const doImport = async () => {
         try {
-          const builtin = (ctx.loader?.builtins as any)?.[`${pkgName}/typert`]
+          const builtin = ctx.loader?.builtins?.[`${pkgName}/typert`]
           if (builtin) {
             const mod = typeof builtin === 'function' && !builtin.prototype ? await builtin() : builtin
             return validateTypertManifest(pkgName, mod.TYPERT)
