@@ -60,6 +60,14 @@ describe('computeHunkDiffs', () => {
     expect(diffs[0]?.newText).not.toContain('\\')
   })
 
+  it('a rewrite of every line yields one hunk holding both whole files', () => {
+    const before = lines(1000)
+    const after = before.replaceAll('line', 'row')
+    expect(computeHunkDiffs('f.txt', before, after)).toEqual([
+      { path: 'f.txt', oldText: before.trimEnd(), newText: after.trimEnd() },
+    ])
+  })
+
   it('uses DIFF_CONTEXT (3) surrounding lines', () => {
     expect(DIFF_CONTEXT).toBe(3)
     const before = lines(20)

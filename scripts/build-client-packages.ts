@@ -2,6 +2,12 @@ import { readdirSync, existsSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 
+/** The manifest fields this script reads; every workspace package has a name. */
+interface Manifest {
+  name: string
+  dsh?: { client?: unknown }
+}
+
 function walk(dir: string): string[] {
   const results: string[] = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -19,14 +25,15 @@ function walk(dir: string): string[] {
 
 async function runTsdown(pkgDir: string): Promise<{ success: boolean; error?: string }> {
   return new Promise((resolve) => {
-    const proc = spawn('bun', ['x', 'tsdown'], {
+    // Without --bun, the `node` shebang of tsdown runs every package build on Node, which takes longer.
+    const proc = spawn('bun', ['x', '--bun', 'tsdown'], {
       cwd: pkgDir,
       stdio: ['ignore', 'pipe', 'pipe'],
       shell: process.platform === 'win32',
     })
 
     let stderr = ''
-    proc.stderr.on('data', (d) => { stderr += d.toString() })
+    proc.stderr.on('data', (d: Buffer) => { stderr += d.toString() })
 
     proc.on('close', (code) => {
       if (code === 0) {
@@ -97,8 +104,8 @@ async function main() {
 
   for (const p of pkgs) {
     try {
-      const json = JSON.parse(readFileSync(p, 'utf8'))
-      if ((json.dsh && json.dsh.client) || STATIC_CLIENT_PACKAGES.has(json.name)) {
+      const json = JSON.parse(readFileSync(p, 'utf8')) as Manifest
+      if (json.dsh?.client || STATIC_CLIENT_PACKAGES.has(json.name)) {
         const dir = dirname(p)
         if (existsSync(join(dir, 'tsdown.config.ts'))) {
           clientDirs.push({ name: json.name, dir })
@@ -140,8 +147,8 @@ async function main() {
   const clientDirsForCheck: { name: string; dir: string }[] = []
   for (const p of pkgs) {
     try {
-      const json = JSON.parse(readFileSync(p, 'utf8'))
-      if (json.dsh && json.dsh.client) {
+      const json = JSON.parse(readFileSync(p, 'utf8')) as Manifest
+      if (json.dsh?.client) {
         clientDirsForCheck.push({ name: json.name, dir: dirname(p) })
       }
     } catch {}
@@ -158,7 +165,7 @@ async function main() {
   console.log('[+] Bundle verification passed: 0 unbundled /remote requires found.')
 }
 
-main().catch((err) => {
+main().catch((err: unknown) => {
   console.error(err)
   process.exit(1)
 })

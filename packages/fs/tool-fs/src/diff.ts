@@ -10,6 +10,17 @@ import type { FileDiff } from '@deepseek-ai/dsh-tools'
 /** Context lines shown on each side of an applied hunk. */
 export const DIFF_CONTEXT = 3
 
+/** Computes unified-diff hunks; only their prefixed lines are read here. */
+type LineHunks = (before: string, after: string, options: { context: number }) => readonly { readonly lines: readonly string[] }[]
+
+/**
+ * `Bun.diff` returns the same hunks as `structuredPatch`, whose time grows with the square of the changed lines:
+ * a tool call that rewrites a few thousand lines would block the event loop for about a second. Hosts without Bun,
+ * such as Vitest on Node, use the package.
+ */
+const lineHunks: LineHunks = (globalThis as { Bun?: { diff?: { hunks: LineHunks } } }).Bun?.diff?.hunks
+  ?? ((before, after, options) => structuredPatch('', '', before, after, undefined, undefined, options).hunks)
+
 /**
  * The `write`/`edit` tools' private `tool/result` `meta` payload: the applied
  * contextual-diff hunks, and for `write` whether the call created or updated
@@ -33,9 +44,8 @@ export type FsDiffMeta = { diffs: FileDiff[]; operation?: 'create' | 'update' }
  * @returns one diff per applied hunk, in file order; empty when the texts are identical.
  */
 export function computeHunkDiffs(path: string, before: string, after: string): FileDiff[] {
-  const patch = structuredPatch('', '', before, after, undefined, undefined, { context: DIFF_CONTEXT })
   const diffs: FileDiff[] = []
-  for (const hunk of patch.hunks) {
+  for (const hunk of lineHunks(before, after, { context: DIFF_CONTEXT })) {
     const oldLines: string[] = []
     const newLines: string[] = []
     for (const line of hunk.lines) {

@@ -143,7 +143,7 @@ try {
   const buildSidecarSrc = readFileSync(resolve('scripts', 'build-sidecar.ts'), 'utf8')
   const compileFlags = /COMPILE_FLAGS = \[([^\]]*)\]/.exec(readFileSync(resolve('scripts', 'compile-binary.ts'), 'utf8'))?.[1]
   if (compileFlags === undefined) throw new Error('COMPILE_FLAGS not found in scripts/compile-binary.ts')
-  if ([rootPkg.scripts?.['build:binary'], buildSidecarSrc, compileFlags].some(source => source?.includes('--minify'))) {
+  if ([rootPkg.scripts?.['build:binary'], rootPkg.scripts?.['build:binary:prebuilt'], buildSidecarSrc, compileFlags].some(source => source?.includes('--minify'))) {
     throw new Error('CRITICAL: --minify detected in binary compile scripts. Typert RPC parameter reflection requires unminified code!')
   }
   pass(1, `Isolated environment initialized (stripped PATH, isolated temp DSH_HOME: ${tempHome}, verified no --minify regressions)`)
