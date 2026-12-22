@@ -7,8 +7,8 @@ import { execa } from 'execa'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import {
-  assertBundlePlatform, UnsupportedBundlePlatformError, bundlePatchPaths, initProfile, readProfileManifest,
-  resolveBundleDir, resolveProfileDir, loadOverlayPatches, composeEntries, readProfileVersionExemptions,
+  assertBundlePlatform, UnsupportedBundlePlatformError, loadBundlePatches, initProfile, readProfileManifest,
+  resolveBundleDir, resolveProfileDir, composeEntries, readProfileVersionExemptions,
   evaluatePluginCompatibility, pluginCompatibilityWarning, type ProfileManifest,
 } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES, DEFAULT_PROFILE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
@@ -126,7 +126,7 @@ async function reconcile(before: ProfileManifest, dir: string, anchor: string, o
       unsupported.push(`${name}: ${error.message}`)
       continue
     }
-    for (const file of bundlePatchPaths(resolveBundleDir('dsh', name, anchor, dir), metadata.dsh.bundle)) loadOverlayPatches('dsh', file)
+    loadBundlePatches('dsh', resolveBundleDir('dsh', name, anchor, dir), metadata.dsh.bundle)
     if (!bundles.includes(name)) {
       bundles.push(name)
     }
@@ -277,7 +277,7 @@ function directDependencies(manifest: ProfileManifest): Record<string, string> {
 function bundleComponentManifests(manifest: ProfileManifest, dir: string, anchor: string): ProfileManifest[] {
   const bundle = manifest.dsh?.bundle
   if (bundle === undefined) return []
-  const patches = bundlePatchPaths(dir, bundle).flatMap(file => loadOverlayPatches('dsh', file))
+  const patches = loadBundlePatches('dsh', dir, bundle)
   const names = new Set<string>()
   const visit = (rows: EntryOptions[]) => {
     for (const row of rows) {
@@ -534,7 +534,7 @@ export async function runProfilePnpm(
             if (installedAs !== wanted) fail('unexpected-package', `${installedAs} is installed where ${String(wanted)} was expected`)
             else if (manifest.dsh?.bundle === undefined) fail('not-bundle', `${installedAs} declares no bundle`)
             // The caller loads these patches next; one that cannot load is refused here, while its modules can go back.
-            else for (const file of bundlePatchPaths(packageDir, manifest.dsh.bundle)) loadOverlayPatches('dsh', file)
+            else loadBundlePatches('dsh', packageDir, manifest.dsh.bundle)
           } else if (wanted !== undefined && !untouched) {
             fail('unexpected-package', `${installedAs} is installed where ${wanted} was expected`)
           }

@@ -317,7 +317,7 @@ export function Remote<This extends object, Args extends unknown[], Result>(
     ))
   }
   if (context === undefined) throw new TypeError('typert-protocol: Remote decorator context is missing')
-  addMarkerInitializer(context, { kind: 'direct' })
+  addMarkerInitializer(context as RemoteInitializerContext<object>, { kind: 'direct' })
 }
 
 const REMOTE_OPTION_KEYS: ReadonlySet<string> = new Set(['name', 'mode', 'resources'])

@@ -4,7 +4,7 @@
  * keep no state; an image request resolves its bundle and document again.
  */
 import semver from 'semver'
-import { resolveBundleDir } from '@deepseek-ai/dsh-app-boot'
+import { isEmbeddedBundleDir, resolveBundleDir } from '@deepseek-ai/dsh-app-boot'
 import type { ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import {
   DetailFailure, detailImage, languageChain, localFiles, npmFileSourceOrder, npmFiles, readPackageDocument,
@@ -30,7 +30,7 @@ export interface BundleDetailOptions {
  * @param bundle - the bundle as `listBundles()` reports it.
  * @param preferred - npm file CDNs to ask first for an offered version; see `npmFileSourceOrder`.
  * @param options - profile, sources, and limits.
- * @returns the files, or undefined for a bundle offered at no published version.
+ * @returns the files, or undefined for a bundle embedded in the executable or offered at no published version.
  * @throws {RemoteError} `plugin-manager/unknown-bundle` when the bundle's directory cannot be resolved.
  */
 function filesOf(bundle: BundleInfo, preferred: readonly string[], options: BundleDetailOptions): DetailFiles | undefined {
@@ -41,6 +41,7 @@ function filesOf(bundle: BundleInfo, preferred: readonly string[], options: Bund
     } catch (error) {
       throw new RemoteError('plugin-manager/unknown-bundle', (error as Error).message, { name: bundle.name }, { cause: error })
     }
+    if (isEmbeddedBundleDir(dir)) return undefined
     // `listBundles()` reports the version of every bundle whose manifest it read; one without is read as unversioned.
     return localFiles(dir, String(bundle.version))
   }

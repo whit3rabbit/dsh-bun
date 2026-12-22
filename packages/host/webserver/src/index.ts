@@ -814,11 +814,13 @@ export class WebServer extends Service {
             if (process.platform === 'win32' && 'Bun' in globalThis) {
               try {
                 const { dlopen, FFIType } = await import('bun:ffi')
+                // SetProcessWorkingSetSize reads (SIZE_T)-1 for both limits as a request to trim the working set.
+                const trim = -1 as import('bun:ffi').Pointer
                 const kernel32 = dlopen('kernel32.dll', {
                   GetCurrentProcess: { args: [], returns: FFIType.ptr },
                   SetProcessWorkingSetSize: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
                 })
-                kernel32.symbols.SetProcessWorkingSetSize(kernel32.symbols.GetCurrentProcess(), -1, -1)
+                kernel32.symbols.SetProcessWorkingSetSize(kernel32.symbols.GetCurrentProcess(), trim, trim)
                 kernel32.close()
               } catch {}
             }

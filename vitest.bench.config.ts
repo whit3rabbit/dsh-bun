@@ -1,6 +1,6 @@
 import tsconfigPaths from 'vite-tsconfig-paths'
 import { defineConfig } from 'vitest/config'
-import { standardDecoratorPlugin, vitestExecArgv } from './vitest.shared.ts'
+import { standardDecoratorPlugin, yamlTextPlugin, vitestExecArgv } from './vitest.shared.ts'
 
 /**
  * CI performance gate. Node CPU cases use compiled plain-Node workers under
@@ -11,7 +11,7 @@ import { standardDecoratorPlugin, vitestExecArgv } from './vitest.shared.ts'
  * endpoint surfaces as a failing budget and is never loosened to accept it.
  */
 export default defineConfig({
-  plugins: [tsconfigPaths({ projects: ['./tsconfig.base.json'] }), standardDecoratorPlugin()],
+  plugins: [tsconfigPaths({ projects: ['./tsconfig.base.json'] }), standardDecoratorPlugin(), yamlTextPlugin()],
   test: {
     execArgv: vitestExecArgv,
     setupFiles: ['./scripts/test-proxy-environment.ts'],

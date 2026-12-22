@@ -17,6 +17,8 @@ import {
   createRuntimeResolution,
   getDshRuntimeVersion,
   initProfile,
+  isEmbeddedBundleDir,
+  loadBundlePatches,
   loadProfile,
   loadProfileDirectory,
   PROFILE_COMPATIBILITY_FILENAME,
@@ -287,6 +289,27 @@ describe('resolveBundleDir', () => {
     writeFileSync(join(dir, 'index.js'), '')
     writeFileSync(join(dir, 'cordis.patch.yml'), '[]\n')
     expect(resolveBundleDir('t', 'sealed-bundle', anchor, profileDir)).toBe(dir)
+  })
+})
+
+describe('embedded bundles', () => {
+  it('reads the manifest and patches of a bundle that has no directory', () => {
+    const home = mkdtempSync(join(tmpdir(), 'dsh-embedded-'))
+    tempRoots.push(home)
+    const dir = resolveBundleDir('test', '@deepseek-ai/dsh-base', join(home, 'package.json'), home)
+    expect(isEmbeddedBundleDir(dir)).toBe(true)
+    const manifest = readProfileManifest('test', dir)
+    expect(manifest).toMatchObject({ name: '@deepseek-ai/dsh-base', version: getDshRuntimeVersion() })
+    expect(loadBundlePatches('test', dir, manifest.dsh!.bundle!).some(patch => patch.insert !== undefined)).toBe(true)
+  })
+
+  it('reads a bundle with a directory from its files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-embedded-'))
+    tempRoots.push(dir)
+    writeFileSync(join(dir, 'a.yml'), '- id: row\n  disabled: true\n')
+    expect(isEmbeddedBundleDir(dir)).toBe(false)
+    expect(loadBundlePatches('test', dir, { patch: './a.yml' })).toEqual([{ id: 'row', disabled: true }])
+    expect(() => loadBundlePatches('test', dir, { patch: './missing.yml' })).toThrow('failed to read overlay')
   })
 })
 

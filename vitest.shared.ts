@@ -9,6 +9,20 @@ const decoratorSyntax = /^\s*@[A-Za-z_$][\w$]*/m
 export const vitestExecArgv = process.allowedNodeEnvironmentFlags.has('--webstorage') ? ['--no-webstorage'] : []
 
 /**
+ * Load YAML files as strings, as Bun does for `{ type: 'text' }` imports of embedded patch files.
+ * @returns a pre-transform Vite plugin shared by source-mode test configurations.
+ */
+export function yamlTextPlugin() {
+  return {
+    name: 'dsh-yaml-text',
+    enforce: 'pre' as const,
+    transform(code: string, id: string) {
+      return id.split('?', 1)[0]!.endsWith('.yml') ? { code: `export default ${JSON.stringify(code)}`, map: null } : undefined
+    },
+  }
+}
+
+/**
  * Transform standard TypeScript decorators before Vite's default parser sees source files.
  * @returns a pre-transform Vite plugin shared by source-mode test configurations.
  */
