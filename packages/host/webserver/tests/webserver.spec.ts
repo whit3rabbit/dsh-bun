@@ -11,6 +11,7 @@
 import { generateKeyPairSync } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
+import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { Agent, request as httpsRequest } from 'node:https'
 import { connect, createServer as createTcpServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -338,6 +339,28 @@ describe('real Loader composition', () => {
     expect((await request(server.port, '/fallback')).body).toBe('resource')
     expect((await request(server.port, '/blocked')).status).toBe(403)
     release()
+  })
+
+  it('grants no cross-origin access itself, even where admission allows the request', async () => {
+    const ctx = await loadComposition()
+    const methods: (string | undefined)[] = []
+    ctx.effect(() => ctx.webServer.register({
+      kind: 'exact', path: '/open', auth: 'anonymous',
+      handler: (req, res) => { methods.push(req.method); res.end('open') },
+    }))
+    const origin = ctx.webServer.getOrigin()
+    const headers = { 'origin': 'http://127.0.0.1:1', 'access-control-request-method': 'POST' }
+    const grants: string[] = []
+    for (const [path, method] of [['/open', 'GET'], ['/open', 'OPTIONS'], ['/unmatched', 'GET'], ['/unmatched', 'OPTIONS']]) {
+      const response = await new Promise<IncomingMessage>((resolve, reject) => {
+        httpRequest(`${origin}${path}`, { method, headers }, resolve).once('error', reject).end()
+      })
+      response.resume()
+      grants.push(...Object.keys(response.headers).filter(name => name.startsWith('access-control-')).map(name => `${method} ${path}: ${name}`))
+      expect(response.statusCode).toBe(path === '/open' ? 200 : 404)
+    }
+    expect(grants).toEqual([])
+    expect(methods).toEqual(['GET', 'OPTIONS'])
   })
 
   it('requires admission for bare fallback handlers and rejects an allow without a required Peer', async () => {
