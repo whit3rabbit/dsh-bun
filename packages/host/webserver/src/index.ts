@@ -20,7 +20,6 @@ import { resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { Elysia } from 'elysia'
-import { cors } from '@elysiajs/cors'
 import z from '@deepseek-ai/schemastery'
 import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import compressionMiddleware from 'compression'
@@ -475,11 +474,6 @@ export class WebServer extends Service {
   constructor(ctx: Context, private config: Config) {
     super(ctx, 'webServer')
     this.elysia = new Elysia({ aot: false })
-      .use(cors({
-        origin: true,
-        credentials: true,
-        methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH', 'HEAD'],
-      }))
     const resolved = config as ResolvedConfig
     // Schemastery passes an explicit `tls: null` through; only a real object serves TLS.
     this.tlsConfig = resolved.tls ?? undefined
@@ -622,20 +616,6 @@ export class WebServer extends Service {
   /** Listen; resolves once the socket is bound (rejection = FAILED fiber). */
   async [Service.init](): Promise<void> {
     const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-      if (req.method === 'OPTIONS') {
-        res.writeHead(204, {
-          'access-control-allow-origin': req.headers.origin || '*',
-          'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS, PATCH, HEAD',
-          'access-control-allow-headers': req.headers['access-control-request-headers'] || '*',
-          'access-control-allow-credentials': 'true',
-        })
-        res.end()
-        return
-      }
-      if (req.headers.origin) {
-        res.setHeader('access-control-allow-origin', req.headers.origin)
-        res.setHeader('access-control-allow-credentials', 'true')
-      }
       /* v8 ignore next -- `?? '/'` arm: node:http always sets url on server
       requests; the field is only optional on the client-side IncomingMessage type */
       const target = new URL(req.url ?? '/', 'http://x')
