@@ -8,6 +8,29 @@
 [![Elysia](https://img.shields.io/badge/Elysia-v1.4.32-blueviolet)](https://elysiajs.com)
 [![Tauri](https://img.shields.io/badge/Tauri-v2.12.5-24C8DB?logo=tauri)](https://v2.tauri.app)
 
+> 🔒 **You are on the `privacy` branch.** It runs without a DeepSeek account, telemetry, or default outbound requests. See [Privacy branch](#privacy-branch).
+
+---
+
+<a id="privacy-branch"></a>
+## 🔒 Privacy Branch
+
+The `privacy` branch follows `master` and changes the defaults:
+
+| Area | Default on `privacy` |
+| :--- | :--- |
+| **DeepSeek account** | Not required, and no sign-in prompt |
+| **Telemetry, analytics, remote config** | Off |
+| **Startup traffic** | No outbound requests; CI checks this with `bun run test:no-callouts` |
+| **Model** | None selected. Add a provider and choose a model under **Settings > Models** |
+| **Web search** | **DuckDuckGo**, with no account or key |
+| **System prompt** | Based on the pi coding agent's default prompt |
+| **DeepSeek name and artwork** | Unchanged |
+
+**What still leaves your machine:** prompts go to the model provider you configure, search queries go to DuckDuckGo when a search runs, and web fetch contacts the pages it reads. DuckDuckGo can refuse frequent searches; choose another provider under **Plugins > Web search and fetch** if you search heavily.
+
+Disabled features can be turned back on with a patch. [PRIVACY.md](PRIVACY.md) lists every change and shows how to opt back in.
+
 ---
 
 ## 📋 System & Tooling Prerequisites
@@ -143,8 +166,8 @@ The server maintains the standard socket upgrade lifecycle contract (`server.emi
 ### 1. Installation
 
 ```bash
-# Clone the repository
-git clone https://github.com/evinelias/dsh-bun.git
+# Clone the privacy branch
+git clone --branch privacy https://github.com/whit3rabbit/dsh-bun.git
 cd dsh-bun
 
 # Install dependencies with Bun
@@ -166,6 +189,9 @@ bun run dev:web
 ```bash
 # Run kernel, Elysia webserver, and authentication verification
 bun run test:boot
+
+# After `bun run build:binary`: check that no profile makes outbound requests at startup
+bun run test:no-callouts
 ```
 
 ### 4. Compile Standalone CLI Binary

@@ -1,12 +1,14 @@
 # Privacy Branch Changes (`privacy`)
 
-This document records every change on the `privacy` branch relative to `master` in `dsh-bun` (covering both the initial `033120b345` privacy commit and the subsequent zero-callout hardening pass).
+This document records every change on the `privacy` branch relative to `master` in `dsh-bun`.
 
 ## Overview & Design Principles
 
 The `privacy` branch ships a barebones, zero-callout distribution:
 
 - **No default outbound callouts** to DeepSeek services, `.cn` domains, Chinese mirrors/CDNs, telemetry collectors, remote-config endpoints, or third-party recommendation/market endpoints.
+- **No DeepSeek account or model required:** no profile asks for a DeepSeek sign-in or selects a DeepSeek model by default.
+- **Requests only when you use a feature:** the model provider you configure receives your prompts, DuckDuckGo receives web search queries, and `web_fetch` contacts the pages it is asked to read.
 - **Additive overlays only:** upstream `cordis.patch.yml` files remain untouched. Privacy overrides live in `cordis.privacy.patch.yml`, listed last in each bundle's `dsh.bundle.patch` array so user profile patches, home patches, and `--patch` overlays still take precedence.
 - **Compiled binary parity:** `packages/boot/app-boot/src/builtin-bundles.ts` embeds the `base` and `web-app` privacy patch layers as text imports so the standalone `dsh-bun` executable applies identical defaults.
 - **Opt-in, not deleted:** disabled core features can be re-enabled via a later patch layer, and removed external/China/DeepSeek optional bundles are moved to `ON_DEMAND_BUNDLES` / excluded from packaged assets so users can install them explicitly if desired.
@@ -60,6 +62,13 @@ Config overrides:
     - `zai`
     - `zai-coding-cn`
 
+- `agent-default-model`: empty `provider` and `model`, so no DeepSeek model is preselected.
+- `web`: `searchProvider: duckduckgo`, with the base row's `fetchProvider: http` repeated because a patch replaces the whole config.
+
+Added row:
+
+- `web-search-duckduckgo` (`@deepseek-ai/dsh-web-search-duckduckgo`): see [Web search](#web-search).
+
 ### `packages/bundle/web-app/cordis.privacy.patch.yml`
 
 Disabled rows (8):
@@ -82,11 +91,20 @@ Config overrides:
 
 ### `packages/bundle/sdk-minimal/cordis.privacy.patch.yml`
 
-Because `sdk-minimal` does not layer over `dsh-base`, it independently disables the 3 standalone telemetry/extension rows:
+`sdk-minimal` does not layer over `dsh-base`, so it carries its own overrides:
 
-- `deepseek-llm-api-extensions`
-- `session-log-deepseek`
-- `plugin-package-inventory-deepseek`
+- Disables the 3 telemetry/extension rows `deepseek-llm-api-extensions`, `session-log-deepseek`, and `plugin-package-inventory-deepseek`.
+- Disables `deepseek-auth` and `llm-deepseek`, and adds `llm-pi-ai` in their place.
+
+It has no web tools, so no search provider applies.
+
+### `packages/bundle/acp-app/cordis.privacy.patch.yml`
+
+- `acp`: empty config, which removes the pinned DeepSeek route. ACP agents use the `agent-default-model` selection.
+
+### `packages/bundle/sdk-app/cordis.privacy.patch.yml`
+
+- `plugin-recommendations` (`disabled: true`): stops backend plugin recommendation fetching for the SDK.
 
 ### `apps/desktop-host/cordis.privacy.patch.yml`
 
@@ -120,7 +138,7 @@ Because `sdk-minimal` does not layer over `dsh-base`, it independently disables 
   - `packages/llm/llm-pi-ai/src/config.ts`: added `excludedCatalogProviders: Volatile<string[]>` (default `[]`).
   - `packages/llm/llm-pi-ai/src/index.ts`: filters `catalogProviderIds()` in `directoryEntries()` while keeping explicitly configured `profiles` visible; re-evaluated on `loader/volatile-update`.
 - **Bundle manifest & embedded binary wiring:**
-  - Updated `files` and `dsh.bundle.patch` in `packages/bundle/base/package.json`, `packages/bundle/web-app/package.json`, `packages/bundle/sdk-minimal/package.json`, and `apps/desktop-host/package.json`.
+    - Updated `files` and `dsh.bundle.patch` in `packages/bundle/base/package.json`, `packages/bundle/web-app/package.json`, `packages/bundle/sdk-minimal/package.json`, and `apps/desktop-host/package.json`.
   - Embedded `base/cordis.privacy.patch.yml` and `web-app/cordis.privacy.patch.yml` in `packages/boot/app-boot/src/builtin-bundles.ts`.
 
 ---
@@ -131,9 +149,17 @@ Because `sdk-minimal` does not layer over `dsh-base`, it independently disables 
 - **Explicit DeepSeek route.** The SDK server still mounts the DeepSeek adapter when a client passes `provider: 'deepseek-official'`. Nothing selects it by default.
 - **`sdk-minimal`** disables `deepseek-auth` and `llm-deepseek`, and mounts `llm-pi-ai`.
 - **System prompt.** `HARNESS_IDENTITY_TEXT` in `packages/core/system-prompt/src/index.ts` holds the opener and rules of the pi coding agent's default prompt. The `chat` and `cordis` presets are edited in place, because an overlay replaces a preset row's entire config.
-- **Web search** uses `dsh-web-search-duckduckgo`, which needs no account or key. When the model or user runs a search, the query goes to `html.duckduckgo.com`; nothing is sent otherwise. Select another provider under Plugins > Web search and fetch.
 - **Branding** is unchanged: the DeepSeek name, artwork, and first-run notice stay. Only account prompts and outbound requests are removed.
 - **MCP OAuth** registers as `Agent Client`.
+- **Feedback** given on a message stays on the device, and the dialog says so.
+
+## Web search
+
+DuckDuckGo is the default search provider in the `web`, `headless`, `acp`, `sdk`, and `sdk-preset` profiles. [`dsh-web-search-duckduckgo`](packages/web/web-search-duckduckgo/README.md) needs no account or key. Both DeepSeek search providers are disabled.
+
+- **What is sent:** the query goes to `html.duckduckgo.com` when a search runs, with the `User-Agent` `agent-client/1.0`. Nothing is sent otherwise.
+- **Limits:** DuckDuckGo refuses bursts of searches, and a refusal can last several minutes. The provider starts requests 2 seconds apart (`minIntervalMs`). For heavy use, install a provider with an API key or a self-hosted one.
+- **Changing it:** choose another provider under Plugins > Web search and fetch, or set `searchProvider` on the `web` row in a patch. A provider you already saved there takes precedence over this default.
 
 ## Checking for Outbound Requests
 
@@ -215,6 +241,15 @@ Create a YAML patch overlay (for example `opt-in.patch.yml`) and pass it via `--
 - id: ui-settings-account
   disabled: false
 
+# DeepSeek search in place of DuckDuckGo (needs deepseek-auth and a credential)
+- id: web-search-deepseek
+  disabled: false
+
+- id: web
+  config:
+    searchProvider: deepseek-official
+    fetchProvider: http
+
 - id: ui-plugin-manager
   config:
     registryProbeEnabled: true
@@ -245,17 +280,23 @@ dsh plugin install @deepseek-ai/dsh-experimental-cot-translation-bundle
 
 ---
 
-## Complete Changed Files Index (vs `master`)
+## Changed Files Index (vs `master`)
+
+Lists the changes that affect behavior. Regenerated files, package READMEs, and expected-output updates in other specs are left out; `git diff master...privacy` shows everything.
 
 | Category | File | Summary |
 | --- | --- | --- |
-| Privacy overlays | `packages/bundle/base/cordis.privacy.patch.yml` | Disables 12 rows; clears registries/CDNs; sets 17 `excludedCatalogProviders` |
+| Privacy overlays | `packages/bundle/base/cordis.privacy.patch.yml` | Disables 12 rows; clears registries/CDNs; sets 17 `excludedCatalogProviders`; clears the default model; selects DuckDuckGo search |
 | Privacy overlays | `packages/bundle/web-app/cordis.privacy.patch.yml` | Disables 8 UI/telemetry rows; disables registry probing and credential onboarding |
-| Privacy overlays | `packages/bundle/sdk-minimal/cordis.privacy.patch.yml` | Disables 3 standalone telemetry/extension rows |
+| Privacy overlays | `packages/bundle/sdk-minimal/cordis.privacy.patch.yml` | Disables 3 telemetry/extension rows; replaces `llm-deepseek` with `llm-pi-ai` |
+| Privacy overlays | `packages/bundle/acp-app/cordis.privacy.patch.yml` | Clears the pinned DeepSeek route |
+| Privacy overlays | `packages/bundle/sdk-app/cordis.privacy.patch.yml` | Disables `plugin-recommendations` |
+| Presets | `packages/bundle/{web-app,sdk-preset}/presets/{chat,cordis}.patch.yml` | Neutral persona lines |
 | Privacy overlays | `apps/desktop-host/cordis.privacy.patch.yml` | Disables `remote-config` |
 | Bundle manifests & embedding | `packages/bundle/base/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
 | Bundle manifests & embedding | `packages/bundle/web-app/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
 | Bundle manifests & embedding | `packages/bundle/sdk-minimal/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
+| Bundle manifests & embedding | `packages/bundle/{acp-app,sdk-app}/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
 | Bundle manifests & embedding | `apps/desktop-host/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
 | Bundle manifests & embedding | `packages/boot/app-boot/src/builtin-bundles.ts` | Embeds `base` and `web-app` privacy overlays for compiled binary |
 | Runtime code | `packages/boot/plugin-manager/src/index.ts` | Allows empty `detailNpmFileSources` |
@@ -271,14 +312,27 @@ dsh plugin install @deepseek-ai/dsh-experimental-cot-translation-bundle
 | Runtime code | `packages/web/web-search-deepseek/src/provider.ts` | Changes `USER_AGENT` to `agent-client/1.0` |
 | Runtime code | `packages/web/web-deepseek-api/src/transport.ts` | Changes `USER_AGENT` to `agent-client/1.0` |
 | Runtime code | `packages/web/web-deepseek-api/src/index.ts` | Changes `sendOriginalQuestion` default to `false` |
+| Runtime code | `packages/web/web-search-duckduckgo/` | New keyless DuckDuckGo search provider |
+| Runtime code | `packages/core/system-prompt/src/index.ts` | Uses pi's default opener and rules as the harness identity |
+| Runtime code | `packages/acp/acp/src/index.ts` | Falls back to the default model selection instead of a DeepSeek route |
+| Runtime code | `packages/sdk/{protocol,client,server}/src/` | Removes the DeepSeek default route; the server falls back to the default model selection |
+| Runtime code | `packages/subagent/subagent-dsh-sdk/src/index.ts` | Requires an explicit `provider` and `model` |
+| Runtime code | `python/sdk/src/deepseek_harness/{api,client}.py` | Removes the DeepSeek default route |
+| Runtime code | `packages/llm/llm/src/index.ts` | Neutral message when no model is selected |
+| Runtime code | `packages/mcp/mcp-client/src/oauth.ts` | Registers OAuth clients as `Agent Client` |
+| Client UI | `packages/client/ui-settings-web-search/src/client/` | Explains when no search provider exists |
+| Client UI | `packages/client/ui-message-feedback/src/client/locales.ts` | States that feedback stays on the device |
 | Bundles & packaging | `packages/util/official-bundles/src/bundles.ts` | Moves 8 bundles from `OPTIONAL_BUNDLES` to `ON_DEMAND_BUNDLES` |
 | Bundles & packaging | `packages/util/official-bundles/src/catalog.generated.ts` | Regenerated official bundle catalog |
 | Bundles & packaging | `apps/cli/package.json` | Removes the 8 moved on-demand bundle dependencies |
 | Build & constraints | `scripts/excluded-assets.ts` | Lists the on-demand, connector, IM, and external-calling experimental packages left out by `package-builtin-assets.ts` and `build-sidecar.ts` |
 | Build & constraints | `bunfig.toml` | Turns off Bun's package auto-install, which queried npm during source runs |
 | Build & constraints | `scripts/verify-no-callouts.ts` | `bun run test:no-callouts`: boots each profile and fails on any outbound request |
+| Build & constraints | `.github/workflows/ci.yml` | Runs `test:no-callouts` on every platform |
+| Build & constraints | `.github/workflows/plugin-compat-publish.yml` | Skips publishing outside the upstream repository |
 | Build & constraints | `scripts/check-workspace-constraints.ts` | Allowlists `cordis.privacy.patch.yml` for `@deepseek-ai/dsh-desktop-host` |
 | Tests | `packages/bundle/base/tests/base.spec.ts` | Verifies base privacy overlay defaults |
+| Tests | `packages/web/web-search-duckduckgo/tests/duckduckgo.spec.ts` | Covers result parsing, refusals, pacing, and registration |
 | Tests | `packages/bundle/web-app/tests/privacy.spec.ts` | Verifies web-app privacy overlay defaults |
 | Tests | `packages/bundle/sdk-minimal/tests/sdk-minimal.spec.ts` | Verifies sdk-minimal privacy overlay defaults |
 | Tests | `packages/boot/plugin-manager/tests/bundle-detail.spec.ts` | Tests empty `detailNpmFileSources: []` |
