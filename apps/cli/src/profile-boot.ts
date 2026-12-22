@@ -399,6 +399,13 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
       app.current = hostCtx
       if (hostCtx.loader?.builtins) {
         Object.assign(hostCtx.loader.builtins, BUILTIN_PLUGINS)
+        // The CLI package cannot resolve every manifest (dsh-file-reference is nested behind another plugin),
+        // so BUILTIN_PLUGINS omits some; typert-loader needs them all because the executable has no package directories.
+        if (isCompiled) {
+          for (const [specifier, load] of Object.entries(BUILTIN_MODULES)) {
+            if (specifier.endsWith('/typert')) hostCtx.loader.builtins[specifier] ??= load
+          }
+        }
       }
       hostCtx.provide('profileContext', profileContext)
       // Before any config-tree entry mounts, so plugins resolve all launch-time

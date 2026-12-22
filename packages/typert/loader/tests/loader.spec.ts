@@ -213,6 +213,40 @@ describe('typert loader', () => {
     expect(ctx.typert.local.get('goals/create')).toBeUndefined()
   })
 
+  it('registers manifests embedded in the loader builtins when no package directory exists', LOADER_TEST_TIMEOUT, async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-typert-loader-'))
+    const ctx = await boot()
+    const embedded = (pkgName: string) => () => Promise.resolve({
+      TYPERT: {
+        package: pkgName, face: 'host', invocations: [],
+        schemas: [{ name: 'Embedded', create: () => z.string() }],
+        model: { services: [], events: [], objects: [] },
+      },
+    })
+    ctx.loader.builtins['@fixture/nested/typert'] = embedded('@fixture/nested')
+    ctx.loader.builtins['@fixture/mounted'] = () => Promise.resolve({ apply() {} })
+    ctx.loader.builtins['@fixture/mounted/typert'] = embedded('@fixture/mounted')
+    await ctx.loader.create({ name: '@fixture/mounted' })
+    await ctx.loader.await()
+
+    const fiber = mountTypertLoader(ctx, { packages: ['@fixture/nested'] })
+    await fiber
+    expect(ctx.typert.get('@fixture/nested#Embedded')).toBeDefined()
+    expect(ctx.typert.get('@fixture/mounted#Embedded')).toBeDefined()
+
+    await fiber.dispose()
+    expect(ctx.typert.getPackage('@fixture/nested')).toBeUndefined()
+    expect(ctx.typert.getPackage('@fixture/mounted')).toBeUndefined()
+  })
+
+  it('fails loud when an embedded manifest is malformed', LOADER_TEST_TIMEOUT, async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-typert-loader-'))
+    const ctx = await boot()
+    ctx.loader.builtins['@fixture/broken/typert'] = () => Promise.resolve({})
+
+    await expect(mountTypertLoader(ctx, { packages: ['@fixture/broken'] })).rejects.toThrow('@fixture/broken exports "./typert" but')
+  })
+
   it('fails loud when an explicit package is absent or has no Typert export', LOADER_TEST_TIMEOUT, async () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-typert-loader-'))
     await writePackage(root, '@fixture/plain')
