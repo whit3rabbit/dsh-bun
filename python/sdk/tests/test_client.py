@@ -168,6 +168,7 @@ for line in sys.stdin:
 
     with DeepSeekHarness(
         approval_requests=True,
+        provider="deepseek-official",
         model="deepseek-v4-flash",
         reasoning_effort="max",
         max_tokens=4096,
