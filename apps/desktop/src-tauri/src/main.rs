@@ -86,6 +86,21 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .on_page_load(|_webview, _payload| {
+            // WebKit treats the redirect after the token exchange as cross-site, because the splash
+            // page started it, and omits the SameSite=Strict login cookie: the sign-in page opens.
+            // One reload started by the engine's own page sends the cookie.
+            #[cfg(target_os = "macos")]
+            {
+                static RELOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if _payload.event() == tauri::webview::PageLoadEvent::Finished
+                    && _payload.url().scheme() == "http"
+                    && !RELOADED.swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
+                    let _ = _webview.eval("window.location.replace('/')");
+                }
+            }
+        })
         .setup(move |app| {
             let app_handle = app.handle().clone();
             let sidecar_child_setup = sidecar_child.clone();

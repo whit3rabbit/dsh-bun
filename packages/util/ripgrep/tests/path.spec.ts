@@ -45,6 +45,16 @@ describe('ripgrep resolution', () => {
     expect(existsSync).toHaveBeenCalledWith(sidecar)
   })
 
+  it('uses the binary in the resources of a macOS app', async () => {
+    Reflect.defineProperty(process, 'platform', { configurable: true, enumerable: true, value: 'darwin' })
+    process.execPath = '/Applications/Harness.app/Contents/MacOS/dsh-bun'
+    const bundled = '/Applications/Harness.app/Contents/Resources/binaries/rg'
+    existsSync.mockImplementation((path: string) => path === bundled)
+    const { resolveRgPath } = await import('@deepseek-ai/dsh-util-ripgrep')
+
+    await expect(resolveRgPath()).resolves.toBe(bundled)
+  })
+
   it('uses a conventional executable name for the Windows ripgrep sidecar', async () => {
     Reflect.defineProperty(process, 'pkg', { configurable: true, value: {} })
     Reflect.defineProperty(process, 'platform', { configurable: true, enumerable: true, value: 'win32' })
