@@ -4,7 +4,10 @@
  * Usage: `bun scripts/compile-binary.ts <outfile>`
  */
 import { spawnSync } from 'node:child_process'
-import { resolve } from 'node:path'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { stageEmbeddedWeb } from './embedded-web.ts'
 
 /**
  * Flags for every shipped executable.
@@ -19,17 +22,26 @@ import { resolve } from 'node:path'
 const COMPILE_FLAGS = ['--bytecode', '--format=esm', '--no-compile-autoload-dotenv', '--no-compile-autoload-bunfig']
 
 /**
- * Compile `apps/cli/src/bin.ts`.
+ * Compile `apps/cli/src/bin.ts` and embed the built web UI, so the executable serves it with no files beside it.
  * @param outfile - executable path, relative to the repository root or absolute.
  * @param target - Bun cross-compilation target such as `bun-darwin-x64`; the host platform when omitted.
- * @throws when `bun build` fails.
+ * @throws when the web UI has not been built or `bun build` fails.
  */
 export function compileBinary(outfile: string, target?: string): void {
-  const args = ['build', 'apps/cli/src/bin.ts', '--compile', ...COMPILE_FLAGS, '--outfile', outfile]
-  if (target) args.push(`--target=${target}`)
-  const { status, error } = spawnSync(process.execPath, args, { cwd: resolve(import.meta.dir, '..'), stdio: 'inherit' })
-  if (error) throw error
-  if (status !== 0) throw new Error(`bun build --compile exited with ${String(status)}`)
+  const root = resolve(import.meta.dir, '..')
+  const staging = mkdtempSync(join(tmpdir(), 'dsh-embedded-web-'))
+  try {
+    // --asset keeps the directory name, which the Host looks up beside its own module.
+    const web = join(staging, 'web-dist')
+    stageEmbeddedWeb(root, web)
+    const args = ['build', 'apps/cli/src/bin.ts', '--compile', ...COMPILE_FLAGS, '--asset', web, '--outfile', outfile]
+    if (target) args.push(`--target=${target}`)
+    const { status, error } = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' })
+    if (error) throw error
+    if (status !== 0) throw new Error(`bun build --compile exited with ${String(status)}`)
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
 }
 
 if (import.meta.main) {
