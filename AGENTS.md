@@ -37,6 +37,7 @@ We are converting a direct clone/fork of `https://github.com/deepseek-ai/deepsee
 ### CI & Automated Upstream Sync
 - **Main CI (`.github/workflows/ci.yml`):** triggers on `push` (`main`, `master`, `privacy`), `pull_request`, and `workflow_dispatch`; sets `DSH_TELEMETRY_DISABLED: '1'` and pins `bun-version`. Runs across `ubuntu-latest`, `windows-latest`, and `macos-latest`: `bun install --frozen-lockfile` → `bun run test:plugins` → `bun run build:client` (also generates the TypeRT sources) → `bun run check:types` (Linux only) → `bun run build:web` → `bun run build:binary:prebuilt` → `bun run test:external-plugins` → `bun run test:clean-binary`.
 - **Upstream workflows:** inherited DeepSeek workflows in `.github/workflows/` are guarded by `github.repository == 'deepseek-ai/deepseek-harness'` and skip on this fork.
+  - **Exceptions:** some have no such guard; most of those only start manually. Four are disabled in this repository's Actions settings because GitHub blocks `pull_request_target` on public repositories by default: `pr-check-after-approve.yml`, `pr-check-on-head-branch.yml`, `weighted-approval.yml`, and `weighted-approval-machine.yml`. Do not add an Actions policy that allows the event: it can run with secrets and write access on pull requests from strangers. After an upstream sync, check new workflows for the guard and this trigger.
 - **Upstream sync (`.github/workflows/upstream-sync.yml`):** runs on schedule (`17 */6 * * *`), `workflow_dispatch`, and `push` to `master` (for `sync-privacy`):
   - `sync-evinelias`: merges new `evinelias/dsh-bun` `master` commits into PR branch `sync/evinelias-master` → `master` (or opens `[Upstream Sync Conflict] evinelias/dsh-bun`).
   - `watch-bun-releases`: checks `oven-sh/bun` latest release (forward-only), bumps `package.json` (`engines.bun`, `@types/bun`), workflow `bun-version:` pins, and `README.md`, runs the full Ubuntu verification suite, and opens PR `sync/bun-latest` → `master` only when green (otherwise opens `[Bun Upgrade Failed] Bun v<ver>`).
@@ -53,6 +54,15 @@ We are converting a direct clone/fork of `https://github.com/deepseek-ai/deepsee
 - **Desktop version constraint:** `apps/desktop/src-tauri/tauri.conf.json` `"version"` must remain strictly numeric `MAJOR.MINOR.PATCH` (e.g. `"0.3.0"`) for Windows WiX MSI compatibility; prerelease, Bun, and `-privacy` suffixes live only in Git tags and GitHub Release names. Do not modify `Cargo.toml`/`Cargo.lock` for routine release bumps.
 - **Apple silicon files from a local Mac:** when hosted arm64 runners stay unavailable, `bun run release:macos <tag>` builds and checks the files from a clean checkout of the tag; `--publish` uploads them to that tag's release. It needs Rust and the Tauri CLI (`cargo install tauri-cli --locked`). Do not register a personal machine as a self-hosted runner while the repository is public: pull requests could run code on it.
 - **Transient macOS runner capacity:** if a hosted `macos-latest` job times out acquiring a runner, re-run only failed jobs with `gh run rerun <run-id> --failed`.
+
+### Fork Gotchas
+- **CI runs no unit tests.** The Vitest suite has hundreds of failures on `master`, so run the affected specs on both the branch and its base, and compare failures by test name. `scripts/release/pack.spec.ts` and the `apps/desktop` specs `retain-desktop-ci` and `host-process` fail intermittently under load.
+- **Native addon:** `bun run build:native-system` fails because Bun ships no Node-API headers. Run `node native/system/scripts/build.ts --host-addon-only` before the suite; without the addon, about 1,500 more tests fail, mostly with `Cannot find module`.
+- **Two type checkers:** `bun lint` can call a type assertion redundant that the TypeRT analyzer's TypeScript compiler needs (TS2321 in `defineTool`). After removing assertions, run `bunx vitest run packages/typert/generator`.
+- **Bun as package manager** ignores unknown flags without an error: pass `--registry`, not pnpm's `--config.registry`. Mocked tests cannot catch this; check against real Bun and a local registry server.
+- **`bun test` paths:** start paths in dot directories with `./`, or Bun finds no tests. Files that use `node:test` need `bun test`, not `bun <file>`.
+- **Updating `privacy`:** merge `master` with a merge commit. A squash repeats the same conflicts at the next sync, and a rebase rewrites the published branch. Then run `bun run test:no-callouts`.
+- **Docs gates:** `test:docs` already fails on `master`, and its `doc-standard.spec.ts` step can hang. Run the relevant `verify-*` scripts and check that no finding names your files.
 
 ## Upstream Repository Layout & Architecture
 
