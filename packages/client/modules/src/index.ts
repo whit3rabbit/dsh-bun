@@ -32,7 +32,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -90,6 +90,8 @@ export interface ClientArtifactBaseline {
   readonly ctimeMs: number
   /** Bundle size in bytes. */
   readonly size: number
+  /** Content hash of all embedded client packages; set only for a bundle embedded in an executable, whose timestamps are zero. */
+  readonly buildId?: string
 }
 
 /** Package metadata read from the manifest of one active Loader source. */
@@ -244,9 +246,36 @@ function framedHash(domain: string, parts: readonly string[]): string {
   return hash.digest('hex').slice(0, HASH_REVISION_LENGTH)
 }
 
+/** Client packages embedded beside this module in a compiled executable; the directory does not exist elsewhere. */
+const EMBEDDED_PLUGINS = import.meta.url.startsWith('file:')
+  ? fileURLToPath(new URL('./web-dist/client-plugins', import.meta.url))
+  : undefined
+
+/** Whether `path` is a file of an embedded client package. */
+function isEmbedded(path: string): boolean {
+  return EMBEDDED_PLUGINS !== undefined && path.startsWith(EMBEDDED_PLUGINS + sep)
+}
+
+/**
+ * Locate a package asset the executable embeds. Package `exports` do not resolve inside an executable, so this applies
+ * the `./assets/*` export that `scripts/embedded-web.ts` requires of every embedded package.
+ * @param manifestPath - manifest of the embedded package.
+ * @param assetPath - decoded path below the package's assets.
+ * @returns the path of an embedded file.
+ * @throws when the path leaves the asset directory or names no file.
+ */
+function embeddedAsset(manifestPath: string, assetPath: string): string {
+  const assets = join(dirname(manifestPath), 'lib', 'assets')
+  const file = join(assets, assetPath)
+  if (!file.startsWith(assets + sep) || !statSync(file).isFile()) throw new Error(`no embedded asset ${assetPath}`)
+  return file
+}
+
 /** Identify an entry's build from filesystem metadata without hashing its contents. */
 function artifactRevision(baseline: ClientArtifactBaseline): string {
-  return framedHash('plugin-artifact', [String(baseline.mtimeMs), String(baseline.ctimeMs), String(baseline.size)])
+  const parts = [String(baseline.mtimeMs), String(baseline.ctimeMs), String(baseline.size)]
+  if (baseline.buildId !== undefined) parts.push(baseline.buildId)
+  return framedHash('plugin-artifact', parts)
 }
 
 /** Absolute route prefix serving every plugin resource. */
@@ -981,6 +1010,7 @@ export class ClientModuleRegistry extends Service {
       const execDir = dirname(process.execPath)
       const cwd = process.cwd()
       const pluginDirs = [
+        ...(EMBEDDED_PLUGINS === undefined ? [] : [EMBEDDED_PLUGINS]),
         join(execDir, 'binaries', 'web-dist', 'client-plugins'),
         join(execDir, 'web-dist', 'client-plugins'),
         join(execDir, 'client-plugins'),
@@ -1083,6 +1113,9 @@ export class ClientModuleRegistry extends Service {
       mtimeMs: bundle.mtimeMs,
       ctimeMs: bundle.ctimeMs,
       size: bundle.size,
+      ...(isEmbedded(clientPath) && EMBEDDED_PLUGINS !== undefined
+        ? { buildId: readFileSync(join(EMBEDDED_PLUGINS, 'build-id'), 'utf8') }
+        : {}),
     }
   }
 
@@ -1327,8 +1360,10 @@ export class ClientModuleRegistry extends Service {
     if (record === undefined || assetPath === '') return { status: 404 }
     let file: string
     try {
-      file = createRequire(record.meta.manifestPath)
-        .resolve(`${record.entry.id}/${PACKAGE_ASSET_SEGMENT}/${decodeURIComponent(assetPath)}`)
+      const decoded = decodeURIComponent(assetPath)
+      file = isEmbedded(record.meta.manifestPath)
+        ? embeddedAsset(record.meta.manifestPath, decoded)
+        : createRequire(record.meta.manifestPath).resolve(`${record.entry.id}/${PACKAGE_ASSET_SEGMENT}/${decoded}`)
     } catch {
       // Unresolvable or malformed paths name no asset.
       return { status: 404 }
@@ -1345,7 +1380,9 @@ export class ClientModuleRegistry extends Service {
       ...(mediaType === 'image/svg+xml' ? { 'content-security-policy': "script-src 'none'" } : {}),
     }
     if (ifNoneMatch === headers.etag) return { status: 304, headers }
-    return { status: 200, headers, ...(method === 'HEAD' ? {} : { body: createReadStream(file) }) }
+    if (method === 'HEAD') return { status: 200, headers }
+    // A read stream over a file embedded in an executable ends without data.
+    return { status: 200, headers, body: isEmbedded(file) ? Readable.from([readFileSync(file)]) : createReadStream(file) }
   }
 
   /**

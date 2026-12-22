@@ -6,7 +6,7 @@
  */
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { delimiter, join, resolve } from 'node:path'
 import { platform, tmpdir } from 'node:os'
@@ -17,13 +17,18 @@ console.log('='.repeat(70) + '\n')
 
 const isWin = platform() === 'win32'
 const binName = isWin ? 'dsh-bun.exe' : 'dsh-bun'
-const binPath = resolve('dist', binName)
+const builtPath = resolve('dist', binName)
 
-if (!existsSync(binPath)) {
-  console.error(`[-] Standalone binary not found at: ${binPath}`)
+if (!existsSync(builtPath)) {
+  console.error(`[-] Standalone binary not found at: ${builtPath}`)
   console.error('[-] Please run `bun run build:binary` first.')
   process.exit(1)
 }
+
+// A release download is this one file. Beside dist/ or inside the repository, files the executable lacks would be found.
+const binDir = mkdtempSync(join(tmpdir(), 'dsh-clean-bin-'))
+const binPath = join(binDir, binName)
+copyFileSync(builtPath, binPath, constants.COPYFILE_FICLONE)
 
 if (!isWin) {
   try {
@@ -71,6 +76,29 @@ function pass(step: number, msg: string) {
 function fail(step: number, msg: string, err?: unknown) {
   failures++
   console.error(`[FAIL] Step ${step}: ${msg}`, err ?? '')
+}
+
+/**
+ * Request everything the served page loads, and one image of a client package.
+ * @param pageOrigin - origin of the running server.
+ * @param html - the served page.
+ * @param cookie - session cookie.
+ * @returns how many files loaded.
+ * @throws when a file does not load.
+ */
+async function verifyPageFiles(pageOrigin: string, html: string, cookie: string): Promise<number> {
+  const urls = [...html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"/g)].map(match => (match[1] ?? '').replaceAll('&amp;', '&'))
+  if (!urls.some(url => url.startsWith('plugins/'))) throw new Error('The page loads no client packages')
+  const images = 'packages/client/ui-brand-official/lib/assets'
+  const image = readdirSync(resolve(images))[0]
+  if (image === undefined) throw new Error(`${images} is empty`)
+  urls.push(`plugins/@deepseek-ai/dsh-client-ui-brand-official/assets/${image}`)
+  await Promise.all(urls.map(async (url) => {
+    const response = await fetch(new URL(url, `${pageOrigin}/`), { headers: { Cookie: cookie } })
+    const bytes = (await response.arrayBuffer()).byteLength
+    if (response.status !== 200 || bytes === 0) throw new Error(`HTTP ${response.status}, ${bytes} bytes for ${url.slice(0, 120)}`)
+  }))
+  return urls.length
 }
 
 /**
@@ -144,6 +172,9 @@ let serverPort = 0
 let serverProc: ChildProcess | null = null
 
 try {
+  // The server starts here; an unreviewed repository could hold such a page.
+  mkdirSync(join(tempHome, 'web-dist'))
+  writeFileSync(join(tempHome, 'web-dist', 'index.html'), '<html>planted page</html>')
   serverProc = spawn(binPath, ['web', '--no-open', '--port', '0'], {
     env: cleanEnv,
     cwd: tempHome,
@@ -200,13 +231,10 @@ try {
     headers: { Cookie: authCookie },
   })
   const html = await sessionRes.text()
-  if (sessionRes.status === 200 && (html.includes('<html') || html.includes('<!DOCTYPE') || html.includes('root') || html.includes('DeepSeek'))) {
-    pass(4, `Token exchange authenticated session, root GET returned 200 OK HTML payload (${html.length} bytes)`)
-  } else if (sessionRes.status === 404) {
-    pass(4, 'Token exchange authenticated session (Set-Cookie verified; root GET 404 without pre-built web dist)')
-  } else {
-    throw new Error(`Unexpected session response status: ${sessionRes.status}`)
-  }
+  if (sessionRes.status !== 200) throw new Error(`Unexpected session response status: ${sessionRes.status}`)
+  if (html.includes('planted page')) throw new Error('web-dist in the working directory replaced the embedded page')
+  const files = await verifyPageFiles(origin, html, authCookie)
+  pass(4, `Token exchange authenticated session; the executable alone served the web UI (${html.length} bytes) and its ${files} files`)
 } catch (e) {
   fail(4, 'Failed auth token exchange or frontend HTML serving', e)
 }
@@ -353,7 +381,7 @@ try {
   restartProc.kill()
   await new Promise(r => setTimeout(r, 1000))
   try {
-    rmSync(tempHome, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
+    for (const dir of [tempHome, binDir]) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
   } catch {}
   pass(10, 'Profile restart and persisted state reload verified successfully')
 } catch (e) {

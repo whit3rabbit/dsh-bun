@@ -100,7 +100,7 @@ The standalone executable embeds the complete Bun JavaScript runtime, Cordis ker
 ### Build Target Distinction
 
 - **`bun run build:binary` (Standalone CLI)**:
-  Compiles the headless CLI executable (`dist/dsh-bun` or `dist/dsh-bun.exe`) containing the Cordis kernel, CLI entrypoint, and headless server. Ideal for servers, automation pipelines, CI/CD runners, and terminal agents.
+  Builds the Web UI and compiles the CLI executable (`dist/dsh-bun` or `dist/dsh-bun.exe`) containing the Cordis kernel, CLI entrypoint, headless server, and Web UI. `dsh-bun web` serves the UI with no other files beside the executable. Ideal for servers, automation pipelines, CI/CD runners, and terminal agents.
 - **`bun run build:sidecar` (`scripts/build-sidecar.ts`)**:
   Builds the production Web UI (`apps/web/dist`), all 78+ client plugin bundles (`web-dist`), and compiles the host-targeted sidecar executable into `apps/desktop/src-tauri/binaries/` named with the platform's target-triple (e.g., `dsh-bun-x86_64-pc-windows-msvc.exe`) for packaging inside Tauri v2 desktop installers.
 
