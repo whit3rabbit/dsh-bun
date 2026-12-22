@@ -21,6 +21,38 @@ We are converting a direct clone/fork of `https://github.com/deepseek-ai/deepsee
    - NEVER add `--minify` to `bun build --compile` in `package.json`, `scripts/build-sidecar.ts`, or CI release workflows.
    - *Reason:* Upstream Cordis and the Typert RPC Gateway use runtime parameter reflection (`Function.prototype.toString()`) to extract method argument names (e.g. across `SettingsController`, `AccountController`, `TerminalController`). Minifying mangles argument names into single characters (`e`, `t`), breaking RPC parameter binding and causing the UI to hang indefinitely on "Loading settings...".
 
+## Fork Branches, CI & Release Automation
+
+### Branch Topology & Privacy Branch
+- **`master`** (default branch): clean upstream-aligned Bun + Elysia + Tauri v2 branch tracking `deepseek-ai/deepseek-harness` and `evinelias/dsh-bun`. Keep `master` free of telemetry-removal edits.
+- **`privacy`**: branched off `master`, carrying only telemetry-off and identity-header removal changes. Land shared fork changes (docs, CI, Bun upgrades, upstream ports) on `master` first, then merge `master` into `privacy`.
+- **Additive privacy overlays:** keep upstream `cordis.patch.yml` files untouched; place privacy overrides in `cordis.privacy.patch.yml` listed last in each bundle's `dsh.bundle.patch` so user profile/home/`--patch` overlays still take precedence:
+  - `packages/bundle/base/cordis.privacy.patch.yml` disables `deepseek-llm-api-extensions`, `session-log-deepseek`, `plugin-package-inventory-deepseek`, and `session-telemetry-otel`.
+  - `packages/bundle/web-app/cordis.privacy.patch.yml` sets `product-analytics` `config.enabled: false` (row stays mounted so Desktop policy queries still resolve).
+  - `packages/bundle/sdk-minimal/cordis.privacy.patch.yml` disables the standalone telemetry rows.
+  - `apps/desktop-host/cordis.privacy.patch.yml` disables `remote-config` (allowlisted for `@deepseek-ai/dsh-desktop-host` in `scripts/check-workspace-constraints.ts`).
+- **Compiled binary embedding:** `packages/boot/app-boot/src/builtin-bundles.ts` embeds the `base` and `web-app` privacy patch layers.
+- **Adapter headers:** `packages/llm/llm-deepseek/src/adapter.ts` omits `x-deepseek-harness-user-id` and `x-deepseek-harness-session-id` (`x-deepseek-harness-compact: 1` remains as request semantics; `User-Agent` remains in `packages/llm/llm/src/attribution.ts`).
+
+### CI & Automated Upstream Sync
+- **Main CI (`.github/workflows/ci.yml`):** triggers on `push` (`main`, `master`, `privacy`), `pull_request`, and `workflow_dispatch`; sets `DSH_TELEMETRY_DISABLED: '1'` and pins `bun-version`. Runs across `ubuntu-latest`, `windows-latest`, and `macos-latest`: `bun install` → `bun run test:plugins` → `bun scripts/generate-typert.ts` → `bun run build:client` → `bun run build:web` → `bun run build:binary` → `bun run test:external-plugins` → `bun run test:clean-binary`.
+- **Upstream workflows:** inherited DeepSeek workflows in `.github/workflows/` are guarded by `github.repository == 'deepseek-ai/deepseek-harness'` and skip on this fork.
+- **Upstream sync (`.github/workflows/upstream-sync.yml`):** runs on schedule (`17 */6 * * *`), `workflow_dispatch`, and `push` to `master` (for `sync-privacy`):
+  - `sync-evinelias`: merges new `evinelias/dsh-bun` `master` commits into PR branch `sync/evinelias-master` → `master` (or opens `[Upstream Sync Conflict] evinelias/dsh-bun`).
+  - `watch-bun-releases`: checks `oven-sh/bun` latest release (forward-only), bumps `package.json` (`engines.bun`, `@types/bun`), workflow `bun-version:` pins, and `README.md`, runs the full Ubuntu verification suite, and opens PR `sync/bun-latest` → `master` only when green (otherwise opens `[Bun Upgrade Failed] Bun v<ver>`).
+  - `watch-deepseek-releases`: checks `deepseek-ai/deepseek-harness` latest release (including prereleases), runs `bun scripts/sync-deepseek-release.ts --tag <tag>` and the full Ubuntu verification suite on `sync/deepseek-release`, and opens PR → `master` when clean and green (otherwise opens `[Upstream Release] deepseek-ai/deepseek-harness <tag>`).
+  - `sync-privacy`: merges `master` into PR branch `sync/privacy-from-master` → `privacy` (or opens `[Privacy Sync Conflict] master -> privacy`).
+  - Optional repo secret `UPSTREAM_SYNC_TOKEN` (PAT with `contents: write`, `pull_requests: write`, `issues: write`) enables bot-created PRs to auto-trigger `pull_request` CI; without it, workflows fall back to `GITHUB_TOKEN`.
+
+### Tagging & Release Pipeline
+- **Auto-release (`.github/workflows/auto-release.yml`):** triggers via `workflow_run` after `CI` succeeds on `master` or `privacy` (and manually via `workflow_dispatch` with `branch` and optional `force: true`).
+- **Tag format:** `v<dsh-version>-bun<bun-version>` on `master` and `v<dsh-version>-bun<bun-version>-privacy` on `privacy`, derived from `package.json` `version` and `engines.bun`.
+- **Version gate:** compares `(version, engines.bun)` against the latest reachable tag on that branch track (`v*` excluding `*-privacy` on `master`; `v*-privacy` on `privacy`) and skips non-version commits unless `force: true`.
+- **Single-trigger dispatch:** creates and pushes the annotated tag with default `GITHUB_TOKEN` (avoiding duplicate `on: push: tags` triggers) and invokes `.github/workflows/release.yml` via `workflow_call`.
+- **Release build (`.github/workflows/release.yml`):** also accepts direct `v*` tag pushes and `workflow_dispatch`; uses per-tag concurrency (`release-<tag>`), sets `DSH_TELEMETRY_DISABLED: '1'`, builds 4 targets (`windows-latest` x64, `macos-latest` ARM64 + Intel x64, `ubuntu-22.04` x64) via `bun run build:sidecar` + `tauri-apps/tauri-action@v1`, uploads standalone CLI + `rg` via `gh release upload --clobber`, and sets `make_latest=false` on `-privacy` releases so `master` keeps the repository Latest badge.
+- **Desktop version constraint:** `apps/desktop/src-tauri/tauri.conf.json` `"version"` must remain strictly numeric `MAJOR.MINOR.PATCH` (e.g. `"0.3.0"`) for Windows WiX MSI compatibility; prerelease, Bun, and `-privacy` suffixes live only in Git tags and GitHub Release names. Do not modify `Cargo.toml`/`Cargo.lock` for routine release bumps.
+- **Transient macOS runner capacity:** if a hosted `macos-latest` job times out acquiring a runner, re-run only failed jobs with `gh run rerun <run-id> --failed`.
+
 ## Upstream Repository Layout & Architecture
 
 DeepSeek Harness is an all-plugin Cordis agent harness. Read [docs/architecture.md](docs/architecture.md) before changing `packages/`; follow [docs/AGENTS.md](docs/AGENTS.md) for documentation.
