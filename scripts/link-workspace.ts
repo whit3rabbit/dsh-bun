@@ -14,16 +14,16 @@ let linked = 0
 for (const pattern of patterns) {
   for (const f of new Bun.Glob(pattern).scanSync('.')) {
     try {
-      const manifest = JSON.parse(readFileSync(f, 'utf8'))
+      const manifest = JSON.parse(readFileSync(f, 'utf8')) as { name?: string }
       const name = manifest.name
-      if (!name || !name.startsWith('@deepseek-ai/')) continue
+      if (!name?.startsWith('@deepseek-ai/')) continue
       const targetDir = resolve(dirname(f))
       const linkPath = resolve('node_modules', name)
       if (!existsSync(linkPath)) {
         symlinkSync(targetDir, linkPath, 'junction')
         linked++
       }
-    } catch (e) {
+    } catch {
       // ignore
     }
   }

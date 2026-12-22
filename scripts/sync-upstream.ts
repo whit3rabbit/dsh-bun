@@ -80,7 +80,7 @@ function run(cmd: string, cwd: string = process.cwd(), inheritStdio: boolean = t
   })
 }
 
-async function main() {
+function main(): void {
   const root = resolve(import.meta.dir, '..')
   console.log('=== DeepSeek Harness Upstream Sync Utility ===\n')
 
@@ -133,7 +133,9 @@ async function main() {
   console.log('======================================================\n')
 }
 
-main().catch((err) => {
+try {
+  main()
+} catch (err) {
   console.error('Fatal error:', err)
   process.exit(1)
-})
+}

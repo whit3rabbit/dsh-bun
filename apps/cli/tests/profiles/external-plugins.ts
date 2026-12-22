@@ -37,7 +37,7 @@ const child = spawn(resolve('dist/dsh-bun' + (process.platform === 'win32' ? '.e
 let output = ''
 try {
   await new Promise<void>((ready, reject) => {
-    const timer = setTimeout(() => reject(new Error('external plugin boot timed out')), 20000)
+    const timer = setTimeout(() => { reject(new Error('external plugin boot timed out')) }, 20000)
     const read = (data: Buffer): void => {
       output += data.toString()
       if (output.includes('external-plugin-ok') && output.includes('dsh web:')) { clearTimeout(timer); ready() }

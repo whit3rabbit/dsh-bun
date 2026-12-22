@@ -97,7 +97,7 @@ function getInstallAnchor(): string {
     for (const candidate of candidates) {
       if (existsSync(candidate)) {
         try {
-          const pkg = JSON.parse(readFileSync(candidate, 'utf8'))
+          const pkg = JSON.parse(readFileSync(candidate, 'utf8')) as { name?: string }
           if (pkg.name?.startsWith('@deepseek-ai/')) return candidate
         } catch {}
       }
@@ -399,13 +399,15 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     ensurePackageRootIndices(join(resolveDshHome(), 'node_modules'))
     const ctx = await boot(NAME, rootConfig, readProfilePatches(NAME, profileContext, composed.profile), async (hostCtx) => {
       app.current = hostCtx
-      if (hostCtx.loader?.builtins) {
-        Object.assign(hostCtx.loader.builtins, BUILTIN_PLUGINS)
+      // A caller-provided context can have no Loader, or a partial one without `builtins`.
+      const builtins = hostCtx.get('loader')?.builtins
+      if (builtins) {
+        Object.assign(builtins, BUILTIN_PLUGINS)
         // The CLI package cannot resolve every manifest (dsh-file-reference is nested behind another plugin),
         // so BUILTIN_PLUGINS omits some; typert-loader needs them all because the executable has no package directories.
         if (isCompiled) {
           for (const [specifier, load] of Object.entries(BUILTIN_MODULES)) {
-            if (specifier.endsWith('/typert')) hostCtx.loader.builtins[specifier] ??= load
+            if (specifier.endsWith('/typert')) builtins[specifier] ??= load
           }
         }
       }

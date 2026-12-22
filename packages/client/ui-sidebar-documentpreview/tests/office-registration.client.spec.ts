@@ -239,7 +239,7 @@ it('cancels the Host request on disposal and waits for its completion', async ()
   const h = await harness()
   const completed = Promise.withResolvers<typeof converted>()
   const started = Promise.withResolvers<AbortSignal>()
-  h.render.mockImplementation((_session, _path, _priority, signal) => { started.resolve(signal!); return completed.promise })
+  h.render.mockImplementation((_session, _path, _priority, signal) => { started.resolve(signal); return completed.promise })
   const pending = h.read()
   const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
   const signal = await started.promise
@@ -266,7 +266,7 @@ it('joins a retired request during reset without retaining its late PDF in the n
   const h = await harness()
   const completed = Promise.withResolvers<typeof converted>()
   const started = Promise.withResolvers<AbortSignal>()
-  h.render.mockImplementationOnce((_session, _path, _priority, signal) => { started.resolve(signal!); return completed.promise })
+  h.render.mockImplementationOnce((_session, _path, _priority, signal) => { started.resolve(signal); return completed.promise })
   const pending = h.read()
   const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
   const signal = await started.promise

@@ -604,7 +604,7 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     async execute(args: unknown, exec: ToolRunContext): Promise<JsonValue> {
       const violations = validate(args)
       if (violations.length > 0) throw new ToolArgsError(violations)
-      return userExecute(args as InferArgs<S>, exec) as Promise<JsonValue>
+      return userExecute(args as InferArgs<S>, exec)
     },
   }
   if (userProjectContent) {

@@ -92,7 +92,7 @@ if (import.meta.main) {
   const run = selection === undefined
     ? runCli()
     : import('@deepseek-ai/dsh-subprocess-local/runner').then(module => module.runSelectedSubprocessRunner(selection))
-  run.catch((err) => {
+  run.catch((err: unknown) => {
     console.error(err)
     process.exit(1)
   })

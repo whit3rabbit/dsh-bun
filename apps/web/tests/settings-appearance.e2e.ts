@@ -82,8 +82,8 @@ it('shows complete English settings navigation across sidebar and narrow layouts
 
     for (const width of [1200, 768, 767, 390]) {
       await page.setViewportSize({ width, height: 1000 })
-      expect(await selected!.evaluate(button => button.isConnected && button === document.activeElement)).toBe(true)
-      expect(await selected!.getAttribute('aria-current')).toBe('true')
+      expect(await selected.evaluate(button => button.isConnected && button === document.activeElement)).toBe(true)
+      expect(await selected.getAttribute('aria-current')).toBe('true')
       if (screenshots) await dialog.screenshot({ path: join(screenshots, `english-${width}-${palette}.png`) })
 
       const labels = await entries.evaluateAll(buttons => buttons.map((button) => {
@@ -176,7 +176,7 @@ it('stacks font fields at narrow widths while keeping font-size controls on the 
       const original = await field.elementHandle()
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 844 })
-        expect(await original!.evaluate(input => input === document.activeElement && input.isConnected)).toBe(true)
+        expect(await original.evaluate(input => input === document.activeElement && input.isConnected)).toBe(true)
         expect(await field.inputValue()).toBe('Uncommitted font draft')
       }
     } finally {

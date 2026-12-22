@@ -8,8 +8,8 @@ for (const pattern of ['vendor/*/package.json', 'packages/*/*/package.json']) {
     if (existsSync(join(dir, 'src/index.ts'))) {
       const raw = readFileSync(f, 'utf8')
       try {
-        const pkg = JSON.parse(raw)
-        if (pkg.exports && pkg.exports['.']) {
+        const pkg = JSON.parse(raw) as { exports?: Record<string, string | Record<string, unknown>> }
+        if (pkg.exports?.['.']) {
           const dot = pkg.exports['.']
           if (typeof dot === 'object' && !dot.bun) {
             pkg.exports['.'] = {
@@ -20,7 +20,7 @@ for (const pattern of ['vendor/*/package.json', 'packages/*/*/package.json']) {
             patched++
           }
         }
-      } catch (e) {}
+      } catch {}
     }
   }
 }

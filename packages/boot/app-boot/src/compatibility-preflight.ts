@@ -29,7 +29,7 @@ function patchWarning(ctx: Context): (message: string, ...args: unknown[]) => vo
 function manifestOf(ctx: Context, name: string, parentURL: string): object | undefined {
   if (name.startsWith('cordis:')) return undefined
   const specifier = name.startsWith('#') ? resolvePluginResource(name, parentURL) : name
-  const builtins = (ctx.loader as unknown as { builtins?: Record<string, unknown> })?.builtins
+  const builtins = (ctx.loader as { builtins?: Record<string, unknown> } | undefined)?.builtins
   if (builtins && (builtins[name] !== undefined || builtins[specifier] !== undefined)) {
     return undefined
   }

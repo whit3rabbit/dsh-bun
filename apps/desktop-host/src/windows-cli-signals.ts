@@ -8,9 +8,7 @@
  */
 export async function installWindowsCliSignals(): Promise<void> {
   try {
-    const koffiModule = await import('koffi')
-    const koffi = koffiModule.default ?? koffiModule
-    if (!koffi || typeof koffi.load !== 'function') return
+    const { default: koffi } = await import('koffi')
     const kernel = koffi.load('kernel32.dll')
     const type = koffi.proto('int __stdcall DshCliConsoleHandler(uint32_t event)')
     const handler = koffi.register((event: number) => {

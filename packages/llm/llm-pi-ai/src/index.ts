@@ -198,8 +198,8 @@ function directoryEntries(
       ...error === undefined ? {} : { error },
     })
   }
-  catalogProviderIds().forEach(provider => declare(provider, provider))
-  profiles.forEach((profile, provider) => declare(provider, profile.displayName, profile.catalogError))
+  catalogProviderIds().forEach((provider) => { declare(provider, provider) })
+  profiles.forEach((profile, provider) => { declare(provider, profile.displayName, profile.catalogError) })
   return [...entries.values()]
 }
 
