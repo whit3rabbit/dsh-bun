@@ -13,7 +13,7 @@ import { quietRuntimeCall } from './environment.ts'
 // Bun has no node:module stripTypeScriptTypes, so Bun uses its transpiler with dead-code
 // elimination off: a trailing bare expression is the REPL and script result. Node (the
 // upstream test runner) keeps its native stripper.
-const onBun = typeof Bun !== 'undefined'
+const onBun = 'Bun' in globalThis
 function bunStripper(): (source: string) => string {
   const transpiler = new Bun.Transpiler({ loader: 'ts', deadCodeElimination: false })
   return source => transpiler.transformSync(source)

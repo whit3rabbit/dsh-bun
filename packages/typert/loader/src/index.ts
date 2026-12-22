@@ -57,6 +57,11 @@ export const Config: z<Config> = z.object({
 
 type ResolvedConfig = Required<Config>
 
+/** A `./typert` module before {@link validateTypertManifest} checks its export. */
+interface TypertModule {
+  readonly TYPERT?: unknown
+}
+
 interface TypertArtifact {
   packageName: string
   path: string
@@ -417,17 +422,18 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (loading === undefined) {
       const doImport = async () => {
         try {
-          const builtin = ctx.loader?.builtins?.[`${pkgName}/typert`]
+          const { builtins } = ctx.loader as { builtins?: Record<string, unknown> }
+          const builtin = builtins?.[`${pkgName}/typert`]
           if (builtin) {
-            const mod = typeof builtin === 'function' && !builtin.prototype ? await builtin() : builtin
-            return validateTypertManifest(pkgName, mod.TYPERT)
+            const mod = typeof builtin === 'function' && !builtin.prototype ? await (builtin as () => unknown)() : builtin
+            return validateTypertManifest(pkgName, (mod as TypertModule).TYPERT)
           }
         } catch {}
         try {
-          const mod = await import(`${pkgName}/typert`)
+          const mod = await import(`${pkgName}/typert`) as TypertModule
           return validateTypertManifest(pkgName, mod.TYPERT)
         } catch {}
-        const mod = await import(pathToFileURL(path).href)
+        const mod = await import(pathToFileURL(path).href) as TypertModule
         return validateTypertManifest(pkgName, mod.TYPERT)
       }
       loading = doImport().catch((cause: unknown) => {

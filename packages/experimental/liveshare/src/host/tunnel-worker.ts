@@ -84,7 +84,7 @@ export class TunnelWorker {
     this.out = createWriteStream(join(logDir, 'tunnel.log'), { flags: 'a', mode: 0o600 })
     const child = spawn(this.options.command.executable, [...this.options.command.args], {
       env: {
-        NODE_ENV: process.env.NODE_ENV,
+        ...process.env.NODE_ENV === undefined ? {} : { NODE_ENV: process.env.NODE_ENV },
         LIVESHARE_TUNNEL_MODE: 'gateway',
         ...workerNodeModeEnv(process.env),
         ...workerTransportEnv(process.env),
