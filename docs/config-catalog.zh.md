@@ -6489,31 +6489,44 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-web-search-deepseek -->
 
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-web-search-duckduckgo -->
-<a id="deepseek-aidsh-web-search-duckduckgo"></a>
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-web-search-keyless -->
+<a id="deepseek-aidsh-web-search-keyless"></a>
 
-## `@deepseek-ai/dsh-web-search-duckduckgo`
+## `@deepseek-ai/dsh-web-search-keyless`
 
 - `inject`: `web`
-- `source`: [`packages/web/web-search-duckduckgo/src/index.ts`](../packages/web/web-search-duckduckgo/src/index.ts)
+- `source`: [`packages/web/web-search-keyless/src/index.ts`](../packages/web/web-search-keyless/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config; every field has a default. */
 export interface Config {
+  /** Services that take turns when DuckDuckGo refuses, fails, or has a long queue. Empty uses DuckDuckGo alone. */
+  fallbacks?: FallbackId[]
   /** DuckDuckGo region code such as `us-en`. Empty lets DuckDuckGo choose. */
   region?: string
-  /** Adult-content filter. */
+  /** DuckDuckGo's adult-content filter. */
   safeSearch?: SafeSearch
   /** Limit on one search request, in milliseconds. */
   timeoutMs?: number
-  /** Shortest time between the starts of two requests, in milliseconds. DuckDuckGo refuses bursts. */
+  /** Shortest time between the starts of two DuckDuckGo requests, in milliseconds. */
   minIntervalMs?: number
+  /** Shortest time between the starts of two requests to the same fallback, in milliseconds. */
+  fallbackIntervalMs?: number
+  /** Longest wait for a service's turn before the next one is asked, in milliseconds. */
+  maxWaitMs?: number
+  /** How long DuckDuckGo is left alone after refusing, in milliseconds, unless it names a time itself. */
+  cooldownMs?: number
+  /** The same for a fallback. */
+  fallbackCooldownMs?: number
 }
+
+/** Service that can stand in for DuckDuckGo. */
+export type FallbackId = typeof FALLBACK_IDS[number]
 
 /** How strictly DuckDuckGo filters adult content. */
 export type SafeSearch = keyof typeof SAFE_SEARCH
 ```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-web-search-duckduckgo -->
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-web-search-keyless -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-webhook-github -->
 <a id="deepseek-aidsh-webhook-github"></a>

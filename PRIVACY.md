@@ -8,7 +8,7 @@ The `privacy` branch ships a barebones, zero-callout distribution:
 
 - **No default outbound callouts** to DeepSeek services, `.cn` domains, Chinese mirrors/CDNs, telemetry collectors, remote-config endpoints, or third-party recommendation/market endpoints.
 - **No DeepSeek account or model required:** no profile asks for a DeepSeek sign-in or selects a DeepSeek model by default.
-- **Requests only when you use a feature:** the model provider you configure receives your prompts, DuckDuckGo receives web search queries, and `web_fetch` contacts the pages it is asked to read.
+- **Requests only when you use a feature:** the model provider you configure receives your prompts, DuckDuckGo (or a [fallback](#web-search)) receives web search queries, and `web_fetch` contacts the pages it is asked to read.
 - **Additive overlays only:** upstream `cordis.patch.yml` files remain untouched. Privacy overrides live in `cordis.privacy.patch.yml`, listed last in each bundle's `dsh.bundle.patch` array so user profile patches, home patches, and `--patch` overlays still take precedence.
 - **Compiled binary parity:** `packages/boot/app-boot/src/builtin-bundles.ts` embeds the `base` and `web-app` privacy patch layers as text imports so the standalone `dsh-bun` executable applies identical defaults.
 - **Opt-in, not deleted:** disabled core features can be re-enabled via a later patch layer, and removed external/China/DeepSeek optional bundles are moved to `ON_DEMAND_BUNDLES` / excluded from packaged assets so users can install them explicitly if desired.
@@ -67,7 +67,7 @@ Config overrides:
 
 Added row:
 
-- `web-search-duckduckgo` (`@deepseek-ai/dsh-web-search-duckduckgo`): see [Web search](#web-search).
+- `web-search-keyless` (`@deepseek-ai/dsh-web-search-keyless`): see [Web search](#web-search).
 
 ### `packages/bundle/web-app/cordis.privacy.patch.yml`
 
@@ -155,11 +155,13 @@ It has no web tools, so no search provider applies.
 
 ## Web search
 
-DuckDuckGo is the default search provider in the `web`, `headless`, `acp`, `sdk`, and `sdk-preset` profiles. [`dsh-web-search-duckduckgo`](packages/web/web-search-duckduckgo/README.md) needs no account or key. Both DeepSeek search providers are disabled.
+DuckDuckGo is the default search provider in the `web`, `headless`, `acp`, `sdk`, and `sdk-preset` profiles, with Parallel, Exa, Firecrawl, and Keenable as fallbacks. [`dsh-web-search-keyless`](packages/web/web-search-keyless/README.md) needs no account or key. Both DeepSeek search providers are disabled.
 
-- **What is sent:** the query goes to `html.duckduckgo.com` when a search runs, with the `User-Agent` `agent-client/1.0`. Nothing is sent otherwise.
-- **Limits:** DuckDuckGo refuses bursts of searches, and a refusal can last several minutes. The provider starts requests 2 seconds apart (`minIntervalMs`). For heavy use, install a provider with an API key or a self-hosted one.
-- **Changing it:** choose another provider under Plugins > Web search and fetch, or set `searchProvider` on the `web` row in a patch. A provider you already saved there takes precedence over this default.
+- **Who receives a query:** `html.duckduckgo.com` first. When DuckDuckGo refuses, fails, or has a long queue, the query goes to one of `mcp.parallel.ai`, `mcp.exa.ai`, `api.firecrawl.dev`, and `api.keenable.ai`, in rotation, and to the next one if that fails too. Nothing is sent until a search runs.
+- **What is sent:** the query, your IP address, and the `User-Agent` `agent-client/1.0`. No session, model, or user identifier is added. Each company's own policy decides how long it keeps queries; Keenable's documentation says it logs every keyless search.
+- **DuckDuckGo only:** set `fallbacks: []` on the `web-search-keyless` row, or list only the services you accept. Searches then fail while DuckDuckGo refuses.
+- **Pacing:** DuckDuckGo searches start at least 3 seconds apart, and it is left alone for 10 minutes after a refusal.
+- **Changing it:** choose another provider under Plugins > Web search and fetch, or set `searchProvider` on the `web` row in a patch. A provider you already saved there takes precedence. The fallbacks apply only while DuckDuckGo is selected.
 
 ## Checking for Outbound Requests
 
@@ -250,6 +252,11 @@ Create a YAML patch overlay (for example `opt-in.patch.yml`) and pass it via `--
     searchProvider: deepseek-official
     fetchProvider: http
 
+# Or keep DuckDuckGo and turn off its fallbacks
+- id: web-search-keyless
+  config:
+    fallbacks: []
+
 - id: ui-plugin-manager
   config:
     registryProbeEnabled: true
@@ -312,7 +319,7 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 | Runtime code | `packages/web/web-search-deepseek/src/provider.ts` | Changes `USER_AGENT` to `agent-client/1.0` |
 | Runtime code | `packages/web/web-deepseek-api/src/transport.ts` | Changes `USER_AGENT` to `agent-client/1.0` |
 | Runtime code | `packages/web/web-deepseek-api/src/index.ts` | Changes `sendOriginalQuestion` default to `false` |
-| Runtime code | `packages/web/web-search-duckduckgo/` | New keyless DuckDuckGo search provider |
+| Runtime code | `packages/web/web-search-keyless/` | New keyless search: DuckDuckGo, with four free services as rotating fallbacks |
 | Runtime code | `packages/core/system-prompt/src/index.ts` | Uses pi's default opener and rules as the harness identity |
 | Runtime code | `packages/acp/acp/src/index.ts` | Falls back to the default model selection instead of a DeepSeek route |
 | Runtime code | `packages/sdk/{protocol,client,server}/src/` | Removes the DeepSeek default route; the server falls back to the default model selection |
@@ -332,7 +339,7 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 | Build & constraints | `.github/workflows/plugin-compat-publish.yml` | Skips publishing outside the upstream repository |
 | Build & constraints | `scripts/check-workspace-constraints.ts` | Allowlists `cordis.privacy.patch.yml` for `@deepseek-ai/dsh-desktop-host` |
 | Tests | `packages/bundle/base/tests/base.spec.ts` | Verifies base privacy overlay defaults |
-| Tests | `packages/web/web-search-duckduckgo/tests/duckduckgo.spec.ts` | Covers result parsing, refusals, pacing, and registration |
+| Tests | `packages/web/web-search-keyless/tests/keyless.spec.ts` | Covers result parsing, pacing, refusals, fallbacks, and registration |
 | Tests | `packages/bundle/web-app/tests/privacy.spec.ts` | Verifies web-app privacy overlay defaults |
 | Tests | `packages/bundle/sdk-minimal/tests/sdk-minimal.spec.ts` | Verifies sdk-minimal privacy overlay defaults |
 | Tests | `packages/boot/plugin-manager/tests/bundle-detail.spec.ts` | Tests empty `detailNpmFileSources: []` |

@@ -73,7 +73,8 @@
     provider: ''
     model: ''
 
-# Search without DeepSeek: queries go to DuckDuckGo, and only when a search runs.
+# Search without DeepSeek: a query goes to DuckDuckGo when a search runs, or to
+# Parallel, Exa, Firecrawl, or Keenable when DuckDuckGo refuses or is busy.
 # The pin keeps search working when another provider is installed. A patch replaces
 # the whole config, so the base row's fetchProvider is repeated.
 - id: web
@@ -82,5 +83,5 @@
     fetchProvider: http
 
 - insert:
-    - id: web-search-duckduckgo
-      name: '@deepseek-ai/dsh-web-search-duckduckgo'
+    - id: web-search-keyless
+      name: '@deepseek-ai/dsh-web-search-keyless'

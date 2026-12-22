@@ -1,19 +1,17 @@
 /**
  * Keyless search over DuckDuckGo's HTML results page.
- * @module @deepseek-ai/dsh-web-search-duckduckgo/provider
+ * @module @deepseek-ai/dsh-web-search-keyless/duckduckgo
  */
 
-import { setTimeout as delay } from 'node:timers/promises'
 import { WebError } from '@deepseek-ai/dsh-web'
-import type { WebSearchProvider, WebSearchRequest, WebSearchResult, WebSearchSource } from '@deepseek-ai/dsh-web'
+import type { WebSearchSource } from '@deepseek-ai/dsh-web'
+import { PacedSearchProvider, SearchRefusedError, USER_AGENT, retryAfterMs } from './paced.ts'
+import type { Pace } from './paced.ts'
 
 /** Registration id; the value of the web service's `searchProvider` that selects this provider. */
 export const DUCKDUCKGO_PROVIDER_ID = 'duckduckgo'
 
 const ENDPOINT = 'https://html.duckduckgo.com/html/'
-
-/** An honest product agent. DuckDuckGo answers browser agents sent without a browser's other traits with a challenge page. */
-const USER_AGENT = 'agent-client/1.0'
 
 /** Wire values of the `kp` parameter. */
 const SAFE_SEARCH = { strict: '1', moderate: '-1', off: '-2' } as const
@@ -21,16 +19,12 @@ const SAFE_SEARCH = { strict: '1', moderate: '-1', off: '-2' } as const
 /** How strictly DuckDuckGo filters adult content. */
 export type SafeSearch = keyof typeof SAFE_SEARCH
 
-/** Options of every search. */
-export interface DuckDuckGoOptions {
+/** Options of every DuckDuckGo search. */
+export interface DuckDuckGoOptions extends Pace {
   /** DuckDuckGo region code such as `us-en`; empty sends none. */
   readonly region: string
   /** Adult-content filter. */
   readonly safeSearch: SafeSearch
-  /** Limit on one request, in milliseconds. */
-  readonly timeoutMs: number
-  /** Shortest time between the starts of two requests, in milliseconds. */
-  readonly minIntervalMs: number
 }
 
 const ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ' }
@@ -88,11 +82,11 @@ export function parseResults(page: string): WebSearchSource[] | undefined {
   return sources.size > 0 || /class=["']no-results["']/u.test(page) ? [...sources.values()] : undefined
 }
 
-/** Search provider that needs no account or key. */
-export class DuckDuckGoSearchProvider implements WebSearchProvider {
+/** Searches DuckDuckGo alone. */
+export class DuckDuckGoSearchProvider extends PacedSearchProvider {
   readonly id = DUCKDUCKGO_PROVIDER_ID
   readonly title = 'DuckDuckGo'
-  readonly description: NonNullable<WebSearchProvider['description']> = {
+  readonly description = {
     en: 'Free, with no account or key. Search queries are sent to DuckDuckGo, which can refuse frequent searches.',
     zh: '免费，无需账号或密钥。搜索词会发送给 DuckDuckGo；搜索过于频繁时可能被拒绝。',
     ja: '無料で、アカウントやキーは不要です。検索語は DuckDuckGo に送信され、頻繁に検索すると拒否されることがあります。',
@@ -103,60 +97,34 @@ export class DuckDuckGoSearchProvider implements WebSearchProvider {
     pt: 'Gratuito, sem conta nem chave. As pesquisas são enviadas ao DuckDuckGo, que pode recusar pesquisas frequentes.',
   }
 
-  private nextStart = 0
-
-  /** @param options - options of every search. */
-  constructor(private readonly options: DuckDuckGoOptions) {}
-
-  available(): boolean {
-    return true
+  /**
+   * @param options - options of every search.
+   * @param onRefused - told when DuckDuckGo refuses and how long it is then left alone.
+   */
+  constructor(private readonly options: DuckDuckGoOptions, onRefused?: (title: string, waitMs: number) => void) {
+    super(options, onRefused)
   }
 
-  async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
-    let timeout: AbortSignal | undefined
-    let status: number
-    let page: string
-    try {
-      await this.waitForTurn(signal)
-      timeout = AbortSignal.timeout(this.options.timeoutMs)
-      const response = await fetch(ENDPOINT, {
-        method: 'POST',
-        redirect: 'error',
-        headers: { 'accept': 'text/html', 'content-type': 'application/x-www-form-urlencoded', 'user-agent': USER_AGENT },
-        body: new URLSearchParams({
-          q: request.query,
-          kp: SAFE_SEARCH[this.options.safeSearch],
-          ...this.options.region === '' ? {} : { kl: this.options.region },
-        }).toString(),
-        signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
-      })
-      status = response.status
-      page = await response.text()
-    } catch (error) {
-      if (signal?.aborted === true) throw new WebError('DuckDuckGo search aborted', 'WEB_ABORTED', { cause: signal.reason })
-      if (timeout?.aborted === true) throw new WebError(`DuckDuckGo did not answer within ${String(this.options.timeoutMs)} ms`, 'WEB_PROVIDER_ERROR', { cause: error })
-      throw new WebError(`DuckDuckGo request failed: ${error instanceof Error ? error.message : String(error)}`, 'WEB_PROVIDER_ERROR', { cause: error })
-    }
+  protected async request(query: string, signal: AbortSignal): Promise<WebSearchSource[]> {
+    const response = await fetch(ENDPOINT, {
+      method: 'POST',
+      redirect: 'error',
+      headers: { 'accept': 'text/html', 'content-type': 'application/x-www-form-urlencoded', 'user-agent': USER_AGENT },
+      body: new URLSearchParams({
+        q: query,
+        kp: SAFE_SEARCH[this.options.safeSearch],
+        ...this.options.region === '' ? {} : { kl: this.options.region },
+      }).toString(),
+      signal,
+    })
+    const page = await response.text()
     // The challenge page arrives with status 202. Its form id identifies it; result text can contain the word itself.
-    if (status === 202 || page.includes('id="challenge-form"')) {
-      throw new WebError('DuckDuckGo refused the search as automated traffic; wait before searching again, or select another search provider', 'WEB_PROVIDER_ERROR')
+    if (response.status === 202 || response.status === 429 || page.includes('id="challenge-form"')) {
+      throw new SearchRefusedError('DuckDuckGo refused the search as automated traffic', retryAfterMs(response))
     }
-    if (status !== 200) throw new WebError(`DuckDuckGo answered HTTP ${String(status)}`, 'WEB_PROVIDER_ERROR')
+    if (response.status !== 200) throw new WebError(`DuckDuckGo answered HTTP ${String(response.status)}`, 'WEB_PROVIDER_ERROR')
     const sources = parseResults(page)
     if (sources === undefined) throw new WebError('DuckDuckGo returned a page without readable results; its format may have changed', 'WEB_PROVIDER_ERROR')
-    // The web service applies `maxResults` and reports the truncation.
-    return { sources, truncated: false }
-  }
-
-  /**
-   * Space out requests. `web_search` sends its queries together, and DuckDuckGo refuses bursts.
-   * Every waiter rechecks after its delay, because an earlier one may have taken the turn.
-   */
-  private async waitForTurn(signal?: AbortSignal): Promise<void> {
-    signal?.throwIfAborted()
-    for (let wait = this.nextStart - Date.now(); wait > 0; wait = this.nextStart - Date.now()) {
-      await delay(wait, undefined, signal === undefined ? {} : { signal })
-    }
-    this.nextStart = Date.now() + this.options.minIntervalMs
+    return sources
   }
 }

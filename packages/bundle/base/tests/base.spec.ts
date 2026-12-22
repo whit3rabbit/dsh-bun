@@ -49,7 +49,7 @@ describe('dsh-base bundle', () => {
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-fetch-http')
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-deepseek-api')
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-search-deepseek')
-    expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-search-duckduckgo')
+    expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-search-keyless')
   })
 
   it('turns every DeepSeek, telemetry, and China-mirror channel off in the privacy layer that follows the base insert', () => {
@@ -108,7 +108,7 @@ describe('dsh-base bundle', () => {
       },
       { id: 'agent-default-model', config: { provider: '', model: '' } },
       { id: 'web', config: { searchProvider: 'duckduckgo', fetchProvider: 'http' } },
-      { insert: [{ id: 'web-search-duckduckgo', name: '@deepseek-ai/dsh-web-search-duckduckgo' }] },
+      { insert: [{ id: 'web-search-keyless', name: '@deepseek-ai/dsh-web-search-keyless' }] },
     ])
     // Every row the privacy layer names must exist in the base insert, or the
     // loader would report "entry not found" and skip the override.

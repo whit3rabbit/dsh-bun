@@ -23,11 +23,11 @@ The `privacy` branch follows `master` and changes the defaults:
 | **Telemetry, analytics, remote config** | Off |
 | **Startup traffic** | No outbound requests; CI checks this with `bun run test:no-callouts` |
 | **Model** | None selected. Add a provider and choose a model under **Settings > Models** |
-| **Web search** | **DuckDuckGo**, with no account or key |
+| **Web search** | **DuckDuckGo**, then Parallel, Exa, Firecrawl, or Keenable when it refuses or is busy. No account or key |
 | **System prompt** | Based on the pi coding agent's default prompt |
 | **DeepSeek name and artwork** | Unchanged |
 
-**What still leaves your machine:** prompts go to the model provider you configure, search queries go to DuckDuckGo when a search runs, and web fetch contacts the pages it reads. DuckDuckGo can refuse frequent searches; choose another provider under **Plugins > Web search and fetch** if you search heavily.
+**What still leaves your machine:** prompts go to the model provider you configure, search queries go to DuckDuckGo (or to one of the fallbacks above) when a search runs, and web fetch contacts the pages it reads. Searches are spaced out because these free services refuse bursts. Choose another provider under **Plugins > Web search and fetch**, or see [PRIVACY.md](PRIVACY.md#web-search) to turn the fallbacks off.
 
 Disabled features can be turned back on with a patch. [PRIVACY.md](PRIVACY.md) lists every change and shows how to opt back in.
 

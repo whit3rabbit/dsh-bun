@@ -350,7 +350,7 @@
         "@deepseek-ai/dsh-web-app": "workspace:*",
         "@deepseek-ai/dsh-web-fetch-http": "workspace:*",
         "@deepseek-ai/dsh-web-search-deepseek": "workspace:*",
-        "@deepseek-ai/dsh-web-search-duckduckgo": "workspace:*",
+        "@deepseek-ai/dsh-web-search-keyless": "workspace:*",
         "@deepseek-ai/dsh-workflow-ptc": "workspace:*",
         "@deepseek-ai/dsh-working-directory": "workspace:*",
         "@deepseek-ai/dsh-workspace": "workspace:*",
@@ -1654,7 +1654,7 @@
         "@deepseek-ai/dsh-web-deepseek-api": "workspace:*",
         "@deepseek-ai/dsh-web-fetch-http": "workspace:*",
         "@deepseek-ai/dsh-web-search-deepseek": "workspace:*",
-        "@deepseek-ai/dsh-web-search-duckduckgo": "workspace:*",
+        "@deepseek-ai/dsh-web-search-keyless": "workspace:*",
         "@deepseek-ai/dsh-workflow-ptc": "workspace:*",
         "@deepseek-ai/dsh-working-directory": "workspace:*",
         "@deepseek-ai/dsh-working-directory-context": "workspace:*",
@@ -13801,8 +13801,8 @@
         "@deepseek-ai/dsh-web": "workspace:*",
       },
     },
-    "packages/web/web-search-duckduckgo": {
-      "name": "@deepseek-ai/dsh-web-search-duckduckgo",
+    "packages/web/web-search-keyless": {
+      "name": "@deepseek-ai/dsh-web-search-keyless",
       "version": "0.3.0-rc.4",
       "dependencies": {
         "@deepseek-ai/schemastery": "workspace:~",
@@ -15557,7 +15557,7 @@
 
     "@deepseek-ai/dsh-web-search-deepseek": ["@deepseek-ai/dsh-web-search-deepseek@workspace:packages/web/web-search-deepseek"],
 
-    "@deepseek-ai/dsh-web-search-duckduckgo": ["@deepseek-ai/dsh-web-search-duckduckgo@workspace:packages/web/web-search-duckduckgo"],
+    "@deepseek-ai/dsh-web-search-keyless": ["@deepseek-ai/dsh-web-search-keyless@workspace:packages/web/web-search-keyless"],
 
     "@deepseek-ai/dsh-webhook": ["@deepseek-ai/dsh-webhook@workspace:packages/experimental/webhook"],
 
