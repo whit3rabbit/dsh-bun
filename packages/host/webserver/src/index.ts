@@ -482,7 +482,7 @@ export class WebServer extends Service {
 
   getOriginSafe(): string {
     const host = bindUrlHost(this.config.host) ?? '127.0.0.1'
-    const port = this.listenedPort ?? this.config.port ?? 3000
+    const port = this.listenedPort ?? this.config.port
     return `${this.protocol}//${host}:${port}`
   }
 
@@ -663,7 +663,7 @@ export class WebServer extends Service {
           headers: req.headers as Record<string, string>,
         })
         const elysiaRes = await this.elysia.handle(elysiaReq)
-        if (elysiaRes && elysiaRes.status !== 404) {
+        if (elysiaRes.status !== 404) {
           res.writeHead(elysiaRes.status, Object.fromEntries(elysiaRes.headers.entries()))
           if (elysiaRes.body) {
             const buf = Buffer.from(await elysiaRes.arrayBuffer())
@@ -786,7 +786,7 @@ export class WebServer extends Service {
           this.listenedPort = (this.server.address() as AddressInfo).port
           resolve()
           // Give the event loop 1 tick to settle, then purge initialization memory
-          setTimeout(async () => {
+          const trimMemory = async (): Promise<void> => {
             const globalBun = (globalThis as unknown as { Bun?: { gc?: (sync?: boolean) => void } }).Bun
             if (typeof globalBun !== 'undefined' && typeof globalBun.gc === 'function') {
               globalBun.gc(true) // Synchronous JSC GC + mimalloc heap sweep
@@ -804,7 +804,8 @@ export class WebServer extends Service {
                 kernel32.close()
               } catch {}
             }
-          }, 1500)
+          }
+          setTimeout(() => { void trimMemory() }, 1500)
         })
       })
 

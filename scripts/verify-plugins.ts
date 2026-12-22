@@ -60,6 +60,8 @@ console.log('='.repeat(70))
 console.log(`Node/Bun Environment: Bun v${Bun.version} on ${platform()} (${arch()}) - ${release()}`)
 console.log('Kernel: Cordis v3 Kernel & Service Container\n')
 
+/* oxlint-disable typescript/no-unnecessary-condition -- These checks compare the loaded modules with what their types declare. */
+
 const results: TestResult[] = []
 
 // 1. WebServer Subsystem
@@ -67,7 +69,7 @@ try {
   process.stdout.write('[1/12] Testing @deepseek-ai/dsh-host-webserver... ')
   const ver = readPkgVersion('packages/host/webserver')
   const ctx = new Context()
-  await ctx.plugin(webserver.default, { host: '127.0.0.1', port: 0, isLocalhost: true })
+  await ctx.plugin(webserver.default, { host: '127.0.0.1', port: 0 })
   const port = ctx.webServer?.port
   if (!port) throw new Error('WebServer failed to bind an ephemeral port')
   const res = await fetch(`http://127.0.0.1:${port}/`)
@@ -367,7 +369,7 @@ try {
   process.stdout.write('[9/12] Testing @deepseek-ai/dsh-plugin-manager... ')
   const ver = readPkgVersion('packages/boot/plugin-manager')
   const spec = pluginManager.parseInstallSpec('@deepseek-ai/dsh-tool-bash@^1.0.0')
-  if (spec.name !== '@deepseek-ai/dsh-tool-bash') throw new Error('parseInstallSpec failure')
+  if (spec.kind !== 'registry' || spec.name !== '@deepseek-ai/dsh-tool-bash') throw new Error('parseInstallSpec failure')
 
   results.push({
     name: '@deepseek-ai/dsh-plugin-manager',
@@ -405,7 +407,7 @@ try {
     { id: 'module-b', external: ['module-a'], immediately: false } as unknown as WebBootEntry,
     { id: 'module-a', external: [], immediately: false } as unknown as WebBootEntry,
   ])
-  if (ordered[0].id !== 'module-a' || ordered[1].id !== 'module-b') {
+  if (ordered[0]?.id !== 'module-a' || ordered[1]?.id !== 'module-b') {
     throw new Error('orderByModuleGraph topological ordering failure')
   }
 
@@ -543,8 +545,7 @@ mdLines.push(
   '',
 )
 
-for (let i = 0; i < results.length; i++) {
-  const r = results[i]
+for (const [i, r] of results.entries()) {
   mdLines.push(
     `### ${i + 1}. \`${r.name}\``,
     `- **Role:** ${r.description}`,

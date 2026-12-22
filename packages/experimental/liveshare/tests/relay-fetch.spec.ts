@@ -45,8 +45,7 @@ describe('relayFetch', () => {
 
   it('does not fall back to a replaced global fetch in production', async () => {
     const replacement = vi.fn(async () => new Response('{"replaced":true}'))
-    const previous = process.env.NODE_ENV
-    process.env.NODE_ENV = 'production'
+    vi.stubEnv('NODE_ENV', 'production')
     vi.stubGlobal('fetch', replacement)
     try {
       const response = await relayFetch('https://relay.test/__liveshare/share')
@@ -54,7 +53,7 @@ describe('relayFetch', () => {
       expect(replacement).not.toHaveBeenCalled()
       expect(calls.fetch.at(-1)?.dispatcher).toBeDefined()
     } finally {
-      process.env.NODE_ENV = previous
+      vi.unstubAllEnvs()
       vi.unstubAllGlobals()
     }
   })

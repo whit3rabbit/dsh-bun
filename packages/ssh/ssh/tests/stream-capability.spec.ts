@@ -25,11 +25,13 @@ describe.skipIf(process.platform === 'win32')('SSH stream capabilities', () => {
       const endpoint = prepared.streams.terminal!
       const raw = createConnection(endpoint.path)
       await once(raw, 'connect')
-      stream = tlsConnect({ ...SSH_STREAM_TLS_OPTIONS, socket: raw,
+      // oxlint-disable-next-line typescript/no-unsafe-assignment -- The linter does not resolve node:tls connect; tsconfig.host.json does.
+      const refused: Socket = tlsConnect({ ...SSH_STREAM_TLS_OPTIONS, socket: raw,
         pskCallback: () => ({ identity: 'unknown-client', psk: Buffer.from(endpoint.capability, 'hex') }),
       })
-      await expect(once(stream, 'secureConnect')).rejects.toThrow()
-      stream.destroy()
+      stream = refused
+      await expect(once(refused, 'secureConnect')).rejects.toThrow()
+      refused.destroy()
       stream = await connect(endpoint, endpoint.capability)
       expect(stream.destroyed).toBe(false)
     } finally { stream?.destroy(); await owner.close(); await rm(root, { recursive: true, force: true }) }

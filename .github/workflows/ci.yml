@@ -32,7 +32,7 @@ jobs:
           bun-version: 1.5.0
 
       - name: Install dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Verify Kernel, Plugins & Subsystems Suite
         run: bun run test:plugins
@@ -40,6 +40,11 @@ jobs:
       # The Web build imports workspace packages' built lib/ output; same order as scripts/build-sidecar.ts.
       - name: Generate TypeRT Sources
         run: bun scripts/generate-typert.ts
+
+      # Results do not depend on the platform. The checker reads the generated TypeRT sources.
+      - name: Type Check
+        if: runner.os == 'Linux'
+        run: bun run check:types
 
       - name: Build Workspace Packages
         run: bun run build:client
@@ -55,3 +60,31 @@ jobs:
 
       - name: Verify Clean-Machine Standalone Binary (10-Step E2E)
         run: bun run test:clean-binary
+
+  # The repository still has lint errors in files nobody has touched since the port, so only changed files are checked.
+  lint-changed:
+    name: Lint Changed Files
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # bun lint compares against the base branch, which a shallow checkout does not contain.
+          fetch-depth: 0
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Generate TypeRT Sources
+        run: bun scripts/generate-typert.ts
+
+      - name: Lint
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bun lint --no-script --changed="origin/$BASE_REF"
