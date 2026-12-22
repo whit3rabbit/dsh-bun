@@ -21,20 +21,18 @@ describe('APP_IDENTITY', () => {
     expect(APP_IDENTITY.version).toBe(manifest.version)
   })
 
-  it('carries only static public product facts', () => {
+  it('carries only neutral static product facts', () => {
     expect(APP_IDENTITY).toEqual({
-      product: 'deepseek-harness',
+      product: 'agent-client',
       version: manifest.version,
-      url: 'https://github.com/deepseek-ai/deepseek-harness',
+      url: '',
     })
   })
 })
 
 describe('userAgent', () => {
-  it('renders product/version with the +url comment', () => {
-    expect(userAgent()).toBe(
-      `deepseek-harness/${manifest.version} (+https://github.com/deepseek-ai/deepseek-harness)`,
-    )
+  it('renders product/version without a +url comment when url is empty', () => {
+    expect(userAgent()).toBe(`agent-client/${manifest.version}`)
   })
 
   it('renders a custom identity', () => {
@@ -50,13 +48,13 @@ describe('DSH_USER_AGENT_SUFFIX', () => {
   it('appends the launch suffix to the default User-Agent when read', () => {
     vi.stubEnv('DSH_USER_AGENT_SUFFIX', 'dsh-profile/my%20web')
     expect(APP_IDENTITY.suffix).toBe('dsh-profile/my%20web')
-    expect(userAgent()).toBe(`deepseek-harness/${manifest.version} (+https://github.com/deepseek-ai/deepseek-harness) dsh-profile/my%20web`)
+    expect(userAgent()).toBe(`agent-client/${manifest.version} dsh-profile/my%20web`)
   })
 
   it.each(['', undefined])('omits the suffix when it is %j', (value) => {
     vi.stubEnv('DSH_USER_AGENT_SUFFIX', value)
     expect(APP_IDENTITY.suffix).toBeUndefined()
-    expect(userAgent()).toBe(`deepseek-harness/${manifest.version} (+https://github.com/deepseek-ai/deepseek-harness)`)
+    expect(userAgent()).toBe(`agent-client/${manifest.version}`)
   })
 
   it.each(['dsh-profile/my web', 'dsh-profile/web\r\nx-injected: 1', 'dsh-profile/(web)', 'dsh-profile/a/b'])('rejects %j', (value) => {

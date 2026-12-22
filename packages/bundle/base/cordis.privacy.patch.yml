@@ -1,29 +1,9 @@
-# The Bun edition's privacy defaults, applied after the base insert.
+# Barebones zero-callout privacy defaults, applied after the base insert.
 #
 # Each entry overrides the base row it targets: the loader applies patch
-# layers in order, so a row named here keeps the base configuration except
-# for the keys this file sets. A deployment that wants a channel back
-# re-enables it in a later layer (the profile's own cordis.patch.yml, a home
-# patch, or a --patch overlay), which wins over this file.
-#
-# Rows disabled here, and what each one carries:
-#   - deepseek-llm-api-extensions: the registry every plugin contributes
-#     request fields and headers through. With the registry gone the adapter
-#     sends no extension fields at all, and the two producers below cannot
-#     start, so no `dsh_*` body field and no subagent attribution header
-#     reaches the model service.
-#   - session-log-deepseek: contributes `dsh_session_log`, the full session
-#     log, to official DeepSeek requests. Its `enabled` flag gates only the
-#     field, not the attribution headers it registers at load, so the row
-#     itself is disabled.
-#   - plugin-package-inventory-deepseek: contributes `dsh_plugin_packages`,
-#     naming every installed plugin package and version.
-#   - session-telemetry-otel: the OTel session-log export, which uploads a
-#     session-log prefix to the collector endpoint after explicit feedback.
-#
-# The rows are disabled together on purpose: the registry is an inject
-# dependency of the two producers, so disabling it alone would leave those
-# rows waiting for a service that never arrives.
+# layers in order, so a deployment or user that wants any channel back
+# re-enables it in a later layer (profile cordis.patch.yml, home patch, or
+# --patch overlay), which wins over this file.
 
 - id: deepseek-llm-api-extensions
   disabled: true
@@ -36,3 +16,53 @@
 
 - id: session-telemetry-otel
   disabled: true
+
+- id: otel
+  disabled: true
+
+- id: deepseek-account
+  disabled: true
+
+- id: deepseek-auth
+  disabled: true
+
+- id: llm-deepseek
+  disabled: true
+
+- id: llm-deepseek-account
+  disabled: true
+
+- id: web-search-deepseek
+  disabled: true
+
+- id: web-deepseek-api
+  disabled: true
+
+- id: upstream-skills
+  disabled: true
+
+- id: plugin-manager
+  config:
+    fallbackRegistries: []
+    detailNpmFileSources: []
+
+- id: llm-pi-ai
+  config:
+    excludedCatalogProviders:
+      - deepseek
+      - ant-ling
+      - kimi-coding
+      - minimax
+      - minimax-cn
+      - moonshotai
+      - moonshotai-cn
+      - qwen-token-plan
+      - qwen-token-plan-cn
+      - qwen-token-plan-individual
+      - qwen-token-plan-individual-cn
+      - xiaomi
+      - xiaomi-token-plan-ams
+      - xiaomi-token-plan-cn
+      - xiaomi-token-plan-sgp
+      - zai
+      - zai-coding-cn

@@ -265,6 +265,8 @@ export interface Config {
    * and registers them the moment a settings section supplies profiles.
    */
   providers: Volatile<Record<string, PiAiProviderProfile>>
+  /** Catalog provider ids omitted from the configurable-provider directory unless explicitly configured. */
+  excludedCatalogProviders: Volatile<string[]>
 }
 
 /** Plain options accepted by the provider resolver. */
@@ -410,6 +412,7 @@ const profile = z.object({
 /** Runtime schema for {@link Config}. */
 export const Config = z.object({
   providers: z.dict(profile).default({}).volatile(),
+  excludedCatalogProviders: z.array(z.string()).default([]).volatile(),
 })
 
 /** Field schemas of one route's profile, which an entry of the `providers` dict and a provider row share. */

@@ -51,20 +51,60 @@ describe('dsh-base bundle', () => {
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-web-search-deepseek')
   })
 
-  it('turns every telemetry channel off in the privacy layer that follows the base insert', () => {
+  it('turns every DeepSeek, telemetry, and China-mirror channel off in the privacy layer that follows the base insert', () => {
     const root = fileURLToPath(new URL('..', import.meta.url))
     const privacy = parseEntryYaml(readFileSync(resolve(root, 'cordis.privacy.patch.yml'), 'utf8')) as Array<{
       id?: string
       disabled?: unknown
+      config?: Record<string, unknown>
     }>
     // Each entry addresses one base row by id; the loader applies them after
-    // the base insert, so the row keeps its base configuration and gains the
-    // disabled flag.
+    // the base insert, so the row keeps its base configuration except for the
+    // keys overridden here.
     expect(privacy).toEqual([
       { id: 'deepseek-llm-api-extensions', disabled: true },
       { id: 'session-log-deepseek', disabled: true },
       { id: 'plugin-package-inventory-deepseek', disabled: true },
       { id: 'session-telemetry-otel', disabled: true },
+      { id: 'otel', disabled: true },
+      { id: 'deepseek-account', disabled: true },
+      { id: 'deepseek-auth', disabled: true },
+      { id: 'llm-deepseek', disabled: true },
+      { id: 'llm-deepseek-account', disabled: true },
+      { id: 'web-search-deepseek', disabled: true },
+      { id: 'web-deepseek-api', disabled: true },
+      { id: 'upstream-skills', disabled: true },
+      {
+        id: 'plugin-manager',
+        config: {
+          fallbackRegistries: [],
+          detailNpmFileSources: [],
+        },
+      },
+      {
+        id: 'llm-pi-ai',
+        config: {
+          excludedCatalogProviders: [
+            'deepseek',
+            'ant-ling',
+            'kimi-coding',
+            'minimax',
+            'minimax-cn',
+            'moonshotai',
+            'moonshotai-cn',
+            'qwen-token-plan',
+            'qwen-token-plan-cn',
+            'qwen-token-plan-individual',
+            'qwen-token-plan-individual-cn',
+            'xiaomi',
+            'xiaomi-token-plan-ams',
+            'xiaomi-token-plan-cn',
+            'xiaomi-token-plan-sgp',
+            'zai',
+            'zai-coding-cn',
+          ],
+        },
+      },
     ])
     // Every row the privacy layer names must exist in the base insert, or the
     // loader would report "entry not found" and skip the override.

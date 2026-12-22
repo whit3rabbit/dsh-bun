@@ -614,5 +614,7 @@ describe('openrouter live discovery', () => {
     ])
     expect(server.paths).toEqual(['/models'])
     expect(server.headers[0]?.authorization).toBe('Bearer sk-or-v1-test')
+    expect(server.headers[0]).not.toHaveProperty('http-referer')
+    expect(server.headers[0]).not.toHaveProperty('x-title')
   })
 })

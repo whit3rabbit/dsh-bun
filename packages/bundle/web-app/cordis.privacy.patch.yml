@@ -1,16 +1,39 @@
-# The Bun edition's privacy defaults for the web and desktop surfaces,
+# Barebones zero-callout privacy defaults for the web and desktop surfaces,
 # applied after the web-app insert.
 #
-# product-analytics keeps its row mounted, so the Desktop policy surface
-# still answers `enabled` and the welcome screen still reads the collection
-# policy; the collector stops accepting events instead. A patch replaces the
-# targeted row's whole `config`, so every key this row owns is restated.
-#
-# The desktop telemetry exporter keeps its row mounted as well: it exports
-# only what product-analytics hands it, and a disabled collector hands it
-# nothing.
+# Disables DeepSeek login/account UI, notification polling, Feishu contact form,
+# chat import, session-log UI, product telemetry, connector recommendations,
+# npm/npmmirror registry probing, and DeepSeek onboarding. Any row can be
+# re-enabled in a later patch layer or --patch overlay.
+
+- id: desktop-product-telemetry
+  disabled: true
 
 - id: product-analytics
+  disabled: true
+
+- id: ui-settings-account
+  disabled: true
+
+- id: ui-account-notifications
+  disabled: true
+
+- id: deepseek-chat-import
+  disabled: true
+
+- id: ui-settings-session-log
+  disabled: true
+
+- id: plugin-recommendations
+  disabled: true
+
+- id: client-ui-plugin-recommendations
+  disabled: true
+
+- id: ui-plugin-manager
   config:
-    enabled: false
-    appVersion: !!js process.env.DSH_CLIENT_VERSION
+    registryProbeEnabled: false
+
+- id: ui-settings-models
+  config:
+    credentialOnboarding: false

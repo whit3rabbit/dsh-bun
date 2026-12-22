@@ -384,10 +384,6 @@ export async function discoverModels(
       headers.set('authorization', `Bearer ${apiKey}`)
     }
     for (const [name, value] of Object.entries(attributionHeaders())) headers.set(name, value)
-    if (isOpenRouter || url.includes('openrouter.ai')) {
-      if (!headers.has('http-referer')) headers.set('http-referer', 'https://deepseek.com')
-      if (!headers.has('x-title')) headers.set('x-title', 'DeepSeek Harness')
-    }
     response = await fetch(url, {
       method: 'GET',
       headers,

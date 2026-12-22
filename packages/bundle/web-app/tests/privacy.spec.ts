@@ -15,36 +15,55 @@ function patches(file: string) {
   }>
 }
 
-/** The shipped `product-analytics` row. */
-function analyticsRow() {
-  const rows = patches('cordis.patch.yml').flatMap(patch => patch.insert ?? []).filter(row => row.id === 'product-analytics')
-  expect(rows).toHaveLength(1)
-  return rows[0]!
+/** All rows inserted by the shipped `web-app` bundle. */
+function webAppRows() {
+  return patches('cordis.patch.yml').flatMap(patch => patch.insert ?? [])
 }
 
-it('keeps the product-analytics row mounted but refuses collection by default', () => {
-  // The stock row ships collection enabled; the privacy layer turns it off.
-  expect(analyticsRow().config).toMatchObject({ enabled: true })
-
+it('disables DeepSeek, telemetry, notification, recommendation, and probing rows in the privacy layer', () => {
   const privacy = patches('cordis.privacy.patch.yml')
-  expect(privacy).toEqual([{
-    id: 'product-analytics',
-    config: { enabled: false, appVersion: { __jsExpr: 'process.env.DSH_CLIENT_VERSION' } },
-  }])
+  expect(privacy).toEqual([
+    { id: 'desktop-product-telemetry', disabled: true },
+    { id: 'product-analytics', disabled: true },
+    { id: 'ui-settings-account', disabled: true },
+    { id: 'ui-account-notifications', disabled: true },
+    { id: 'deepseek-chat-import', disabled: true },
+    { id: 'ui-settings-session-log', disabled: true },
+    { id: 'plugin-recommendations', disabled: true },
+    { id: 'client-ui-plugin-recommendations', disabled: true },
+    { id: 'ui-plugin-manager', config: { registryProbeEnabled: false } },
+    { id: 'ui-settings-models', config: { credentialOnboarding: false } },
+  ])
 
-  const configured = applyEntryPatches([analyticsRow()], privacy, (message) => { throw new Error(message) }).data
-  // The row stays mounted, so the Desktop policy surface still answers and the
-  // welcome screen still reads the collection policy.
-  expect(configured[0]!.disabled).toEqual(analyticsRow().disabled)
-  expect(configured[0]!.config).toMatchObject({ enabled: false })
+  const rows = webAppRows()
+  const rowIds = new Set(rows.map(row => row.id))
+  for (const entry of privacy) expect(rowIds.has(entry.id)).toBe(true)
+
+  const configured = applyEntryPatches(rows, privacy, (message) => { throw new Error(message) }).data
+  for (const id of [
+    'desktop-product-telemetry',
+    'product-analytics',
+    'ui-settings-account',
+    'ui-account-notifications',
+    'deepseek-chat-import',
+    'ui-settings-session-log',
+    'plugin-recommendations',
+    'client-ui-plugin-recommendations',
+  ]) {
+    expect(configured.find(row => row.id === id)?.disabled).toBe(true)
+  }
+  expect(configured.find(row => row.id === 'ui-plugin-manager')?.config).toEqual({ registryProbeEnabled: false })
+  expect(configured.find(row => row.id === 'ui-settings-models')?.config).toEqual({ credentialOnboarding: false })
 })
 
-it('lets a later patch layer turn the collector back on', () => {
-  const configured = applyEntryPatches([analyticsRow()], [
-    ...patches('cordis.privacy.patch.yml'),
+it('lets a later patch layer turn rows back on', () => {
+  const analytics = webAppRows().filter(row => row.id === 'product-analytics')
+  const configured = applyEntryPatches(analytics, [
+    { id: 'product-analytics', disabled: true },
     // A user patch layer applies after the bundle's privacy layer.
-    { id: 'product-analytics', config: { enabled: true, appVersion: 'user-version' } },
+    { id: 'product-analytics', disabled: false, config: { enabled: true, appVersion: 'user-version' } },
   ], (message) => { throw new Error(message) }).data
+  expect(configured[0]!.disabled).toBe(false)
   expect(configured[0]!.config).toMatchObject({ enabled: true })
 })
 

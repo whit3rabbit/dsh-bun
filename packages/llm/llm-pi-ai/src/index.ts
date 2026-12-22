@@ -181,8 +181,10 @@ function directoryEntries(
   profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile>,
   rows: ReadonlyMap<string, string>,
   settingsNs: string,
+  excludedCatalogProviders: readonly string[] = [],
 ): LlmConfigurableProvider[] {
   const entries = new Map<string, LlmConfigurableProvider>()
+  const excluded = new Set(excludedCatalogProviders)
   const declare = (provider: string, displayName: string, error?: string): void => {
     const installed = catalogProvider(provider)
     const row = rows.get(provider)
@@ -198,7 +200,7 @@ function directoryEntries(
       ...error === undefined ? {} : { error },
     })
   }
-  catalogProviderIds().forEach(provider => declare(provider, provider))
+  catalogProviderIds().filter(provider => !excluded.has(provider)).forEach(provider => declare(provider, provider))
   profiles.forEach((profile, provider) => declare(provider, profile.displayName, profile.catalogError))
   return [...entries.values()]
 }
@@ -327,7 +329,7 @@ export function apply(ctx: Context, config: Config): void {
   let directory: DirectoryRegistrationHandle | undefined
   let directoryFacts: unknown
   const ensureDirectory = (): void => {
-    const entries = directoryEntries(profiles(), routes().rows, settingsNs)
+    const entries = directoryEntries(profiles(), routes().rows, settingsNs, config.excludedCatalogProviders.get())
     if (deepEqualJson(entries, directoryFacts)) return
     // Atomic replace, never dispose-then-register: a route another adapter
     // family already declares (a profile keyed `deepseek-official`) would

@@ -273,7 +273,7 @@ describe('llm-deepseek real dynamic composition', () => {
       expect(headers).not.toHaveProperty('x-deepseek-harness-user-id')
     }
     expect(server.headers[0]).not.toHaveProperty('x-deepseek-harness-compact')
-    expect(server.headers[1]?.['x-deepseek-harness-compact']).toBe('1')
+    expect(server.headers[1]).not.toHaveProperty('x-deepseek-harness-compact')
     for (const body of server.requests) expect(body).not.toHaveProperty('dsh_session_log')
   })
 

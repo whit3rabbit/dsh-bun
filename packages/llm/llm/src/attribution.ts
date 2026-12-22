@@ -60,9 +60,9 @@ function launchSuffix(): string | undefined {
  * can suppress attribution entirely.
  */
 export const APP_IDENTITY: AppIdentity = {
-  product: 'deepseek-harness',
+  product: 'agent-client',
   version,
-  url: 'https://github.com/deepseek-ai/deepseek-harness',
+  url: '',
   get suffix() { return launchSuffix() },
 }
 
@@ -74,7 +74,9 @@ export const APP_IDENTITY: AppIdentity = {
  * @returns the ready-to-send header value.
  */
 export function userAgent(identity: AppIdentity = APP_IDENTITY): string {
-  const base = `${identity.product}/${identity.version} (+${identity.url})`
+  const base = identity.url === ''
+    ? `${identity.product}/${identity.version}`
+    : `${identity.product}/${identity.version} (+${identity.url})`
   return identity.suffix === undefined ? base : `${base} ${identity.suffix}`
 }
 

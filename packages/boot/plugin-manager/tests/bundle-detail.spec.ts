@@ -154,6 +154,15 @@ it.each([undefined, { npmFileSources: [] }])('asks the CDNs in configured order 
   expect(fetch.mock.calls[0]).toEqual([`https://unpkg.com/${name}@${version}/locale/en.json`, expect.anything()])
 })
 
+it('returns none without calling fetch when detailNpmFileSources is empty', async () => {
+  const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
+  const fetch = vi.fn(() => Promise.resolve(new Response('unexpected', { status: 200 })))
+  vi.stubGlobal('fetch', fetch)
+  const { manager } = await fixture({ detailNpmFileSources: [] })
+  expect(await manager.readBundleDetail(name, 'en')).toEqual({ status: 'none' })
+  expect(fetch).not.toHaveBeenCalled()
+})
+
 it('shows no document for an offered bundle without a published version', async () => {
   const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
   const { manager } = await fixture()

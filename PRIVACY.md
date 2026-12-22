@@ -1,0 +1,277 @@
+# Privacy Branch Changes (`privacy`)
+
+This document records every change on the `privacy` branch relative to `master` in `dsh-bun` (covering both the initial `033120b345` privacy commit and the subsequent zero-callout hardening pass).
+
+## Overview & Design Principles
+
+The `privacy` branch ships a barebones, zero-callout distribution:
+
+- **No default outbound callouts** to DeepSeek services, `.cn` domains, Chinese mirrors/CDNs, telemetry collectors, remote-config endpoints, or third-party recommendation/market endpoints.
+- **Additive overlays only:** upstream `cordis.patch.yml` files remain untouched. Privacy overrides live in `cordis.privacy.patch.yml`, listed last in each bundle's `dsh.bundle.patch` array so user profile patches, home patches, and `--patch` overlays still take precedence.
+- **Compiled binary parity:** `packages/boot/app-boot/src/builtin-bundles.ts` embeds the `base` and `web-app` privacy patch layers as text imports so the standalone `dsh-bun` executable applies identical defaults.
+- **Opt-in, not deleted:** disabled core features can be re-enabled via a later patch layer, and removed external/China/DeepSeek optional bundles are moved to `ON_DEMAND_BUNDLES` / excluded from packaged assets so users can install them explicitly if desired.
+- **Release tagging:** `privacy` releases use `v<dsh-version>-bun<bun-version>-privacy` with `make_latest=false` so `master` keeps the repository's Latest release badge.
+
+---
+
+## Disabled Plugins & Default Config Overrides (Additive Patch Overlays)
+
+### `packages/bundle/base/cordis.privacy.patch.yml`
+
+Disabled rows (12):
+
+| Plugin ID | What disabling it stops |
+| --- | --- |
+| `deepseek-llm-api-extensions` | Registry through which plugins attach `dsh_*` request fields and attribution headers to DeepSeek LLM calls |
+| `session-log-deepseek` | Sending `dsh_session_log` (full session log) and attribution headers to official DeepSeek requests |
+| `plugin-package-inventory-deepseek` | Sending `dsh_plugin_packages` (installed plugin names and versions) to DeepSeek requests |
+| `session-telemetry-otel` | Exporting session telemetry via OpenTelemetry |
+| `otel` | OpenTelemetry exporter runtime |
+| `deepseek-account` | DeepSeek account login/session backend (`platform.deepseek.com` / `harness.deepseek.com` / `device_id`) |
+| `deepseek-auth` | DeepSeek account/API authentication provider |
+| `llm-deepseek` | Built-in DeepSeek LLM route |
+| `llm-deepseek-account` | DeepSeek account-backed LLM route |
+| `web-search-deepseek` | DeepSeek-hosted web search tool |
+| `web-deepseek-api` | DeepSeek web API transport |
+| `upstream-skills` | Downloading upstream connector skills (e.g. from `codeload.github.com`) |
+
+Config overrides:
+
+- `plugin-manager`:
+  - `fallbackRegistries: []` — removes fallback npm/mirror registries (such as `registry.npmmirror.com`).
+  - `detailNpmFileSources: []` — disables external npm file CDN fetches (`jsdelivr`, `unpkg`, `npmmirror`).
+- `llm-pi-ai`:
+  - `excludedCatalogProviders` — hides 17 DeepSeek and China-hosted providers from the default model catalog directory (user-configured `profiles` remain visible):
+    - `deepseek`
+    - `ant-ling`
+    - `kimi-coding`
+    - `minimax`
+    - `minimax-cn`
+    - `moonshotai`
+    - `moonshotai-cn`
+    - `qwen-token-plan`
+    - `qwen-token-plan-cn`
+    - `qwen-token-plan-individual`
+    - `qwen-token-plan-individual-cn`
+    - `xiaomi`
+    - `xiaomi-token-plan-ams`
+    - `xiaomi-token-plan-cn`
+    - `xiaomi-token-plan-sgp`
+    - `zai`
+    - `zai-coding-cn`
+
+### `packages/bundle/web-app/cordis.privacy.patch.yml`
+
+Disabled rows (8):
+
+| Plugin ID | What disabling it stops |
+| --- | --- |
+| `desktop-product-telemetry` | Desktop telemetry collection (`dsh-otel-collector.deepseeksvc.com`) |
+| `product-analytics` | Product analytics event tracking |
+| `ui-settings-account` | DeepSeek login/account UI and the `trtgsjkv6r.feishu.cn` contact link (launcher falls back to the plain Settings button) |
+| `ui-account-notifications` | Account notification polling (`harness.deepseek.com`) |
+| `deepseek-chat-import` | DeepSeek chat import integration |
+| `ui-settings-session-log` | Session-log upload settings UI |
+| `plugin-recommendations` | Backend plugin recommendation fetching |
+| `client-ui-plugin-recommendations` | Client plugin recommendations UI |
+
+Config overrides:
+
+- `ui-plugin-manager`: `registryProbeEnabled: false` — disables automatic registry / `registry.npmmirror.com` probing.
+- `ui-settings-models`: `credentialOnboarding: false` — disables DeepSeek credential onboarding prompts.
+
+### `packages/bundle/sdk-minimal/cordis.privacy.patch.yml`
+
+Because `sdk-minimal` does not layer over `dsh-base`, it independently disables the 3 standalone telemetry/extension rows:
+
+- `deepseek-llm-api-extensions`
+- `session-log-deepseek`
+- `plugin-package-inventory-deepseek`
+
+### `apps/desktop-host/cordis.privacy.patch.yml`
+
+- `remote-config` (`disabled: true`) — stops polling the vendor remote-config endpoint by default.
+- Allowlisted in `scripts/check-workspace-constraints.ts` under `@deepseek-ai/dsh-desktop-host`.
+
+---
+
+## Stripped Headers, Identity & Safe Defaults
+
+| File | Before | After |
+| --- | --- | --- |
+| `packages/llm/llm/src/attribution.ts` | `APP_IDENTITY = { product: 'deepseek-harness', version, url: 'https://github.com/deepseek-ai/deepseek-harness', ... }` (`User-Agent: deepseek-harness/<v> (+https://github.com/deepseek-ai/deepseek-harness)`) | `product: 'agent-client'`, `url: ''`; `userAgent()` omits ` (+url)` when `url === ''` |
+| `apps/cli/src/profile-boot.ts` | Set `process.env.DSH_USER_AGENT_SUFFIX = 'dsh-profile/<profile>'` in `runProfile()` | Removed so profile names are no longer leaked in `User-Agent` |
+| `packages/llm/llm-deepseek/src/adapter.ts` | Sent `x-deepseek-harness-user-id`, `x-deepseek-harness-session-id`, and `x-deepseek-harness-compact: '1'` | Removed all `x-deepseek-harness-*` identity and marker headers |
+| `packages/llm/llm-deepseek/src/listing.ts` | Read `client_requirements[APP_IDENTITY.product]` and `client_metadata[APP_IDENTITY.product]` | Uses local `const CLIENT_LISTING_KEY = 'deepseek-harness'` so incoming `/models` JSON decoding stays decoupled from outbound `APP_IDENTITY.product` |
+| `packages/llm/llm-pi-ai/src/discovery.ts` | Injected `http-referer: https://deepseek.com` and `x-title: DeepSeek Harness` for OpenRouter | Removed both headers |
+| `packages/web/web-fetch-http/src/index.ts` | `DEFAULT_USER_AGENT = 'deepseek-harness/0.0.1 (+https://github.com/deepseek-ai)'` | `'agent-client/1.0'` |
+| `packages/web/web-search-deepseek/src/provider.ts` | `USER_AGENT = 'deepseek-harness/0.0.1'` | `'agent-client/1.0'` |
+| `packages/web/web-deepseek-api/src/transport.ts` | `USER_AGENT = 'deepseek-harness/0.0.1'` | `'agent-client/1.0'` |
+| `packages/web/web-deepseek-api/src/index.ts` | `sendOriginalQuestion` defaulted to `true` (sends triggering user question as `ori_question`) | Defaults to `false` |
+
+---
+
+## Runtime Capabilities Added for Zero-Callout Operation
+
+- **Empty CDN file source list (`plugin-manager`):**
+  - `packages/boot/plugin-manager/src/index.ts`: removed `.min(1)` from `detailNpmFileSources` schema.
+  - `packages/boot/plugin-manager/src/bundle-detail.ts`: returns `undefined` early in `filesOf()` when `options.npmFileSources.length === 0`.
+- **Volatile catalog provider filtering (`llm-pi-ai`):**
+  - `packages/llm/llm-pi-ai/src/config.ts`: added `excludedCatalogProviders: Volatile<string[]>` (default `[]`).
+  - `packages/llm/llm-pi-ai/src/index.ts`: filters `catalogProviderIds()` in `directoryEntries()` while keeping explicitly configured `profiles` visible; re-evaluated on `loader/volatile-update`.
+- **Bundle manifest & embedded binary wiring:**
+  - Updated `files` and `dsh.bundle.patch` in `packages/bundle/base/package.json`, `packages/bundle/web-app/package.json`, `packages/bundle/sdk-minimal/package.json`, and `apps/desktop-host/package.json`.
+  - Embedded `base/cordis.privacy.patch.yml` and `web-app/cordis.privacy.patch.yml` in `packages/boot/app-boot/src/builtin-bundles.ts`.
+
+---
+
+## Bundles Moved to On-Demand & Excluded from Packaged Assets
+
+### Moved from `OPTIONAL_BUNDLES` to `ON_DEMAND_BUNDLES`
+
+Updated `packages/util/official-bundles/src/bundles.ts`, removed dependencies from `apps/cli/package.json`, regenerated `packages/util/official-bundles/src/catalog.generated.ts`, and regenerated `apps/cli/src/builtin-plugins.generated.ts` (285 builtin plugins, 533 runtime exports).
+
+| Bundle package | Avoided external / China endpoints |
+| --- | --- |
+| `@deepseek-ai/dsh-experimental-voice-input-bundle` | `hf-mirror.com`, `huggingface.co` (SenseVoice speech-to-text model downloads) |
+| `@deepseek-ai/dsh-read-aloud-bundle` | External text-to-speech services |
+| `@deepseek-ai/dsh-experimental-cot-translation-bundle` | `edge.microsoft.com/translate/translatetext`, `translate.googleapis.com/translate_a/single` |
+| `@deepseek-ai/dsh-experimental-plugin-market-bundle` | `raw.githubusercontent.com/...` external plugin index fetching |
+| `@deepseek-ai/dsh-client-ui-connectors` | External/China IM & SaaS connector UI (`feishu.cn`, `qq.com`, `wecom`, `dingtalk`, etc.) |
+| `@deepseek-ai/dsh-client-ui-exec-host` | `npmmirror.com/mirrors/node` fallback Node download mirror (via `exec-host-ssh`) |
+| `@deepseek-ai/dsh-experimental-liveshare` | External liveshare relay/session sharing |
+| `@deepseek-ai/dsh-experimental-forge-bundle` | External forge integration endpoints |
+
+(Existing on-demand bundles `@deepseek-ai/dsh-subagent-claude-code` and `@deepseek-ai/dsh-subagent-codex` remain in `ON_DEMAND_BUNDLES`.)
+
+### Excluded from Packaged Binary Assets (`scripts/package-builtin-assets.ts`)
+
+`scripts/package-builtin-assets.ts` omits the following from `dist/node_modules/`:
+
+- All packages in `ON_DEMAND_BUNDLES` (10 packages listed above).
+- All packages in `CONNECTOR_BUNDLES` (7 packages):
+  - `@deepseek-ai/dsh-feishu`
+  - `@deepseek-ai/dsh-wecom`
+  - `@deepseek-ai/dsh-dingtalk`
+  - `@deepseek-ai/dsh-tencent-meeting`
+  - `@deepseek-ai/dsh-notion`
+  - `@deepseek-ai/dsh-tencent-docs`
+  - `@deepseek-ai/dsh-linear`
+- `vendor/im/` (e.g. `adapter-lark` / Feishu adapters).
+- `packages/connector/*` except `packages/connector/cli-account` (`@deepseek-ai/dsh-cli-account`).
+- `packages/experimental/` directories matching any of these 19 prefixes:
+  `im-`, `translator`, `speech-to-text-`, `text-to-speech-`, `exec-host-ssh`, `forge-`, `liveshare`, `client-ui-connectors`, `client-ui-exec-host`, `client-ui-im-connector`, `client-ui-cot-translation`, `client-ui-voice-input`, `client-ui-read-aloud`, `client-ui-forge`, `client-ui-liveshare`, `plugin-market-bundle`, `cot-translation-bundle`, `voice-input-bundle`, `read-aloud-bundle`.
+
+> **Note:** On incremental local rebuilds over an existing `dist/` directory, delete `dist/node_modules/@deepseek-ai` before running `scripts/package-builtin-assets.ts` so stale directories from prior builds are not retained.
+
+---
+
+## Audited Surfaces Confirmed Clean
+
+- **Hardcoded IPs:** No public IPs in runtime code; matches were limited to CIDR blocklists (`packages/experimental/im/src/media-source.ts`), loopback addresses, lockfile versions, and SVG decimals.
+- **Web & desktop HTML/theme assets:** No external font CDNs, `sendBeacon`, or remote analytics scripts in `apps/web/index.html`, `apps/desktop/ui/index.html`, or `ui-theme`.
+- **Tauri desktop shell (`apps/desktop/src-tauri/`):** No updater endpoint or external telemetry calls.
+
+---
+
+## How to Opt Back In
+
+### Re-enabling disabled rows or defaults
+
+Create a YAML patch overlay (for example `opt-in.patch.yml`) and pass it via `--patch opt-in.patch.yml` (or place equivalent overrides in your profile or home `cordis.patch.yml`). Because privacy overlays are applied before user layers, your entries win:
+
+```yaml
+# Example: re-enable DeepSeek account/LLM, registry probing, and hidden catalog providers
+- id: deepseek-account
+  disabled: false
+
+- id: deepseek-auth
+  disabled: false
+
+- id: llm-deepseek
+  disabled: false
+
+- id: llm-deepseek-account
+  disabled: false
+
+- id: ui-settings-account
+  disabled: false
+
+- id: ui-plugin-manager
+  config:
+    registryProbeEnabled: true
+
+- id: plugin-manager
+  config:
+    fallbackRegistries:
+      - https://registry.npmmirror.com
+    detailNpmFileSources:
+      - jsdelivr
+      - unpkg
+      - npmmirror
+
+- id: llm-pi-ai
+  config:
+    excludedCatalogProviders: []
+```
+
+### Installing moved on-demand or connector bundles
+
+Install any removed bundle explicitly when needed:
+
+```sh
+dsh plugin install @deepseek-ai/dsh-feishu
+dsh plugin install @deepseek-ai/dsh-experimental-voice-input-bundle
+dsh plugin install @deepseek-ai/dsh-experimental-cot-translation-bundle
+```
+
+---
+
+## Complete Changed Files Index (vs `master`)
+
+| Category | File | Summary |
+| --- | --- | --- |
+| Privacy overlays | `packages/bundle/base/cordis.privacy.patch.yml` | Disables 12 rows; clears registries/CDNs; sets 17 `excludedCatalogProviders` |
+| Privacy overlays | `packages/bundle/web-app/cordis.privacy.patch.yml` | Disables 8 UI/telemetry rows; disables registry probing and credential onboarding |
+| Privacy overlays | `packages/bundle/sdk-minimal/cordis.privacy.patch.yml` | Disables 3 standalone telemetry/extension rows |
+| Privacy overlays | `apps/desktop-host/cordis.privacy.patch.yml` | Disables `remote-config` |
+| Bundle manifests & embedding | `packages/bundle/base/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
+| Bundle manifests & embedding | `packages/bundle/web-app/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
+| Bundle manifests & embedding | `packages/bundle/sdk-minimal/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
+| Bundle manifests & embedding | `apps/desktop-host/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
+| Bundle manifests & embedding | `packages/boot/app-boot/src/builtin-bundles.ts` | Embeds `base` and `web-app` privacy overlays for compiled binary |
+| Runtime code | `packages/boot/plugin-manager/src/index.ts` | Allows empty `detailNpmFileSources` |
+| Runtime code | `packages/boot/plugin-manager/src/bundle-detail.ts` | Short-circuits CDN lookup when `npmFileSources` is empty |
+| Runtime code | `packages/llm/llm/src/attribution.ts` | Neutral `agent-client` identity; omits empty URL from `User-Agent` |
+| Runtime code | `apps/cli/src/profile-boot.ts` | Stops setting `DSH_USER_AGENT_SUFFIX` to `dsh-profile/<profile>` |
+| Runtime code | `packages/llm/llm-deepseek/src/adapter.ts` | Strips `x-deepseek-harness-user-id`, `-session-id`, `-compact` headers |
+| Runtime code | `packages/llm/llm-deepseek/src/listing.ts` | Uses local `CLIENT_LISTING_KEY = 'deepseek-harness'` for incoming `/models` JSON |
+| Runtime code | `packages/llm/llm-pi-ai/src/config.ts` | Adds volatile `excludedCatalogProviders` config |
+| Runtime code | `packages/llm/llm-pi-ai/src/index.ts` | Filters catalog providers unless explicitly configured in `profiles` |
+| Runtime code | `packages/llm/llm-pi-ai/src/discovery.ts` | Removes OpenRouter `http-referer` and `x-title` headers |
+| Runtime code | `packages/web/web-fetch-http/src/index.ts` | Changes `DEFAULT_USER_AGENT` to `agent-client/1.0` |
+| Runtime code | `packages/web/web-search-deepseek/src/provider.ts` | Changes `USER_AGENT` to `agent-client/1.0` |
+| Runtime code | `packages/web/web-deepseek-api/src/transport.ts` | Changes `USER_AGENT` to `agent-client/1.0` |
+| Runtime code | `packages/web/web-deepseek-api/src/index.ts` | Changes `sendOriginalQuestion` default to `false` |
+| Bundles & packaging | `packages/util/official-bundles/src/bundles.ts` | Moves 8 bundles from `OPTIONAL_BUNDLES` to `ON_DEMAND_BUNDLES` |
+| Bundles & packaging | `packages/util/official-bundles/src/catalog.generated.ts` | Regenerated official bundle catalog |
+| Bundles & packaging | `apps/cli/package.json` | Removes the 8 moved on-demand bundle dependencies |
+| Bundles & packaging | `apps/cli/src/builtin-plugins.generated.ts` | Regenerated builtin plugin registry (285 plugins, 533 exports) |
+| Build & constraints | `scripts/package-builtin-assets.ts` | Excludes on-demand, connector, IM, and external-calling experimental packages |
+| Build & constraints | `scripts/check-workspace-constraints.ts` | Allowlists `cordis.privacy.patch.yml` for `@deepseek-ai/dsh-desktop-host` |
+| Tests | `packages/bundle/base/tests/base.spec.ts` | Verifies base privacy overlay defaults |
+| Tests | `packages/bundle/web-app/tests/privacy.spec.ts` | Verifies web-app privacy overlay defaults |
+| Tests | `packages/bundle/sdk-minimal/tests/sdk-minimal.spec.ts` | Verifies sdk-minimal privacy overlay defaults |
+| Tests | `packages/boot/plugin-manager/tests/bundle-detail.spec.ts` | Tests empty `detailNpmFileSources: []` |
+| Tests | `packages/llm/llm/tests/attribution.spec.ts` | Updates expectations for neutral `agent-client` identity |
+| Tests | `packages/llm/llm-deepseek/tests/adapter.spec.ts` | Verifies stripped `x-deepseek-harness-*` headers |
+| Tests | `packages/llm/llm-deepseek/tests/dynamic-config.spec.ts` | Updates expectations for privacy defaults |
+| Tests | `packages/llm/llm-deepseek/tests/loader-composition.spec.ts` | Updates expectations for privacy defaults |
+| Tests | `packages/llm/llm-deepseek/tests/runtime.spec.ts` | Updates expectations for privacy defaults |
+| Tests | `packages/llm/llm-pi-ai/tests/discovery.spec.ts` | Verifies omitted OpenRouter attribution headers |
+| Tests | `packages/llm/llm-pi-ai/tests/dynamic-config.spec.ts` | Tests volatile `excludedCatalogProviders` filtering |
+| Tests | `packages/util/official-bundles/tests/official-bundles.spec.ts` | Verifies moved `ON_DEMAND_BUNDLES` classification |
+| Tests | `packages/web/web-deepseek-api/tests/search.spec.ts` | Verifies `sendOriginalQuestion: false` default |
+| Tests | `packages/experimental/translator/tests/deepseek.spec.ts` | Updates expectations for stripped headers/identity |
+| Documentation | `AGENTS.md` | Updates privacy branch summary |
+| Documentation | `PRIVACY.md` | This changelog and reference |

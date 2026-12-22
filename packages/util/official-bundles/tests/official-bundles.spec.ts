@@ -7,8 +7,19 @@ import {
 } from '../src/index.ts'
 
 describe('Official catalogs', () => {
-  it('offers exactly the two native subagent integrations on demand', () => {
-    expect(ON_DEMAND_BUNDLES).toEqual(['@deepseek-ai/dsh-subagent-claude-code', '@deepseek-ai/dsh-subagent-codex'])
+  it('offers the native subagents and external-calling bundles on demand', () => {
+    expect(ON_DEMAND_BUNDLES).toEqual([
+      '@deepseek-ai/dsh-subagent-claude-code',
+      '@deepseek-ai/dsh-subagent-codex',
+      '@deepseek-ai/dsh-experimental-voice-input-bundle',
+      '@deepseek-ai/dsh-read-aloud-bundle',
+      '@deepseek-ai/dsh-experimental-cot-translation-bundle',
+      '@deepseek-ai/dsh-experimental-plugin-market-bundle',
+      '@deepseek-ai/dsh-client-ui-connectors',
+      '@deepseek-ai/dsh-client-ui-exec-host',
+      '@deepseek-ai/dsh-experimental-liveshare',
+      '@deepseek-ai/dsh-experimental-forge-bundle',
+    ])
   })
 
   it.each([

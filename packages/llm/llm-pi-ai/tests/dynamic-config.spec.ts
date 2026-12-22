@@ -316,4 +316,18 @@ describe('request-level dynamic profiles', () => {
     await configurations.get(ctx)!.update({ providers: { anthropic: {}, openai: {} } })
     expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(before)
   })
+
+  it('omits excludedCatalogProviders from the directory unless explicitly configured', async () => {
+    const dir = await home()
+    const ctx = await boot(dir, { excludedCatalogProviders: ['deepseek', 'moonshotai-cn'] })
+    const initial = ctx.llm.listConfigurableProviders().map(entry => entry.provider)
+    expect(initial).not.toContain('deepseek')
+    expect(initial).not.toContain('moonshotai-cn')
+    expect(initial).toContain('openai')
+
+    await configurations.get(ctx)!.update({ providers: { deepseek: {} } })
+    const withProfile = ctx.llm.listConfigurableProviders().map(entry => entry.provider)
+    expect(withProfile).toContain('deepseek')
+    expect(withProfile).not.toContain('moonshotai-cn')
+  })
 })
