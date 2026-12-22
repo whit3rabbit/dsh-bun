@@ -20,6 +20,7 @@
   ],
   "scripts": {
     "build:web": "bun run --cwd apps/web build",
+    "release:macos": "bun scripts/release-macos.ts",
     "test:plugins": "bun scripts/verify-plugins.ts",
     "test:clean-binary": "bun scripts/verify-clean-binary.ts",
     "build:client": "bun scripts/build-client-packages.ts",
