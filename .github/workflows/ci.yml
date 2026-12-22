@@ -37,23 +37,22 @@ jobs:
       - name: Verify Kernel, Plugins & Subsystems Suite
         run: bun run test:plugins
 
-      # The Web build imports workspace packages' built lib/ output; same order as scripts/build-sidecar.ts.
-      - name: Generate TypeRT Sources
-        run: bun scripts/generate-typert.ts
+      # Also generates the TypeRT sources. The Web build imports workspace packages' built lib/ output; same order as
+      # scripts/build-sidecar.ts.
+      - name: Build Workspace Packages
+        run: bun run build:client
 
       # Results do not depend on the platform. The checker reads the generated TypeRT sources.
       - name: Type Check
         if: runner.os == 'Linux'
         run: bun run check:types
 
-      - name: Build Workspace Packages
-        run: bun run build:client
-
       - name: Build Web UI Frontend
         run: bun run build:web
 
       - name: Compile Standalone CLI Binary
-        run: bun run build:binary
+        # build:binary would build the workspace packages a second time.
+        run: bun run build:binary:prebuilt
 
       - name: Verify external plugin imports
         run: bun run test:external-plugins

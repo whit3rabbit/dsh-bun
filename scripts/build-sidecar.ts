@@ -132,20 +132,16 @@ function main(): void {
   const scriptDir = dirname(fileURLToPath(import.meta.url))
   const root = resolve(scriptDir, '..')
 
-  // 1. Generate Typert manifests so host builtins resolve companion manifests
-  console.log('[1/6] Generating Typert manifests...')
-  execSync('bun scripts/generate-typert.ts', { cwd: root, stdio: 'inherit' })
-
-  // 2. Build client plugin packages
-  console.log('[2/6] Building client packages (78 plugins)...')
+  // 1. Generate Typert manifests, which host builtins also resolve, and build client plugin packages
+  console.log('[1/5] Generating Typert manifests and building client packages...')
   execSync('bun scripts/build-client-packages.ts', { cwd: root, stdio: 'inherit' })
 
-  console.log('[2.5/6] Regenerating builtin plugins registry...')
+  console.log('[1.5/5] Regenerating builtin plugins registry...')
   execSync('bun scripts/generate-builtin-registry.ts', { cwd: root, stdio: 'inherit' })
 
   // 2. Build apps/web
   console.log('[2/5] Building Web UI frontend (apps/web)...')
-  execSync('bun run --cwd apps/web build', { cwd: root, stdio: 'inherit' })
+  execSync('bun run --bun --cwd apps/web build', { cwd: root, stdio: 'inherit' })
 
   // 3. Resolve target triple
   const triple = getTargetTriple()
