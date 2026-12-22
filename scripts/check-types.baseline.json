@@ -1,6 +1,5 @@
 {
   "tsconfig.check.host.json": {
-    "apps/cli/src/builtin-plugins.generated.ts TS7016": 3,
     "apps/cli/src/plugin.ts TS2375": 1,
     "apps/cli/src/profile-boot.ts TS2322": 1,
     "apps/cli/src/profile-boot.ts TS2375": 1,
