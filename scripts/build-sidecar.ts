@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { compileBinary } from './compile-binary.ts'
 import { isExcludedPackage } from './excluded-assets.ts'
 
 interface PkgJson {
@@ -135,20 +136,16 @@ function main(): void {
   const scriptDir = dirname(fileURLToPath(import.meta.url))
   const root = resolve(scriptDir, '..')
 
-  // 1. Generate Typert manifests so host builtins resolve companion manifests
-  console.log('[1/6] Generating Typert manifests...')
-  execSync('bun scripts/generate-typert.ts', { cwd: root, stdio: 'inherit' })
-
-  // 2. Build client plugin packages
-  console.log('[2/6] Building client packages (78 plugins)...')
+  // 1. Generate Typert manifests, which host builtins also resolve, and build client plugin packages
+  console.log('[1/5] Generating Typert manifests and building client packages...')
   execSync('bun scripts/build-client-packages.ts', { cwd: root, stdio: 'inherit' })
 
-  console.log('[2.5/6] Regenerating builtin plugins registry...')
+  console.log('[1.5/5] Regenerating builtin plugins registry...')
   execSync('bun scripts/generate-builtin-registry.ts', { cwd: root, stdio: 'inherit' })
 
   // 2. Build apps/web
   console.log('[2/5] Building Web UI frontend (apps/web)...')
-  execSync('bun run --cwd apps/web build', { cwd: root, stdio: 'inherit' })
+  execSync('bun run --bun --cwd apps/web build', { cwd: root, stdio: 'inherit' })
 
   // 3. Resolve target triple
   const triple = getTargetTriple()
@@ -163,14 +160,9 @@ function main(): void {
   mkdirSync(binariesDir, { recursive: true })
   const sidecarPath = join(binariesDir, sidecarName)
 
-  // 4. Compile standalone sidecar binary (supports optional Ahead-Of-Time bytecode via BUN_AOT=1)
-  const targetFlag = process.env.BUN_TARGET ? `--target=${process.env.BUN_TARGET}` : ''
-  const aotFlag = process.env.BUN_AOT === '1' ? '--bytecode --format=esm' : ''
-  console.log(`[4/5] Compiling Bun standalone sidecar binary to ${sidecarPath} ${aotFlag} ${targetFlag}...`)
-  execSync(`bun build apps/cli/src/bin.ts --compile ${aotFlag} ${targetFlag} --outfile "${sidecarPath}"`, {
-    cwd: root,
-    stdio: 'inherit',
-  })
+  // 4. Compile standalone sidecar binary
+  console.log(`[4/5] Compiling Bun standalone sidecar binary to ${sidecarPath}...`)
+  compileBinary(sidecarPath, process.env.BUN_TARGET)
 
   // 4b. Optional Executable Compression (Release Only)
   if (process.env.COMPRESS_BINARY === '1') {

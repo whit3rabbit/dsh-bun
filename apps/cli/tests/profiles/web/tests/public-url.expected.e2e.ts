@@ -197,7 +197,7 @@ async function request(
   for (let i = 0; i < response.rawHeaders.length; i += 2) {
     headers.append(response.rawHeaders[i]!, response.rawHeaders[i + 1]!)
   }
-  return new Response(Readable.toWeb(response) as ReadableStream<Uint8Array>, { status: response.statusCode!, headers })
+  return new Response(Readable.toWeb(response) as object as ReadableStream<Uint8Array>, { status: response.statusCode!, headers })
 }
 
 /** Establish the browser session needed by the protected API, keeping the minted cookie's own attributes. */

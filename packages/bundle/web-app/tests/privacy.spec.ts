@@ -2,17 +2,12 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
-import { applyEntryPatches, parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
+import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { expect, it } from 'vitest'
 
 /** Read a bundle patch file the way the loader parses it. */
 function patches(file: string) {
-  return parseEntryYaml(readFileSync(resolve(fileURLToPath(new URL('..', import.meta.url)), file), 'utf8')) as Array<{
-    id?: string
-    disabled?: unknown
-    config?: Record<string, unknown>
-    insert?: Array<{ id?: string; config?: Record<string, unknown> }>
-  }>
+  return parseEntryYaml(readFileSync(resolve(fileURLToPath(new URL('..', import.meta.url)), file), 'utf8')) as PatchOptions[]
 }
 
 /** All rows inserted by the shipped `web-app` bundle. */
@@ -36,8 +31,7 @@ it('disables DeepSeek, telemetry, notification, recommendation, and probing rows
   ])
 
   const rows = webAppRows()
-  const rowIds = new Set(rows.map(row => row.id))
-  for (const entry of privacy) expect(rowIds.has(entry.id)).toBe(true)
+  for (const entry of privacy) expect(rows.some(row => row.id === entry.id)).toBe(true)
 
   const configured = applyEntryPatches(rows, privacy, (message) => { throw new Error(message) }).data
   for (const id of [

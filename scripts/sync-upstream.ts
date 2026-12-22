@@ -5,7 +5,7 @@
  * 1. Configures the upstream remote pointing to https://github.com/deepseek-ai/deepseek-harness.git.
  * 2. Fetches latest branches/tags from upstream.
  * 3. Can merge upstream changes into the current branch.
- * 4. Regenerates the embedded plugin registry (builtin-plugins.generated.ts).
+ * 4. Regenerates the embedded plugin registry (builtin-plugins.generated.js).
  * 5. Documents all touched files across the Bun + Elysia + Tauri port to make merge conflicts trivial to resolve.
  */
 
@@ -36,7 +36,7 @@ const TOUCHED_PORT_AREAS = [
     component: 'Embedded Standalone Plugin Registry & Loader',
     files: [
       'apps/cli/src/bin.ts (pre-registers in-memory builtins)',
-      'apps/cli/src/builtin-plugins.generated.ts (231 core builtin plugins)',
+      'apps/cli/src/builtin-plugins.generated.js (231 core builtin plugins)',
       'scripts/generate-builtin-registry.ts (code generator)',
       'vendor/loader/src/config/tree.ts (checks builtins before filesystem)',
       'packages/typert/loader/src/index.ts (registers builtin typert schemas)',
@@ -80,7 +80,7 @@ function run(cmd: string, cwd: string = process.cwd(), inheritStdio: boolean = t
   })
 }
 
-async function main() {
+function main(): void {
   const root = resolve(import.meta.dir, '..')
   console.log('=== DeepSeek Harness Upstream Sync Utility ===\n')
 
@@ -133,7 +133,9 @@ async function main() {
   console.log('======================================================\n')
 }
 
-main().catch((err) => {
+try {
+  main()
+} catch (err) {
   console.error('Fatal error:', err)
   process.exit(1)
-})
+}

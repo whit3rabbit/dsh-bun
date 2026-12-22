@@ -1,0 +1,51 @@
+/**
+ * Compile the CLI into a standalone executable. The CLI build and the desktop sidecar build share these flags.
+ *
+ * Usage: `bun scripts/compile-binary.ts <outfile>`
+ */
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { stageEmbeddedWeb } from './embedded-web.ts'
+
+/**
+ * Flags for every shipped executable.
+ *
+ * - No autoload: a compiled executable otherwise reads `bunfig.toml` and `.env*` from the directory it starts in, and
+ *   a `preload` there runs before the harness does. Users start dsh inside repositories they have not reviewed.
+ * - Bytecode: skips parsing at startup. It needs ESM output because the entrypoint uses top-level await.
+ *
+ * Never add `--minify`: the Typert gateway reads parameter names from function source.
+ * Never add `--trim` or `--aot`: both drop the Bun command line that plugin installs run through `BUN_BE_BUN=1`.
+ */
+const COMPILE_FLAGS = ['--bytecode', '--format=esm', '--no-compile-autoload-dotenv', '--no-compile-autoload-bunfig']
+
+/**
+ * Compile `apps/cli/src/bin.ts` and embed the built web UI, so the executable serves it with no files beside it.
+ * @param outfile - executable path, relative to the repository root or absolute.
+ * @param target - Bun cross-compilation target such as `bun-darwin-x64`; the host platform when omitted.
+ * @throws when the web UI has not been built or `bun build` fails.
+ */
+export function compileBinary(outfile: string, target?: string): void {
+  const root = resolve(import.meta.dir, '..')
+  const staging = mkdtempSync(join(tmpdir(), 'dsh-embedded-web-'))
+  try {
+    // --asset keeps the directory name, which the Host looks up beside its own module.
+    const web = join(staging, 'web-dist')
+    stageEmbeddedWeb(root, web)
+    const args = ['build', 'apps/cli/src/bin.ts', '--compile', ...COMPILE_FLAGS, '--asset', web, '--outfile', outfile]
+    if (target) args.push(`--target=${target}`)
+    const { status, error } = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' })
+    if (error) throw error
+    if (status !== 0) throw new Error(`bun build --compile exited with ${String(status)}`)
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}
+
+if (import.meta.main) {
+  const outfile = process.argv[2]
+  if (!outfile) throw new Error('usage: bun scripts/compile-binary.ts <outfile>')
+  compileBinary(outfile)
+}

@@ -1,4 +1,5 @@
 import { runProfile } from '../apps/cli/src/profile-boot.ts'
+import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import { loadLayeredEnv } from '../packages/boot/app-boot/src/index.ts'
 
 console.log('--- DeepSeek Harness (Bun + Elysia) Boot Verification ---')
@@ -11,17 +12,20 @@ try {
     args: ['--no-open', '--port', '0'],
   })
   console.log('[+] Cordis kernel initialized successfully')
-  const origin = result.ctx.webServer?.getOrigin?.()
-  const port = result.ctx.webServer?.port
+  const origin = result.ctx.webServer.getOrigin()
+  const port = result.ctx.webServer.port
   console.log(`[+] WebServer listening on: ${origin} (port: ${port})`)
-  console.log(`[+] Elysia router attached: ${!!result.ctx.webServer?.elysia}`)
+  console.log(`[+] Elysia router attached: ${!!result.ctx.webServer.elysia}`)
 
   // 1. Unauthenticated request verification
   const unauthRes = await fetch(`${origin}/`, { redirect: 'manual' })
   console.log(`[+] Unauthenticated GET /: ${unauthRes.status} ${unauthRes.statusText} (Expected: 401)`)
 
   // 2. Token auth exchange verification
-  const tokenUrl = (result.ctx as any).connection?.authenticatedUrl(origin)
+  const entries: WebEntryUrl[] = []
+  result.ctx.emit('webserver/entry-url', origin, entries)
+  const tokenUrl = entries[0]?.url
+  if (tokenUrl === undefined) throw new Error('No authenticated entry URL was announced')
   console.log(`[+] Auth Token URL: ${tokenUrl}`)
   const authRes = await fetch(tokenUrl, { redirect: 'manual' })
   const cookie = authRes.headers.get('set-cookie')
@@ -29,7 +33,7 @@ try {
 
   // 3. Authenticated session request verification (Web UI frontend)
   const sessionRes = await fetch(`${origin}/`, {
-    headers: cookie ? { Cookie: cookie.split(';')[0] } : {},
+    headers: cookie ? { Cookie: cookie.split(';', 1).join() } : {},
   })
   const html = await sessionRes.text()
   console.log(`[+] Authenticated GET /: ${sessionRes.status} ${sessionRes.statusText}`)

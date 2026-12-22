@@ -248,7 +248,7 @@ describe('BashTerminalBackend startup rollback', () => {
     const entered = Promise.withResolvers<AbortSignal>()
     const response = Promise.withResolvers<ConfinedArgv>()
     vi.spyOn(ctx.sandbox, 'confine').mockImplementation((_argv, _policy, signal) => {
-      entered.resolve(signal!)
+      entered.resolve(signal)
       return response.promise
     })
     const spawnTerminal = vi.fn(async () => terminalHandle())

@@ -375,7 +375,7 @@ describe('gate graph validation', () => {
       name: 'checks documentation single-home ownership in doc-sync, doc-quick, and ci-static',
       id: 'doc-ownership',
       script: 'verify-doc-ownership',
-      command: 'tsx scripts/verify-doc-ownership.ts',
+      command: 'bun scripts/verify-doc-ownership.ts',
     },
   ])('$name', ({ id, script, command }) => {
     const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {

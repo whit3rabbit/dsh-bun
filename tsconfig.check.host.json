@@ -1,0 +1,23 @@
+{
+  // Program for scripts/check-types.ts. `references` are not inherited, so workspace imports resolve to
+  // package sources; with them, the checker would read built declarations and skip the sources.
+  "extends": "./tsconfig.host.json",
+  // Host entry points that no test, script or other package imports.
+  "files": [
+    "packages/client/ui-commands/src/index.ts",
+    "packages/client/ui-input-trigger/src/index.ts",
+    "packages/client/ui-model-selection/src/index.ts",
+    "packages/client/ui-permission-presets/src/index.ts",
+    "packages/client/ui-skill/src/index.ts",
+    "packages/client/ui-subagent/src/index.ts",
+    "packages/client/ui-tool/src/index.ts",
+    "packages/extensions/ui-cordis/src/index.ts"
+  ],
+  "compilerOptions": {
+    // Package exports list their sources under the "bun" condition, so results do not depend on built output.
+    "customConditions": ["bun"],
+    // Composite output would leave a build-info file behind.
+    "composite": false,
+    "incremental": false
+  }
+}

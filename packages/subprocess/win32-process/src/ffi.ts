@@ -141,7 +141,7 @@ let cachedTypes: Win32Types | undefined
 function win32Types(): Win32Types {
   if (cachedTypes !== undefined) return cachedTypes
   const koffi = requireKoffi()
-  if (!koffi || typeof koffi.pointer !== 'function') {
+  if (typeof (koffi as Koffi | undefined)?.pointer !== 'function') {
     throw new Error('win32 native koffi binding is not available')
   }
   const PVOID = koffi.pointer('void')
@@ -260,7 +260,7 @@ let cached: CurrentTokenProcessBindings | undefined
 function bindingContext(): Win32BindingContext {
   if (cachedContext !== undefined) return cachedContext
   const koffi = requireKoffi()
-  if (!koffi || typeof koffi.load !== 'function') {
+  if (typeof (koffi as Koffi | undefined)?.load !== 'function') {
     throw new Error('win32 native koffi binding is not available')
   }
   const kernel32 = koffi.load('kernel32.dll')
@@ -278,7 +278,7 @@ function bindingContext(): Win32BindingContext {
 function bindings(): CurrentTokenProcessBindings {
   if (cached !== undefined) return cached
   const koffi = requireKoffi()
-  if (!koffi || typeof koffi.load !== 'function') {
+  if (typeof (koffi as Koffi | undefined)?.load !== 'function') {
     throw new Error('win32 native koffi binding is not available')
   }
   const { PVOID, PPVOID, STARTUPINFOW, PROCESS_INFORMATION } = win32Types()

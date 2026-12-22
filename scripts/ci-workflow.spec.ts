@@ -258,7 +258,7 @@ describe('CI workflow', () => {
     // The job names no compiler: the compiler that builds on the runner decides which one checks.
     expect(JSON.stringify(crossCheck)).not.toMatch(/typescript[67]|tsrs|DSH_TYPESCRIPT_COMPILER/)
     const scripts = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
-    expect(scripts.scripts['typecheck:cross-check']).toBe('tsx scripts/build.ts --scope typecheck --cross-check')
+    expect(scripts.scripts['typecheck:cross-check']).toBe('bun scripts/build.ts --scope typecheck --cross-check')
   })
 
   it('passes the experimental compiler switch to every workflow from one repository variable', () => {
@@ -301,7 +301,7 @@ describe('CI workflow', () => {
     expect(hostSteps).toContain('tsc-compat -p tsconfig.host.json')
     expect(hostSteps.at(-1)).toBe('pnpm --filter @deepseek-ai/dsh-desktop run bundle')
     expect(scripts.scripts['build:lib:client']).toContain('tsc-compat -b tsconfig.client.json')
-    expect(scripts.scripts.typecheck).toBe('tsx scripts/build.ts --scope typecheck')
+    expect(scripts.scripts.typecheck).toBe('bun scripts/build.ts --scope typecheck')
   })
 
   it('node-24-web-snapshot installs browsers over HTTPS archives while the build output downloads', () => {

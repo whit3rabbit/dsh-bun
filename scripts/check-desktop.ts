@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 console.log('=== Checking Tauri v2 Desktop App (Cargo Check) ===')
 const root = resolve(import.meta.dir, '..')

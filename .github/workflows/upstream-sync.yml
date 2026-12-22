@@ -189,10 +189,10 @@ jobs:
 
           if bun install && \
             bun run test:plugins && \
-            bun scripts/generate-typert.ts && \
             bun run build:client && \
+            bun run check:types && \
             bun run build:web && \
-            bun run build:binary && \
+            bun run build:binary:prebuilt && \
             bun run test:external-plugins && \
             bun run test:clean-binary; then
 
@@ -202,7 +202,7 @@ jobs:
 
             DSH_VER="$(jq -r '.version' package.json)"
             PR_TITLE="chore(bun): upgrade to Bun ${LATEST_BUN}"
-            PR_BODY="$(printf "Automated Bun upgrade from \`%s\` to \`%s\`.\n\n### Verification (Ubuntu, Bun %s)\n- \`bun install\` ✅\n- \`bun run test:plugins\` (12/12) ✅\n- \`bun scripts/generate-typert.ts\` ✅\n- \`bun run build:client\` + \`bun run build:web\` + \`bun run build:binary\` ✅\n- \`bun run test:external-plugins\` ✅\n- \`bun run test:clean-binary\` (10/10) ✅\n\nMerging into \`master\` triggers CI and automatically cuts release \`v%s-bun%s\` via \`auto-release.yml\`.\n" "$CURRENT_BUN" "$LATEST_BUN" "$LATEST_BUN" "$DSH_VER" "$LATEST_BUN")"
+            PR_BODY="$(printf "Automated Bun upgrade from \`%s\` to \`%s\`.\n\n### Verification (Ubuntu, Bun %s)\n- \`bun install\` ✅\n- \`bun run test:plugins\` (12/12) ✅\n- \`bun run build:client\` ✅\n- \`bun run check:types\` ✅\n- \`bun run build:web\` + \`bun run build:binary:prebuilt\` ✅\n- \`bun run test:external-plugins\` ✅\n- \`bun run test:clean-binary\` (10/10) ✅\n\nMerging into \`master\` triggers CI and automatically cuts release \`v%s-bun%s\` via \`auto-release.yml\`.\n" "$CURRENT_BUN" "$LATEST_BUN" "$LATEST_BUN" "$DSH_VER" "$LATEST_BUN")"
 
             EXISTING_PR="$(gh pr list --state open --base master --head "$SYNC_BRANCH" --json number --jq '.[0].number // empty')"
             if [ -n "$EXISTING_PR" ]; then
@@ -285,10 +285,10 @@ jobs:
             if bun install && \
               bun scripts/generate-builtin-registry.ts && \
               bun run test:plugins && \
-              bun scripts/generate-typert.ts && \
               bun run build:client && \
+              bun run check:types && \
               bun run build:web && \
-              bun run build:binary && \
+              bun run build:binary:prebuilt && \
               bun run test:external-plugins && \
               bun run test:clean-binary; then
 
@@ -298,7 +298,7 @@ jobs:
 
               BUN_VER="$(jq -r '.engines.bun' package.json | sed -E 's/^[^0-9]*//')"
               PR_TITLE="chore(sync): port upstream ${TAG}"
-              PR_BODY="$(printf "Automated port of \`deepseek-ai/deepseek-harness\` \`%s\` (%s) onto Bun \`%s\`.\n\n- **Release URL:** %s\n- **Prerelease:** \`%s\`\n- **Published:** \`%s\`\n\n### Verification (Ubuntu, Bun %s)\n- \`bun install\` + \`generate-builtin-registry.ts\` ✅\n- \`bun run test:plugins\` (12/12) ✅\n- \`bun scripts/generate-typert.ts\` ✅\n- \`bun run build:client\` + \`bun run build:web\` + \`bun run build:binary\` ✅\n- \`bun run test:external-plugins\` ✅\n- \`bun run test:clean-binary\` (10/10) ✅\n\nMerging into \`master\` triggers CI and automatically cuts release \`v%s-bun%s\` via \`auto-release.yml\`.\n" "$TAG" "$UPSTREAM_VER" "$BUN_VER" "$URL" "$PRERELEASE" "$PUBLISHED_AT" "$BUN_VER" "$UPSTREAM_VER" "$BUN_VER")"
+              PR_BODY="$(printf "Automated port of \`deepseek-ai/deepseek-harness\` \`%s\` (%s) onto Bun \`%s\`.\n\n- **Release URL:** %s\n- **Prerelease:** \`%s\`\n- **Published:** \`%s\`\n\n### Verification (Ubuntu, Bun %s)\n- \`bun install\` + \`generate-builtin-registry.ts\` ✅\n- \`bun run test:plugins\` (12/12) ✅\n- \`bun run build:client\` ✅\n- \`bun run check:types\` ✅\n- \`bun run build:web\` + \`bun run build:binary:prebuilt\` ✅\n- \`bun run test:external-plugins\` ✅\n- \`bun run test:clean-binary\` (10/10) ✅\n\nMerging into \`master\` triggers CI and automatically cuts release \`v%s-bun%s\` via \`auto-release.yml\`.\n" "$TAG" "$UPSTREAM_VER" "$BUN_VER" "$URL" "$PRERELEASE" "$PUBLISHED_AT" "$BUN_VER" "$UPSTREAM_VER" "$BUN_VER")"
 
               EXISTING_PR="$(gh pr list --state open --base master --head "$SYNC_BRANCH" --json number --jq '.[0].number // empty')"
               if [ -n "$EXISTING_PR" ]; then

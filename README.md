@@ -63,7 +63,7 @@ Disabled features can be turned back on with a patch. [PRIVACY.md](PRIVACY.md) l
 | **JavaScript Runtime** | Node.js (v20+) | **Bun** (>= 1.5.0) | Instant startup, native TS/JSX execution, zero transpilation build step needed during development. |
 | **Package Manager** | `pnpm` (pnpm-workspace) | **Bun Workspaces** | Clean, fast monorepo workspace management with a unified lockfile and instant package resolution. |
 | **Web & WS Server** | Node `node:http` + WS | **Elysia on Bun** | High-throughput HTTP & WebSockets mapped seamlessly to Cordis `ctx.webServer` with socket upgrade bridge. |
-| **CLI & Runtime Distribution** | Multi-file Node script + external `node_modules` | **Single Standalone Binary (`dsh-bun`)** | 2,882 modules and 231 core plugins compiled into a single executable via `bun build --compile`. |
+| **CLI & Runtime Distribution** | Multi-file Node script + external `node_modules` | **Single Standalone Binary (`dsh-bun`)** | 3,265 modules and 285 builtin plugins compiled into a single executable via `bun build --compile`. |
 | **Plugin Package Operations** | Requires global `pnpm` installed on host | **Self-Hosted Bun Runtime (`BUN_BE_BUN=1`)** | `dsh-bun` acts as its own package manager without needing Node.js or Bun installed on the host. |
 | **Desktop Application** | Electron (`~230MB+` runtime footprint) | **Tauri v2** (`~3.9MB` native shell) | Ultra-lightweight memory footprint, instant startup, zero white-screen flash, OS-native webview. |
 
@@ -71,9 +71,34 @@ Disabled features can be turned back on with a patch. [PRIVACY.md](PRIVACY.md) l
 
 ## ⚡ Measured Benchmarks & Native Distribution Footprint
 
-The following benchmarks demonstrate the measured runtime performance, concurrency throughput, and distribution advantages of `dsh-bun` and `dsh-desktop` compared directly against the official upstream distribution:
+### 1. Current Results (Bun 1.5.0)
 
-### 1. Head-to-Head Distribution & Stress Test Comparison
+Measured on macOS 27.2 (Apple M4 Max, 14 cores, 36 GB) with two passes of `bun run benchmark`. The machine was in normal desktop use, so the figures are rounded:
+
+| Metric | `dsh-bun` on Bun 1.5.0 | Notes |
+| :--- | :--- | :--- |
+| **CLI Startup (`--help`)** | **~20 ms** | 22 runs |
+| **Headless Boot to HTTP 200** | **~340 ms** | Median of 10 boots (range 325-423 ms), including the auth handshake |
+| **Idle Memory (RSS)** | **~293 MB** | 5 seconds after launch |
+| **HTTP Throughput** | **~4,200 req/sec** | 1,000 requests over 100 connections |
+| **Request Latency ($p_{95}$ / $p_{99}$)** | **~42 ms / ~45 ms** | Same load, full response body |
+| **CLI Executable Size** | **225.17 MB** | `dist/dsh-bun`, including the embedded Web UI |
+
+The size is for the current executable. The other rows were measured on the 187.06 MB executable that did not yet embed the Web UI, and have not been re-measured. Early runs of the current one used about 10 MB more idle memory.
+
+Idle memory on macOS stays near the boot peak because the working set trim described below runs only on Windows.
+
+The load test uses 100 connections. At 256 simultaneous connections, some bursts lost connections before a response on this machine; none did at 160 or fewer.
+
+> **Reproduction Command:**
+> ```bash
+> bun run build:binary
+> bun run benchmark
+> ```
+
+### 2. Earlier Windows Comparison With Upstream (Bun 1.3.5)
+
+These Windows x64 figures predate Bun 1.5.0 and have not been re-measured. Do not compare them with the macOS results above: the hardware, operating system and load test differ. Upstream Node/Electron results also vary between environments.
 
 | Performance & Distribution Metric | Official Upstream (`@deepseek-ai/dsh` / Node.js) | `dsh-bun` (Bun + Elysia + Tauri v2) | Advantage |
 | :--- | :--- | :--- | :--- |
@@ -88,9 +113,7 @@ The following benchmarks demonstrate the measured runtime performance, concurren
 | **Request Latency ($p_{95}$ under 1k load)** | ~1,200–2,000 ms | **583.04 ms** | Predictable upper latency bound under load |
 | **Request Latency ($p_{99}$ under 1k load)** | ~2,500+ ms | **625.77 ms** | Zero socket drops or queue timeouts |
 
-### 2. Memory Footprint Lifecycle (RSS / Working Set)
-
-On Windows x64, `dsh-bun` uses post-boot JavaScriptCore garbage collection (`Bun.gc(true)`) and dynamic Win32 Working Set trimming (`SetProcessWorkingSetSize`) to evict physical memory:
+On Windows, `dsh-bun` runs `Bun.gc(true)` after boot and then trims its working set with `SetProcessWorkingSetSize`. The trim moves pages out of physical memory; it does not free them:
 
 ```
 [T+1s] PID 29196 Working Set: 251.38 MB  (AST parsing & initialization)
@@ -99,15 +122,6 @@ On Windows x64, `dsh-bun` uses post-boot JavaScriptCore garbage collection (`Bun
 [T+4s] PID 29196 Working Set:  27.74 MB  (Event loop settled)
 [T+5s] PID 29196 Working Set:  28.91 MB  (Stable idle state — sub-30 MB)
 ```
-
-> *Note: Upstream Node/Electron benchmarks vary significantly across environments; dsh-bun metrics measured on Windows x64 (Bun 1.3.5).*
->
-> **Reproduction Command:**
-> ```bash
-> bun scripts/benchmark.ts
-> # Or using npm/bun script:
-> bun run benchmark
-> ```
 
 ---
 
@@ -123,7 +137,7 @@ The standalone executable embeds the complete Bun JavaScript runtime, Cordis ker
 ### Build Target Distinction
 
 - **`bun run build:binary` (Standalone CLI)**:
-  Compiles the headless CLI executable (`dist/dsh-bun` or `dist/dsh-bun.exe`) containing the Cordis kernel, CLI entrypoint, and headless server. Ideal for servers, automation pipelines, CI/CD runners, and terminal agents.
+  Builds the Web UI and compiles the CLI executable (`dist/dsh-bun` or `dist/dsh-bun.exe`) containing the Cordis kernel, CLI entrypoint, headless server, and Web UI. `dsh-bun web` serves the UI with no other files beside the executable. Ideal for servers, automation pipelines, CI/CD runners, and terminal agents.
 - **`bun run build:sidecar` (`scripts/build-sidecar.ts`)**:
   Builds the production Web UI (`apps/web/dist`), all 78+ client plugin bundles (`web-dist`), and compiles the host-targeted sidecar executable into `apps/desktop/src-tauri/binaries/` named with the platform's target-triple (e.g., `dsh-bun-x86_64-pc-windows-msvc.exe`) for packaging inside Tauri v2 desktop installers.
 
@@ -196,7 +210,7 @@ bun run test:no-callouts
 
 ### 4. Compile Standalone CLI Binary
 
-Compile the entire harness (all 2,882 modules + 231 builtin plugins + embedded manifests) into a standalone executable:
+Compile the entire harness (all 3,265 modules + 285 builtin plugins + embedded manifests) into a standalone executable:
 
 ```bash
 # Builds apps/web and compiles dist/dsh-bun (or dist/dsh-bun.exe)
@@ -233,7 +247,7 @@ cargo build --release
 - `packages/host/webserver/`: Elysia HTTP and WebSocket host implementing Cordis `ctx.webServer`.
 - `packages/boot/plugin-manager/`: Package operations, compatibility exemptions, and self-hosted `BUN_BE_BUN` execution.
 - `vendor/loader/`: Core Cordis plugin loader patched for in-memory virtual built-in plugin resolution.
-- `scripts/benchmark.ts`: Reproducible benchmark suite measuring startup, memory, and binary sizes.
+- `scripts/benchmark.ts`: Reproducible benchmark suite measuring startup, memory, HTTP load, and binary sizes.
 - `scripts/test-boot.ts`: Automated integration test verifying Cordis kernel, Elysia routes, and session authentication.
 - `scripts/sync-upstream.ts`: One-command utility to sync, merge, and regenerate builtins from official `deepseek-ai/deepseek-harness`.
 

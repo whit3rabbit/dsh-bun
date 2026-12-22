@@ -1,5 +1,6 @@
 // Auto-generated builtin plugin registry for standalone Bun builds
-export const BUILTIN_PLUGINS: Record<string, () => Promise<unknown>> = {
+/* oxlint-disable typescript/no-unsafe-return -- The loaded modules are consumed as unknown. */
+export const BUILTIN_PLUGINS = {
   '@deepseek-ai/cordis-plugin-timer': () => import('@deepseek-ai/cordis-plugin-timer'),
   '@deepseek-ai/dsh-acp': () => import('@deepseek-ai/dsh-acp'),
   '@deepseek-ai/dsh-acp-app': () => import('@deepseek-ai/dsh-acp-app'),
@@ -289,7 +290,7 @@ export const BUILTIN_PLUGINS: Record<string, () => Promise<unknown>> = {
 }
 
 /* oxlint-disable typescript/no-require-imports -- Bun object loaders need synchronous exports for require() consumers. */
-export const BUILTIN_MODULES: Record<string, () => Record<string, unknown>> = {
+export const BUILTIN_MODULES = {
   '@deepseek-ai/cordis': () => require('../../../vendor/cordis/src/index.ts'),
   '@deepseek-ai/cordis-plugin-group': () => require('../../../vendor/group/src/index.ts'),
   '@deepseek-ai/cordis-plugin-include': () => require('../../../vendor/include/src/index.ts'),
@@ -826,4 +827,4 @@ export const BUILTIN_MODULES: Record<string, () => Record<string, unknown>> = {
   '@deepseek-ai/schemastery': () => require('../../../vendor/schemastery/src/index.ts'),
 }
 
-/* oxlint-enable typescript/no-require-imports */
+/* oxlint-enable typescript/no-require-imports, typescript/no-unsafe-return */
