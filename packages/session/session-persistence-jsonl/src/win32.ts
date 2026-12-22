@@ -66,18 +66,18 @@ async function win32(): Promise<Win32Bindings> {
         },
         CreateSemaphoreW: {
           args: [FFIType.ptr, FFIType.i32, FFIType.i32, FFIType.ptr],
-          returns: FFIType.usize,
+          returns: FFIType.u64,
         },
         WaitForSingleObject: {
-          args: [FFIType.usize, FFIType.u32],
+          args: [FFIType.u64, FFIType.u32],
           returns: FFIType.u32,
         },
         ReleaseSemaphore: {
-          args: [FFIType.usize, FFIType.i32, FFIType.ptr],
+          args: [FFIType.u64, FFIType.i32, FFIType.ptr],
           returns: FFIType.i32,
         },
         CloseHandle: {
-          args: [FFIType.usize],
+          args: [FFIType.u64],
           returns: FFIType.i32,
         },
         GetLastError: {
@@ -95,7 +95,7 @@ async function win32(): Promise<Win32Bindings> {
         createSemaphoreW: (_security: null, initial: number, maximum: number, name: string) => {
           const nameBuf = Buffer.from(name + '\0', 'utf16le')
           const h = kernel32.symbols.CreateSemaphoreW(null, initial, maximum, ptr(nameBuf))
-          return h === null ? 0 : Number(h)
+          return Number(h)
         },
         waitForSingleObject: (handle: number, milliseconds: number) => {
           return kernel32.symbols.WaitForSingleObject(handle, milliseconds)
@@ -114,9 +114,8 @@ async function win32(): Promise<Win32Bindings> {
 
   // Node runtime: use koffi if available
   try {
-    const koffiModule = await import('koffi')
-    const koffi = koffiModule.default ?? koffiModule
-    if (koffi && typeof koffi.load === 'function') {
+    const { default: koffi } = await import('koffi')
+    if (typeof (koffi as typeof koffi | undefined)?.load === 'function') {
       const kernel32 = koffi.load('kernel32.dll')
       bindings = {
         moveFileExW: kernel32.func('__stdcall', 'MoveFileExW', 'int', ['str16', 'str16', 'uint']) as MoveFileExW,

@@ -234,7 +234,7 @@ it('cancels a queued caller without starting or stopping another conversion', as
   const entered = Promise.withResolvers<AbortSignal>()
   const release = Promise.withResolvers<undefined>()
   render.mockImplementationOnce(async ({ outputPath }, signal) => {
-    entered.resolve(signal!)
+    entered.resolve(signal)
     await release.promise
     await writeFile(outputPath, pdf)
     return { backend: 'wasm', missingFonts: [] }

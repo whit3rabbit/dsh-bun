@@ -243,7 +243,7 @@ function win32Bindings(): Win32Bindings | undefined {
   if (cachedBindings !== undefined) return cachedBindings
   try {
     const koffi = requireKoffi()
-    if (!koffi || typeof koffi.load !== 'function') return undefined
+    if (typeof (koffi as Koffi | undefined)?.load !== 'function') return undefined
     const { PVOID, PROCESSENTRY32W, FILETIME } = win32Structs()
     const kernel32 = koffi.load('kernel32.dll')
     const bind = (

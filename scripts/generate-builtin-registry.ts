@@ -1,10 +1,12 @@
 /**
- * Generates apps/cli/src/builtin-plugins.generated.ts by scanning:
+ * Generates apps/cli/src/builtin-plugins.generated.js by scanning:
  * 1. All official profile templates (web, acp, headless, sdk, sdk-minimal)
  * 2. All official agent presets (standard, ptc, minimal, cordis) in packages/bundle/web-app/presets
  * 3. Essential host runtime and directory picker plugins
  *
  * Also embeds the runtime dependency exports external plugins import from the host.
+ *
+ * The output is JavaScript with a hand-written .d.ts beside it, so the TypeScript compiler does not follow its imports.
  */
 
 import { writeFileSync, existsSync, globSync, readdirSync, readFileSync } from 'node:fs'
@@ -16,7 +18,7 @@ import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { INSTALL_ANCHOR } from '../apps/cli/src/profile-boot.ts'
 
 const root = resolve(import.meta.dir, '..')
-const outputFile = join(root, 'apps', 'cli', 'src', 'builtin-plugins.generated.ts')
+const outputFile = join(root, 'apps', 'cli', 'src', 'builtin-plugins.generated.js')
 const cliRequire = createRequire(join(root, 'apps', 'cli', 'package.json'))
 
 console.log('Resolving builtin plugins from official profile templates and agent presets...')
@@ -156,11 +158,11 @@ console.log(`Discovered ${validPlugins.length} verified builtin plugins. Generat
 const lines = [
   '// Auto-generated builtin plugin registry for standalone Bun builds',
   '/* oxlint-disable typescript/no-unsafe-return -- The loaded modules are consumed as unknown. */',
-  'export const BUILTIN_PLUGINS: Record<string, () => Promise<unknown>> = {',
+  'export const BUILTIN_PLUGINS = {',
   ...validPlugins.map(name => `  '${name}': () => import('${name}'),`),
   '}\n',
   '/* oxlint-disable typescript/no-require-imports -- Bun object loaders need synchronous exports for require() consumers. */',
-  'export const BUILTIN_MODULES: Record<string, () => Record<string, unknown>> = {',
+  'export const BUILTIN_MODULES = {',
   ...[...runtimeModules].sort(([a], [b]) => a.localeCompare(b)).map(([name, path]) => `  '${name}': () => require('${path}'),`),
   '}\n',
   '/* oxlint-enable typescript/no-require-imports, typescript/no-unsafe-return */\n',

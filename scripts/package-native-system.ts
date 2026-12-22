@@ -12,11 +12,15 @@ for (const [file, names] of [
   ['packages/api/terminal-controller/package.json', ['@xterm/headless', '@xterm/addon-serialize']],
   ['packages/attachment/attachment-local/package.json', ['sharp']],
 ] as const) {
-  const manifest = JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'))
-  for (const name of names) dependencies[name] = manifest.dependencies[name]
+  const manifest = JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')) as { dependencies: Record<string, string> }
+  for (const name of names) {
+    const version = manifest.dependencies[name]
+    if (version === undefined) throw new Error(`${file} does not declare ${name}`)
+    dependencies[name] = version
+  }
 }
 if (platform !== 'win32' && platform !== 'windows') {
-  const manifest = JSON.parse(readFileSync(new URL(`../native/system/packages/${platform}-${arch}/package.json`, import.meta.url), 'utf8'))
+  const manifest = JSON.parse(readFileSync(new URL(`../native/system/packages/${platform}-${arch}/package.json`, import.meta.url), 'utf8')) as { name: string; version: string }
   dependencies[manifest.name] = manifest.version
 }
 {

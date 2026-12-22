@@ -5,7 +5,7 @@ import { isExcludedPackage } from './excluded-assets.ts'
 
 const root = resolve(import.meta.dir, '..')
 for (const file of globSync(['packages/*/*/package.json', 'vendor/*/package.json', 'native/system/packages/entry/package.json'], { cwd: root })) {
-  const manifest = JSON.parse(readFileSync(join(root, file), 'utf8'))
+  const manifest = JSON.parse(readFileSync(join(root, file), 'utf8')) as { name: string }
   if (!manifest.name.startsWith('@deepseek-ai/')) continue
   const relDir = dirname(file)
   if (isExcludedPackage(manifest.name, relDir)) continue

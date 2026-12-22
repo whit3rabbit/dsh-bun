@@ -145,7 +145,7 @@ it('cancels before reading and refuses a late authorized read after cancellation
 it('cancels and joins an outstanding conversion when the provider unloads', async () => {
   const entered = Promise.withResolvers<AbortSignal>()
   const release = Promise.withResolvers<OfficeKitResult>()
-  render.mockImplementationOnce((_input, signal) => { entered.resolve(signal!); return release.promise })
+  render.mockImplementationOnce((_input, signal) => { entered.resolve(signal); return release.promise })
   const work = ctx.officeKit.render(scope, 'report.docx', 'foreground', new AbortController().signal)
   const rejected = expect(work).rejects.toMatchObject({ code: 'gateway/cancelled' })
   const signal = await entered.promise

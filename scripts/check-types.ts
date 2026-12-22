@@ -5,7 +5,10 @@
  * other compiler options, so some diagnostics do not describe a defect. The baseline records how many diagnostics of
  * each code every file had; a file may not gain any.
  *
- * Usage: `bun scripts/check-types.ts [--update]`. `--update` rewrites the baseline.
+ * Results are saved under `node_modules/.cache`, so a repeated run checks only what a change affects. The checker trusts
+ * those files; pass `--force` to check everything.
+ *
+ * Usage: `bun scripts/check-types.ts [--update] [--force]`. `--update` rewrites the baseline.
  */
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -14,6 +17,7 @@ import { resolve } from 'node:path'
 const root = resolve(import.meta.dirname, '..')
 const BASELINE = resolve(root, 'scripts', 'check-types.baseline.json')
 const PROJECTS = ['tsconfig.check.host.json', 'tsconfig.check.client.json']
+const CACHE = resolve(root, 'node_modules', '.cache', 'check-types')
 
 /** One reported diagnostic; `key` is its file and code, which stay the same when lines move. */
 export interface Diagnostic {
@@ -77,7 +81,9 @@ export function beyondBaseline(diagnostics: readonly Diagnostic[], baseline: Bas
  * @returns its diagnostics.
  */
 function check(project: string): Diagnostic[] {
-  const run = spawnSync(process.execPath, ['check', '--no-script', '-p', project, '--all', '--no-pretty'], {
+  const args = ['check', '--no-script', '-p', project, '--all', '--no-pretty', '--incremental', '--tsBuildInfoFile', resolve(CACHE, `${project}.tsbuildinfo`)]
+  if (process.argv.includes('--force')) args.push('--force')
+  const run = spawnSync(process.execPath, args, {
     cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
   })
   if (run.error) throw run.error

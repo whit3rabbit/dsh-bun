@@ -83,6 +83,15 @@ export type {
 } from './types.ts'
 export type { RemoteEventHostInfo } from './stream-protocol.ts'
 
+/**
+ * Whether a caller is the Host's owner. Other packages add `PrincipalMap` entries that this package's program does not
+ * see, so `kind` is compared as a string: narrowed to `'owner'`, the check would look redundant and invite its removal.
+ */
+function isOwner(principal: Principal): boolean {
+  const kind: string = principal.kind
+  return kind === 'owner'
+}
+
 interface GatewayErrorOptions {
   readonly cause?: unknown
   readonly field?: string
@@ -475,7 +484,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
       try {
         assertPeerLive(peer, endpoint)
         requireInteractions(peer, endpoint)
-        if (peer.principal.kind !== 'owner') {
+        if (!isOwner(peer.principal)) {
           throw new TypertGatewayError('gateway/invocation-unavailable', endpoint, 'only owner Peers answer forwarded Remote events')
         }
         const result = parseRemoteEventResultPayload(payload)
@@ -556,7 +565,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
       signal: lifetime,
       deliveries: new Map(),
       principal: peer.principal,
-      answers: peer.principal.kind === 'owner',
+      answers: isOwner(peer.principal),
     }
     this.remoteEventClients.set(clientId, client)
     if (client.answers) {
@@ -775,7 +784,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
     assertExactArguments(request.args, descriptor, endpoint)
     const validated = validateArguments(descriptor, request.args, endpoint)
     // Access precedes lookup resolution, so a refused call activates nothing.
-    if (request.peer.principal.kind !== 'owner') {
+    if (!isOwner(request.peer.principal)) {
       const resources = callResources(
         this.ctx.typert,
         this.resourceReaders(descriptor),

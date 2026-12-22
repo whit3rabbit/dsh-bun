@@ -98,9 +98,8 @@ async function win32(): Promise<Win32Bindings> {
 
   // Node runtime: use koffi if available
   try {
-    const koffiModule = await import('koffi')
-    const koffi = koffiModule.default ?? koffiModule
-    if (koffi && typeof koffi.load === 'function') {
+    const { default: koffi } = await import('koffi')
+    if (typeof (koffi as typeof koffi | undefined)?.load === 'function') {
       const advapi32 = koffi.load('advapi32.dll')
       const kernel32 = koffi.load('kernel32.dll')
       bindings = {

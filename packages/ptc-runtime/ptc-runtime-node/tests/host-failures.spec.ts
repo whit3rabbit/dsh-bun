@@ -180,7 +180,7 @@ describe('Node runtime host failures', () => {
     const entered = Promise.withResolvers<AbortSignal>()
     const response = Promise.withResolvers<ConfinedArgv>()
     vi.spyOn(h.ctx.sandbox, 'confine').mockImplementation((_argv, _policy, signal) => {
-      entered.resolve(signal!)
+      entered.resolve(signal)
       return response.promise
     })
     const controller = new AbortController()

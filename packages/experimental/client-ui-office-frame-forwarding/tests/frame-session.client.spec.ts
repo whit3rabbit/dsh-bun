@@ -184,7 +184,7 @@ test('stopping while the producer acknowledges the slideshow viewport cancels re
   vi.useFakeTimers()
   const f = fixture(), entered = Promise.withResolvers<AbortSignal>(), ack = Promise.withResolvers<FrameConnectionId>()
   f.rx.ready.mockImplementationOnce((signal) => {
-    entered.resolve(signal!)
+    entered.resolve(signal)
     signal!.addEventListener('abort', () => { ack.reject(new FrameDiscardedError('cancelled')) }, { once: true })
     return ack.promise
   })

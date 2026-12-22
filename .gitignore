@@ -62,3 +62,24 @@ target/
 # Node heap snapshots and fatal-error reports that the source launchers write to the repository root.
 /Heap.*.heapsnapshot
 /report.*.json
+
+# Compiler output that lands beside package sources when a project imports a package it does not reference; builds emit to lib/.
+# Hand-written files of these kinds are re-included below. Add a line for each new one, or Git will not list it.
+/packages/*/*/src/**/*.js
+/packages/*/*/src/**/*.js.map
+/packages/*/*/src/**/*.d.ts
+/packages/*/*/src/**/*.d.ts.map
+/native/system/packages/*/src/**/*.js
+/native/system/packages/*/src/**/*.js.map
+/native/system/packages/*/src/**/*.d.ts
+/native/system/packages/*/src/**/*.d.ts.map
+!/packages/*/*/src/**/css-modules.d.ts
+!/packages/*/*/src/**/css.d.ts
+!/packages/*/*/src/**/text-modules.d.ts
+!/packages/*/*/src/**/asset-imports.d.ts
+!/packages/client/ui-dockkit/src/index.js
+!/packages/client/ui-primitives/src/index.js
+!/packages/client/ui-slots/src/index.js
+!/packages/client/ui-renderer/src/client/use-sync-external-store.d.ts
+!/packages/fs/tool-fs-search/src/ripgrep.d.ts
+!/packages/web/tool-web/src/turndown-plugin-gfm.d.ts
