@@ -8,6 +8,28 @@ DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的�
 
 文档：[https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
 
+<a id="privacy-branch"></a>
+
+## 隐私分支
+
+您正在查看 `privacy` 分支。它基于 Bun、Elysia 与 Tauri v2，无需 DeepSeek 账号，默认关闭遥测，启动时不发出任何外部请求。
+
+- **模型：** 默认不选择任何模型。请在设置的模型页面添加提供方并选择模型。
+- **网页搜索：** 默认使用 DuckDuckGo，无需账号或密钥。搜索词仅在执行搜索时发送；过于频繁的搜索可能被拒绝。
+- **仍会离开本机的数据：** 提示词发送给您配置的模型提供方，搜索词发送给 DuckDuckGo，网页抓取会访问所读取的页面。
+
+请用以下命令运行本分支：
+
+```sh
+git clone --branch privacy https://github.com/whit3rabbit/dsh-bun.git
+cd dsh-bun
+bun install
+bun run build:binary
+./dist/dsh-bun web
+```
+
+下文是上游 DeepSeek Harness 的说明。其中的 `npx` 与 `pnpm` 命令安装或构建的是上游版本，不包含这些隐私改动。全部改动与重新启用的方法见 [PRIVACY.md](PRIVACY.md)（英文）。
+
 ## 开发者预览
 
 DeepSeek Harness 处于 _开发者预览_ 阶段，正在快速迭代。**未来将出现破坏兼容性的变更。**
