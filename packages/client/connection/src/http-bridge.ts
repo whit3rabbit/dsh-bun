@@ -91,7 +91,8 @@ export async function bridge(
     request = new Request(url, {
       method,
       headers,
-      body: Readable.toWeb(req) as ReadableStream<Uint8Array>,
+      // Node's and Bun's stream types describe the same runtime object but are not mutually assignable.
+      body: Readable.toWeb(req) as object as ReadableStream<Uint8Array>,
       signal: abort.signal,
       duplex: 'half',
     } as RequestInit & { duplex: 'half' })

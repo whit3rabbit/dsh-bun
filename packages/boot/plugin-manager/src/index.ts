@@ -18,8 +18,8 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import { readBundleDocument, readBundleImage, type BundleDetailOptions } from './bundle-detail.ts'
 import { pluginEntryId, readPluginInventory } from '@deepseek-ai/dsh-host-plugin-inventory'
 import {
-  readPluginMeta, readProfileManifest, resolveBundleDir, loadOverlayPatches, composeEntries,
-  readProfilePatches, bundlePatchPaths,
+  readPluginMeta, readProfileManifest, resolveBundleDir, isEmbeddedBundleDir, loadBundlePatches, composeEntries,
+  readProfilePatches, PROFILE_SUPPORT_DEPENDENCIES,
   evaluatePluginCompatibility, readProfileCompatibility, readProfileVersionExemptions,
   setProfileVersionExemption, validatePluginVersionExemption, PROFILE_COMPATIBILITY_FILENAME,
   getDshRuntimeVersion, ResolutionRestartRequired,
@@ -565,6 +565,16 @@ export class PluginManager extends TypertRemoteService {
     return meta
   }
 
+  /** Whether a bundle exists only inside the standalone executable, which makes it part of the installation. */
+  private isEmbedded(name: string): boolean {
+    try {
+      return isEmbeddedBundleDir(resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir))
+    } catch (_error) {
+      // An unresolvable bundle is not embedded; listing it reports the resolution error.
+      return false
+    }
+  }
+
   /** The bundle inventory before update eligibility; each name is read independently of the others. */
   private readBundles(only?: ReadonlySet<string>): Omit<BundleInfo, 'update'>[] {
     const { manifest, exemptions, installation } = readProfileState(() => ({
@@ -581,13 +591,14 @@ export class PluginManager extends TypertRemoteService {
     const catalog = new Map(OFFICIAL_ON_DEMAND_CATALOG.map(entry => [entry.packageName, entry]))
     const names = [...new Set([...selected, ...dependencies, ...Object.keys(installation.dependencies ?? {}), ...catalog.keys()])]
       .filter(name => only?.has(name) ?? true)
+      .filter(name => selected.includes(name) || !Object.hasOwn(PROFILE_SUPPORT_DEPENDENCIES, name))
     const bundles: Omit<BundleInfo, 'update'>[] = []
     const runtimeVersion = getDshRuntimeVersion()
     for (const name of names) {
       const installed = dependencies.includes(name)
       const optional = OPTIONAL_BUNDLES.includes(name)
       const enabled = selected.includes(name)
-      const shipped = Object.hasOwn(installation.dependencies ?? {}, name)
+      const shipped = Object.hasOwn(installation.dependencies ?? {}, name) || this.isEmbedded(name)
       const offered = catalog.get(name)
       const official = optional || offered !== undefined
       let target: Pick<BundleInfo, 'installTarget'> = {}
@@ -1178,7 +1189,7 @@ export class PluginManager extends TypertRemoteService {
         if (manifest?.dsh?.bundle === undefined) throw new ManagementFailure('not-bundle')
         const compatibility = evaluatePluginCompatibility(manifest, readProfileVersionExemptions(this.profile.dir))
         if (compatibility !== undefined && !compatibility.exempted) throw new ManagementFailure('incompatible-version', [incompatiblePlugin(compatibility)])
-        for (const file of bundlePatchPaths(dir, manifest.dsh.bundle)) loadOverlayPatches('dsh', file)
+        loadBundlePatches('dsh', dir, manifest.dsh.bundle)
         version = manifest.version
         this.installedFrom.set(name, used)
       } catch (error) {
@@ -1278,7 +1289,7 @@ export class PluginManager extends TypertRemoteService {
     /* v8 ignore next -- bundleManifest answers only manifests that declare a patch */
     if (bundle === undefined) return { rows: [], overrides: [] }
     const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
-    const patches: PatchOptions[] = bundlePatchPaths(dir, bundle).flatMap(file => loadOverlayPatches('dsh', file))
+    const patches: PatchOptions[] = loadBundlePatches('dsh', dir, bundle)
     // One entry per row id: the Loader keeps a single entry for an id, whichever layer declared it last.
     const live = new Map<string, { entryId: PluginEntryId; baseUrl: string | undefined }>()
     for (const entry of this.ctx.loader.entries()) {
@@ -1387,7 +1398,7 @@ export class PluginManager extends TypertRemoteService {
     const info = bundleManifest(name, this.profile.dir, this.profile.installAnchor)
     if (info?.dsh?.bundle === undefined) return []
     const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
-    return flatten(composeEntries([bundlePatchPaths(dir, info.dsh.bundle).flatMap(file => loadOverlayPatches('dsh', file))]))
+    return flatten(composeEntries([loadBundlePatches('dsh', dir, info.dsh.bundle)]))
   }
 
   private protectsManager(name: string): boolean {

@@ -35,7 +35,7 @@ import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugi
 import { readProfileVersionExemptions } from './profile-compatibility.ts'
 import { loadOverlayPatches, parsePatchList } from './index.ts'
 import { realModuleDirectory } from './profile-resolution/legacy-links.ts'
-import { BUILTIN_BUNDLES } from './builtin-bundles.ts'
+import { BUILTIN_BUNDLES, type BuiltinBundleDef } from './builtin-bundles.ts'
 import { barePackageName } from './profile-resolution/resolver.ts'
 
 /** Directory under the Harness home holding every profile. */
@@ -71,6 +71,37 @@ export function bundlePatchFiles(bundle: DshBundleManifest): string[] {
  */
 export function bundlePatchPaths(packageDir: string, bundle: DshBundleManifest): string[] {
   return bundlePatchFiles(bundle).map(file => join(packageDir, file))
+}
+
+/** Directory prefix {@link resolveBundleDir} gives a bundle that exists only inside the standalone executable. */
+const EMBEDDED_BUNDLE_PREFIX = 'builtin:'
+
+function embeddedBundle(packageDir: string): BuiltinBundleDef | undefined {
+  return packageDir.startsWith(EMBEDDED_BUNDLE_PREFIX) ? BUILTIN_BUNDLES[packageDir.slice(EMBEDDED_BUNDLE_PREFIX.length)] : undefined
+}
+
+/**
+ * Report whether a resolved bundle directory names a bundle embedded in the executable, which has no files on disk.
+ * @param packageDir - directory from {@link resolveBundleDir}.
+ * @returns true for an embedded bundle.
+ */
+export function isEmbeddedBundleDir(packageDir: string): boolean {
+  return embeddedBundle(packageDir) !== undefined
+}
+
+/**
+ * Read a bundle's patch lists from its files or, for an embedded bundle, from the executable.
+ * @param binName - the diagnostic prefix on thrown errors.
+ * @param packageDir - directory from {@link resolveBundleDir}.
+ * @param bundle - the bundle's `dsh.bundle` declaration.
+ * @returns the parsed patches of every file, concatenated in application order.
+ * @throws when a patch file cannot be read or parsed.
+ */
+export function loadBundlePatches(binName: string, packageDir: string, bundle: DshBundleManifest): PatchOptions[] {
+  const embedded = embeddedBundle(packageDir)
+  return embedded === undefined
+    ? bundlePatchPaths(packageDir, bundle).flatMap(file => loadOverlayPatches(binName, file))
+    : embedded.patches.flatMap(patch => parsePatchList(binName, patch.file, patch.content, 'overlay'))
 }
 
 /** One resolved bundle layer of a profile. */
@@ -220,6 +251,14 @@ autoInstallPeers: false
 `
 
 /**
+ * Dependencies {@link initProfile} records for plugins installed into the profile. They support other
+ * packages, so plugin inventories omit them unless the profile also selects them as bundles.
+ */
+export const PROFILE_SUPPORT_DEPENDENCIES: Readonly<Record<string, string>> = {
+  '@deepseek-ai/schemastery': '^3.18.4',
+}
+
+/**
  * Initialize a profile directory: manifest, empty user patch layer, and the
  * pnpm settings out-of-tree plugins need. Existing files are never touched,
  * so re-running is a no-op on an initialized profile.
@@ -236,9 +275,7 @@ export function initProfile(
     const manifest: ProfileManifest & { private: boolean } = {
       name: `dsh-profile-${basename(dir)}`,
       private: true,
-      dependencies: {
-        '@deepseek-ai/schemastery': '^3.18.4',
-      },
+      dependencies: { ...PROFILE_SUPPORT_DEPENDENCIES },
       dsh: { profile: { bundles: [...bundles] } },
     }
     writeFileSync(manifestPath, JSON.stringify(manifest, undefined, 2) + '\n')
@@ -677,12 +714,14 @@ function collectProfileScopePackages(
 }
 
 /**
- * Read a profile's manifest.
+ * Read a profile's or bundle's manifest.
  * @param binName - the diagnostic prefix on the thrown error.
- * @param dir - the profile directory.
+ * @param dir - the profile directory, or a bundle directory from {@link resolveBundleDir}.
  * @returns the parsed manifest.
  */
 export function readProfileManifest(binName: string, dir: string): ProfileManifest {
+  const embedded = embeddedBundle(dir)
+  if (embedded !== undefined) return embedded.manifest
   const path = join(dir, 'package.json')
   let raw: string
   try {
@@ -795,7 +834,7 @@ export function resolveBundleDir(
     } catch {}
   }
   if (BUILTIN_BUNDLES[packageName]) {
-    return 'builtin:' + packageName
+    return EMBEDDED_BUNDLE_PREFIX + packageName
   }
   throw new Error(
     `${binName}: cannot resolve profile bundle ${JSON.stringify(packageName)} from the dsh installation or ${profileDir}; `

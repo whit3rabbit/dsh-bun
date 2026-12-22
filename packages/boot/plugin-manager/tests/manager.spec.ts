@@ -2655,6 +2655,31 @@ it('lists profile bundles when the installation has no manifest and reports a co
   await expect(manager.listBundles()).rejects.toMatchObject({ code: 'PLUGIN_MANAGER_PROFILE_READ_FAILED' })
 })
 
+it('lists an embedded bundle as part of the installation and never offers to remove it', async () => {
+  const { manager, dir } = await fixture()
+  const name = '@deepseek-ai/dsh-web-app'
+  const manifest = readProfileManifest('test', dir)
+  manifest.dsh!.profile!.bundles!.push(name)
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+  const bundle = (await manager.listBundles({ names: [name] }))[0]
+  expect(bundle).toMatchObject({ name, availability: 'installation', enabled: true, removable: false })
+  expect(bundle).not.toHaveProperty('error')
+  expect(bundle!.rows.length).toBeGreaterThan(0)
+  expect(await manager.readBundleDetail(name, 'en')).toEqual({ status: 'none' })
+})
+
+it('omits the profile support dependency from the listing unless it is selected', async () => {
+  const { manager, dir } = await fixture()
+  const support = '@deepseek-ai/schemastery'
+  const manifest = readProfileManifest('test', dir)
+  manifest.dependencies = { ...manifest.dependencies, [support]: '^3.18.4' }
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+  expect((await manager.listBundles()).map(bundle => bundle.name)).not.toContain(support)
+  manifest.dsh!.profile!.bundles!.push(support)
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+  expect((await manager.listBundles()).map(bundle => bundle.name)).toContain(support)
+})
+
 it('reports profile read, lock, and disposal failures with error codes', async () => {
   const { ctx, manager, dir } = await fixture('startup', false, undefined, { lockWaitMs: 0 })
   const manifest = join(dir, 'package.json')
