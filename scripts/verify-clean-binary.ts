@@ -26,7 +26,8 @@ if (!existsSync(builtPath)) {
 }
 
 // A release download is this one file. Beside dist/ or inside the repository, files the executable lacks would be found.
-const binDir = mkdtempSync(join(tmpdir(), 'dsh-clean-bin-'))
+// The Linux sandbox replaces /tmp with an empty one, which would hide the executable from the worker it confines.
+const binDir = mkdtempSync(join(platform() === 'linux' ? '/var/tmp' : tmpdir(), 'dsh-clean-bin-'))
 const binPath = join(binDir, binName)
 copyFileSync(builtPath, binPath, constants.COPYFILE_FICLONE)
 
@@ -196,7 +197,7 @@ export function apply(ctx) {
   const results = JSON.parse(line) as { mode: string; value?: unknown; error?: { kind: string; message: string } }[]
   return results.map(({ mode, value, error }) => {
     // Linux and Windows may offer no sandbox to a lone executable. macOS always has one.
-    if (form === 'alone' && mode !== 'danger-full-access' && error?.kind === 'sandbox-unavailable' && platform() !== 'darwin') return `${mode} skipped, no sandbox here`
+    if (form === 'alone' && mode !== 'danger-full-access' && error?.kind === 'sandbox-unavailable' && platform() !== 'darwin') return `${mode} skipped (${error.message})`
     if (value !== 42) throw new Error(`${form}, ${mode}: expected 42, got ${JSON.stringify({ value, error })}`)
     return `${mode} ok`
   }).join(', ')

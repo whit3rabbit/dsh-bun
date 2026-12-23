@@ -23,8 +23,8 @@ export function openInheritedControlChannel(): Duplex {
   if (process.platform === 'win32' && process.versions.bun !== undefined) {
     // Bun's Socket constructor opens an inherited Windows pipe for writing only, and the process then exits before it
     // reads a message. Its connect() accepts a descriptor and opens both directions; Node's types omit that option.
-    const socket = new Socket({ allowHalfOpen: true })
-    Reflect.apply(socket.connect, socket, [{ fd: SUBPROCESS_CONTROL_FD }])
+    const socket: Duplex & { connect(options: object): unknown } = new Socket({ allowHalfOpen: true })
+    socket.connect({ fd: SUBPROCESS_CONTROL_FD })
     return socket
   }
   return new Socket({ fd: SUBPROCESS_CONTROL_FD, readable: true, writable: true, allowHalfOpen: true })
