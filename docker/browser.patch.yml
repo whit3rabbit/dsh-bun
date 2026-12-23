@@ -1,0 +1,18 @@
+# Playwright's browser tools over the Chromium in this image. All sessions of the container share one browser.
+# Chromium's own sandbox needs user namespaces, which Docker's default seccomp profile blocks, so the container is
+# what isolates web pages.
+- insert:
+    - id: mcp-browser
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        transport: stdio
+        serverName: browser
+        command: /usr/local/bin/bun
+        args:
+          - /opt/playwright-mcp/node_modules/@playwright/mcp/cli.js
+          - --headless
+          - --isolated
+          - --no-sandbox
+          - --executable-path
+          - /usr/bin/chromium-headless-shell
+        cwd: /tmp

@@ -26,6 +26,7 @@
     "build:client": "bun scripts/build-client-packages.ts",
     "build:sidecar": "bun scripts/build-sidecar.ts",
     "build:binary": "bun run build:client && bun run build:web && bun run build:binary:prebuilt",
+    "build:linux-runtime": "bun run build:client && bun scripts/generate-builtin-registry.ts && bun run build:web && bun scripts/package-linux-runtime.ts x86_64-unknown-linux-gnu dist/linux-runtime && bun scripts/package-linux-runtime.ts aarch64-unknown-linux-gnu dist/linux-runtime",
     "build:binary:prebuilt": "bun scripts/generate-builtin-registry.ts && bun scripts/compile-binary.ts dist/dsh-bun && bun scripts/package-native-system.ts dist && bun scripts/package-builtin-assets.ts dist",
     "typecheck:contracts-ready": "tsc-compat -b tsconfig.client.json",
     "lint": "bun scripts/generate-typert.ts && bun lint --no-script",
