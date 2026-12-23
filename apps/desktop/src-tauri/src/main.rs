@@ -140,6 +140,16 @@ fn main() {
                 } else if let Some(parent) = sidecar_path.parent() {
                     cmd.current_dir(parent);
                 }
+                // Linux packages install the sidecar in /usr/bin and its files in /usr/lib, where it cannot find them by
+                // itself: it reads ripgrep from the working directory and native modules through NODE_PATH.
+                if cfg!(target_os = "linux") {
+                    if let Ok(files) = app_handle.path().resource_dir().map(|dir| dir.join("binaries")) {
+                        if files.is_dir() {
+                            cmd.env("NODE_PATH", files.join("node_modules"));
+                            cmd.current_dir(&files);
+                        }
+                    }
+                }
                 cmd.env("DSH_DESKTOP", "1");
                 cmd.env("MIMALLOC_PURGE_DELAY", "0");
                 // Start web profile in headless mode (no external browser spawn, port 0 for OS-assigned port)

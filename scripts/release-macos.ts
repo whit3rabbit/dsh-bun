@@ -6,9 +6,10 @@
  * Usage: bun run release:macos <tag> [--intel] [--publish]
  */
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { MOCK_REPLY, mockModelPatch, serveMockModel, SIDECAR_ENV } from './desktop-shell.ts'
 
 const intel = process.argv.includes('--intel')
 const TRIPLE = intel ? 'x86_64-apple-darwin' : 'aarch64-apple-darwin'
@@ -74,6 +75,27 @@ async function checkStartup(cli: string, src: string): Promise<void> {
   }
 }
 
+/** Fails unless the binary answers a message. Every session loads a native module, which the page and API calls do not. */
+async function checkMessage(cli: string, src: string): Promise<void> {
+  const home = join(src, '.dsh-message-home')
+  mkdirSync(home)
+  const model = serveMockModel()
+  try {
+    const patch = join(home, 'mock.patch.yml')
+    writeFileSync(patch, mockModelPatch(model.port ?? 0))
+    const child = Bun.spawn([cli, '--profile', 'headless', '--patch', patch, 'hello'], {
+      cwd: home,
+      env: { ...process.env, ...SIDECAR_ENV, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', MOCK_KEY: 'mock' },
+      stdout: 'pipe', stderr: 'pipe', timeout: 60_000,
+    })
+    const [output, errors] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
+    if (await child.exited !== 0 || !output.includes(MOCK_REPLY)) throw new Error(`The app could not answer a message:\n${output}${errors}`)
+    console.log('The signed binary answers a message')
+  } finally {
+    await model.stop(true)
+  }
+}
+
 async function build(tag: string, src: string, out: string): Promise<string[]> {
   const pinned = /bun-version:\s*([\d.]+)/.exec(readFileSync(join(src, '.github/workflows/release.yml'), 'utf8'))?.[1]
   if (pinned !== Bun.version) throw new Error(`${tag} is released with Bun ${pinned}, this is Bun ${Bun.version}`)
@@ -107,6 +129,7 @@ async function build(tag: string, src: string, out: string): Promise<string[]> {
   run('hdiutil', ['verify', '-quiet', join(bundle, 'dmg', dmg)])
   // Runs the signed copy from the app, because signing can remove the JIT permission Bun needs.
   await checkStartup(cli, src)
+  await checkMessage(cli, src)
 
   // GitHub turns spaces and parentheses into dots, as in the files the release workflow uploads.
   const name = dmg.replace(/[^\w.-]+/g, '.')
