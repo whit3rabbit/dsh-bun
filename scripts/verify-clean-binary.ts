@@ -8,7 +8,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
-import { delimiter, join, resolve } from 'node:path'
+import { delimiter, join, resolve, sep } from 'node:path'
 import { platform, tmpdir } from 'node:os'
 
 console.log('='.repeat(70))
@@ -138,73 +138,116 @@ async function verifyUntrustedDirectory(expectedVersion: string): Promise<void> 
   if (existsSync(redirectedHome)) throw new Error('.env.local in the working directory redirected DSH_HOME')
 }
 
+interface SandboxProbeResult {
+  kind: 'ptc' | 'shell'
+  mode: 'danger-full-access' | 'workspace-write'
+  value?: unknown
+  error?: { kind?: string; code?: string; message: string }
+}
+
 /**
- * Run PTC programs through a plugin loaded by the binary, with and without the sandbox around the worker.
+ * Run PTC programs and shell commands through a plugin loaded by the binary, with and without the sandbox. Each one
+ * writes a file inside the workspace and tries to write one outside it.
  * @param executable - the binary to start.
- * @param form - `alone`, or `installed` with the native modules beside it. Windows starts the worker through a Job
+ * @param form - `alone`, or `installed` with the native modules beside it. Windows starts processes through a Job
  * runner only when installed, and Linux and Windows have no sandbox without the modules.
- * @returns the outcome of each sandbox mode.
- * @throws when a program does not return its value, or an ordinary argument starts the private worker.
+ * @returns the outcome of each run.
+ * @throws when a run fails, the sandbox lets an outside write through, or an ordinary argument starts a private entry.
  */
-async function verifyPtcPrograms(executable: string, form: 'alone' | 'installed'): Promise<string> {
+async function verifySandboxedRuns(executable: string, form: 'alone' | 'installed'): Promise<string> {
   // The host starts the worker with one number. Typed by a user, that number is a profile name.
   const typed = spawnSync(executable, ['2048'], { env: cleanEnv, cwd: tempHome, timeout: 30000 })
   if (typed.status === 0 || !typed.stderr.toString().includes('profile "2048" does not exist')) {
     throw new Error(`\`dsh 2048\` did not report a missing profile (${String(typed.status)}): ${typed.stderr.toString()}`)
   }
 
-  const home = join(tempHome, `ptc-${form}`)
-  const plugin = join(home, 'profiles', 'web', 'node_modules', '@fixture', 'ptc-probe')
-  mkdirSync(plugin, { recursive: true })
-  writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: '@fixture/ptc-probe', version: '1.0.0', type: 'module', main: './index.js' }))
+  const home = join(tempHome, `sandbox-${form}`)
+  const plugin = join(home, 'profiles', 'web', 'node_modules', '@fixture', 'sandbox-probe')
+  const workspace = join(home, 'workspace')
+  // The macOS and Linux sandboxes let commands write to the temporary directory. The Windows one does not.
+  const outside = isWin ? join(home, 'outside') : mkdtempSync('/var/tmp/dsh-clean-outside-')
+  for (const dir of [plugin, workspace, outside]) mkdirSync(dir, { recursive: true })
+  writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: '@fixture/sandbox-probe', version: '1.0.0', type: 'module', main: './index.js' }))
   writeFileSync(join(plugin, 'index.js'), `
-export const inject = ['ptcRuntime']
+export const inject = ['ptcRuntime', 'shell']
 export function apply(ctx) {
-  const run = async (mode) => {
-    try {
+  const workspaceRoot = ${JSON.stringify(workspace)}
+  const paths = (kind, mode) => [workspaceRoot, ${JSON.stringify(outside)}].map(dir => dir + ${JSON.stringify(sep)} + kind + '-' + mode)
+  const runs = {
+    async ptc(mode) {
       const { value, error } = await ctx.ptcRuntime.run(ctx.ptcRuntime.resolve({
-        program: 'const a: number = 41; a + 1', bindings: [], cwd: process.cwd(),
-        sandboxPolicy: { mode, workspaceRoot: process.cwd() },
+        program: 'const { writeFileSync } = await import("node:fs");'
+          + 'for (const path of ' + JSON.stringify(paths('ptc', mode)) + ') { try { writeFileSync(path, "x") } catch {} }'
+          + 'const a: number = 41; a + 1',
+        bindings: [], cwd: workspaceRoot, sandboxPolicy: { mode, workspaceRoot },
       }))
-      return { mode, value, error }
+      return { value, error }
+    },
+    async shell(mode) {
+      const write = path => ${isWin} ? "Set-Content -LiteralPath '" + path + "' -Value x" : "echo x > '" + path + "'"
+      const execution = await ctx.shell.execute(ctx.shell.resolve({
+        command: [...paths('shell', mode).map(write), ${isWin} ? 'Write-Output 42' : 'echo 42', 'exit 0'].join('\\n'),
+        // A session makes the Windows host create the grants instead of the runner.
+        workdir: workspaceRoot, sandboxPolicy: { mode, workspaceRoot, sessionId: 'sandbox-probe' },
+      }))
+      const { exitCode, stdout, stderr } = await execution.result()
+      const output = stdout.text.trim()
+      return output === '42' ? { value: 42 } : { error: { message: JSON.stringify({ exitCode, output, stderr: stderr.text }) } }
+    },
+  }
+  const run = async (kind, mode) => {
+    try {
+      return { kind, mode, ...await runs[kind](mode) }
     } catch (error) {
-      return { mode, error: { kind: 'thrown', message: String(error) } }
+      return { kind, mode, error: { code: error?.code, message: String(error) } }
     }
   }
-  void Promise.all(['danger-full-access', 'workspace-write'].map(run))
-    .then(results => { console.log('ptc-probe:' + JSON.stringify(results)) })
+  void Promise.all(['ptc', 'shell'].flatMap(kind => ['danger-full-access', 'workspace-write'].map(mode => run(kind, mode))))
+    .then(results => { console.log('sandbox-probe:' + JSON.stringify(results)) })
 }
 `)
   const overlay = join(home, 'probe.patch.yml')
-  writeFileSync(overlay, '- insert:\n  - id: ptc-probe\n    name: "@fixture/ptc-probe"\n    required: true\n')
+  writeFileSync(overlay, '- insert:\n  - id: sandbox-probe\n    name: "@fixture/sandbox-probe"\n    required: true\n')
   const child = spawn(executable, ['--profile', 'web', '--patch', overlay, '--no-open', '--port', '0'], {
     cwd: home, env: { ...cleanEnv, DSH_HOME: home },
   })
-  const line = await new Promise<string>((done, reject) => {
-    let output = ''
-    const timer = setTimeout(() => { reject(new Error(`PTC probe timed out: ${output}`)) }, 60000)
-    const read = (data: Buffer): void => {
-      output += data.toString()
-      const match = /^ptc-probe:(.*)\n/m.exec(output)?.[1]
-      if (match !== undefined) { clearTimeout(timer); done(match) }
-    }
-    child.stdout.on('data', read)
-    child.stderr.on('data', read)
-    child.once('error', (error) => { clearTimeout(timer); reject(error) })
-    child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`PTC probe exited ${String(code)}: ${output}`)) })
-  }).finally(() => { child.kill() })
+  try {
+    const line = await new Promise<string>((done, reject) => {
+      let output = ''
+      const timer = setTimeout(() => { reject(new Error(`Sandbox probe timed out: ${output}`)) }, 90000)
+      const read = (data: Buffer): void => {
+        output += data.toString()
+        const match = /^sandbox-probe:(.*)\n/m.exec(output)?.[1]
+        if (match !== undefined) { clearTimeout(timer); done(match) }
+      }
+      child.stdout.on('data', read)
+      child.stderr.on('data', read)
+      child.once('error', (error) => { clearTimeout(timer); reject(error) })
+      child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`Sandbox probe exited ${String(code)}: ${output}`)) })
+    }).finally(() => { child.kill() })
 
-  const results = JSON.parse(line) as { mode: string; value?: unknown; error?: { kind: string; message: string } }[]
-  return results.map(({ mode, value, error }) => {
-    // Linux and Windows may offer no sandbox to a lone executable. macOS always has one.
-    if (form === 'alone' && mode !== 'danger-full-access' && error?.kind === 'sandbox-unavailable' && platform() !== 'darwin') return `${mode} skipped (${error.message})`
-    // FIXME: the executable cannot locate its Windows sandbox runner, so an installed copy starts no sandboxed command at all.
-    if (isWin && form === 'installed' && mode !== 'danger-full-access' && error?.message.includes("Cannot find package '@deepseek-ai/dsh-sandbox-windows-acl'")) {
-      return `${mode} BROKEN (${error.message})`
-    }
-    if (value !== 42) throw new Error(`${form}, ${mode}: expected 42, got ${JSON.stringify({ value, error })}`)
-    return `${mode} ok`
-  }).join(', ')
+    const wrote = (dir: string, result: SandboxProbeResult): boolean => existsSync(join(dir, `${result.kind}-${result.mode}`))
+    const problems: string[] = []
+    const outcomes = (JSON.parse(line) as SandboxProbeResult[]).map((result) => {
+      const { kind, mode, value, error } = result
+      const label = `${kind} ${mode}`
+      const confined = mode !== 'danger-full-access'
+      const unavailable = error?.kind === 'sandbox-unavailable' || error?.code === 'SANDBOX_UNAVAILABLE'
+      // Linux and Windows may offer no sandbox to a lone executable. macOS always has one.
+      if (confined && form === 'alone' && unavailable && platform() !== 'darwin') {
+        if (wrote(workspace, result) || wrote(outside, result)) problems.push(`${label} ran after the sandbox refused it`)
+        return `${label} refused`
+      }
+      if (value !== 42) problems.push(`${label} failed: ${JSON.stringify({ value, error })}`)
+      else if (!wrote(workspace, result)) problems.push(`${label} did not write inside the workspace`)
+      else if (wrote(outside, result) === confined) problems.push(`${label} ${confined ? 'wrote' : 'did not write'} outside the workspace`)
+      return `${label} ok`
+    })
+    if (problems.length > 0) throw new Error(`${form}: ${problems.join('; ')}`)
+    return outcomes.join(', ')
+  } finally {
+    if (!isWin) rmSync(outside, { recursive: true, force: true })
+  }
 }
 
 // STEP 1: Launch with stripped PATH and check build-script contracts (no --minify)
@@ -355,12 +398,13 @@ try {
   fail(6, 'Failed subprocess command execution', e)
 }
 
-// STEP 7: PTC programs in a worker started from this executable, as a lone file and in the layout that installers ship
-try {
-  const [alone, installed] = await Promise.all([verifyPtcPrograms(binPath, 'alone'), verifyPtcPrograms(builtPath, 'installed')])
-  pass(7, `PTC worker evaluated TypeScript programs: ${alone}; with native modules: ${installed}`)
-} catch (e) {
-  fail(7, 'Failed to run a PTC program', e)
+// STEP 7: PTC programs and shell commands, sandboxed and not, as a lone file and in the layout that installers ship
+{
+  const forms = [['alone', binPath], ['installed', builtPath]] as const
+  const results = await Promise.allSettled(forms.map(([form, executable]) => verifySandboxedRuns(executable, form)))
+  const failed = results.flatMap(result => result.status === 'rejected' ? [String(result.reason)] : [])
+  if (failed.length > 0) fail(7, 'Failed to run sandboxed commands', failed.join('\n'))
+  else pass(7, `Sandboxed and unsandboxed commands behaved: ${results.map((result, i) => `${String(forms[i]?.[0])}: ${result.status === 'fulfilled' ? result.value : ''}`).join('; ')}`)
 }
 
 // STEP 8: Self-hosted package manager mode (BUN_BE_BUN=1)
