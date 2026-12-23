@@ -1,16 +1,18 @@
 /**
- * Builds the Apple silicon release files for an existing tag on this Mac and,
- * with `--publish`, adds them to that tag's GitHub Release. GitHub's hosted
- * arm64 macOS runners are often unavailable, which leaves releases without them.
+ * Builds the Apple silicon release files, or with `--intel` the Intel ones, for an
+ * existing tag on this Mac and, with `--publish`, adds them to that tag's GitHub Release.
+ * GitHub's hosted macOS runners are often unavailable, which leaves releases without them.
  *
- * Usage: bun run release:macos <tag> [--publish]
+ * Usage: bun run release:macos <tag> [--intel] [--publish]
  */
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-const TRIPLE = 'aarch64-apple-darwin'
+const intel = process.argv.includes('--intel')
+const TRIPLE = intel ? 'x86_64-apple-darwin' : 'aarch64-apple-darwin'
+const ARCH = intel ? 'x86_64' : 'arm64'
 const root = resolve(import.meta.dir, '..')
 
 function run(cmd: string, args: string[], cwd = root, env: Record<string, string> = {}): void {
@@ -24,7 +26,7 @@ function read(cmd: string, args: string[]): string {
 /** Fails when a binary targets another CPU or contains this user's home directory. */
 function checkBinary(path: string): void {
   const archs = read('lipo', ['-archs', path])
-  if (archs !== 'arm64') throw new Error(`${path} is built for ${archs}, expected arm64`)
+  if (archs !== ARCH) throw new Error(`${path} is built for ${archs}, expected ${ARCH}`)
   if (readFileSync(path).includes(homedir())) throw new Error(`${path} contains the path ${homedir()}`)
 }
 
@@ -80,7 +82,7 @@ async function build(tag: string, src: string, out: string): Promise<string[]> {
     // Same reason as release.yml: builds must not report to the production telemetry endpoint.
     DSH_TELEMETRY_DISABLED: '1',
     TARGET_TRIPLE: TRIPLE,
-    BUN_TARGET: 'bun-darwin-aarch64',
+    BUN_TARGET: intel ? 'bun-darwin-x64' : 'bun-darwin-aarch64',
     // Skips the Finder automation that otherwise styles the disk image window.
     CI: 'true',
     // Ad-hoc signature: macOS reports downloaded arm64 apps without a valid one as damaged.
@@ -124,9 +126,9 @@ async function build(tag: string, src: string, out: string): Promise<string[]> {
 }
 
 async function main(): Promise<void> {
-  const [tag, flag, ...rest] = process.argv.slice(2)
-  if (!tag || tag.startsWith('-') || (flag && flag !== '--publish') || rest.length > 0) {
-    throw new Error('Usage: bun run release:macos <tag> [--publish]')
+  const [tag, ...flags] = process.argv.slice(2)
+  if (!tag || tag.startsWith('-') || flags.some(flag => flag !== '--intel' && flag !== '--publish')) {
+    throw new Error('Usage: bun run release:macos <tag> [--intel] [--publish]')
   }
   if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('Run this on an Apple silicon Mac')
 
@@ -137,7 +139,7 @@ async function main(): Promise<void> {
   const published = read('gh', ['api', `repos/${repo}/commits/${encodeURIComponent(tag)}`, '--jq', '.sha'])
   if (commit !== published) throw new Error(`Local tag ${tag} is ${commit}, but ${repo} has ${published}`)
 
-  const out = join(root, '.artifacts/release', tag)
+  const out = join(root, '.artifacts/release', tag, ARCH)
   // The per-user temporary directory: the desktop binary records its build path and looks for it at startup.
   const temp = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-release-')))
   const src = join(temp, 'src')
@@ -151,7 +153,7 @@ async function main(): Promise<void> {
   }
 
   console.log(`\nBuilt and checked ${tag}:\n${files.join('\n')}`)
-  if (flag === '--publish') run('gh', ['release', 'upload', tag, ...files, '--repo', repo])
+  if (flags.includes('--publish')) run('gh', ['release', 'upload', tag, ...files, '--repo', repo])
   else console.log('\nNothing was uploaded. Add --publish to upload.')
 }
 
