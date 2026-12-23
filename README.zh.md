@@ -1,96 +1,186 @@
-# DeepSeek Harness
+# DeepSeek Harness Bun 版
 
 [English](README.md) | 中文
 
-DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的开源 agent harness（智能体框架）。
+**[下载 Bun 可执行文件和桌面安装包](https://github.com/whit3rabbit/dsh-bun/releases)** · [Docker](#docker) · [桌面应用](#desktop)
 
-它构建于**一切皆插件**的架构之上，由 [Cordis](https://github.com/cordiverse/cordis) 驱动，其设计参见论文 [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512)。
+这是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的社区移植版，基于 Bun 运行。可执行文件内含运行时、Cordis 插件和 Web 界面，无需安装 Node.js、pnpm 或 Bun。
 
-文档：[https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
-
-## 开发者预览
-
-DeepSeek Harness 处于 _开发者预览_ 阶段，正在快速迭代。**未来将出现破坏兼容性的变更。**
-
-运行本项目前，请阅读[安全说明](SAFETY.zh.md)。
+> **不想使用 DeepSeek 服务？** 请选用[隐私分支](https://github.com/whit3rabbit/dsh-bun/tree/privacy)和[以 `-privacy` 结尾的发行版](https://github.com/whit3rabbit/dsh-bun/releases?q=privacy)。该版本默认关闭 DeepSeek 登录、遥测、会话日志上传和远程配置。
 
 <a id="run"></a>
 
-## 运行
+## 快速开始
 
-### 通过 `npm` 运行
+在 **Assets** 中选择对应系统的文件。将文件重命名为 `dsh-bun`（Windows 上保留 `.exe`），在下载目录运行。若缺少所需文件，请查看同一版本系列的较早发行版。
 
-安装 `Node.js`，然后运行：
+| 系统 | 下载文件 | 启动 Web 界面 |
+| --- | --- | --- |
+| Windows x64 | `dsh-bun-x86_64-pc-windows-msvc.exe` | `.\dsh-bun.exe web` |
+| macOS, Apple silicon | `dsh-bun-aarch64-apple-darwin` | `chmod +x dsh-bun && ./dsh-bun web` |
+| macOS, Intel | `dsh-bun-x86_64-apple-darwin` | `chmod +x dsh-bun && ./dsh-bun web` |
+| Linux x64 | `dsh-bun-x86_64-unknown-linux-gnu` | `chmod +x dsh-bun && ./dsh-bun web` |
+
+**需要终端、图片附件或 Linux 沙箱？** 单独的可执行文件缺少这些功能所需的原生模块。请使用桌面应用、Docker 或发行版提供的 Linux 运行时压缩包。解压 x64 或 ARM64 对应的 `dsh-runtime-<target>.tar.gz`，将 `dsh`、`rg` 和 `node_modules` 保留在同一目录，运行 `./dsh web`。
+
+打开终端显示的网址，在**设置 > 模型**中添加提供商并选择模型，然后[打开工作区](docs/user/guide/index.zh.md)。
+
+默认情况下，DeepSeek 官方 API 会接收会话日志。可在**设置 > 通用 > 数据管理**中关闭上传。反馈上传有[独立设置](packages/session/session-log-deepseek/README.zh.md#configuration)。
+
+运行预览版前请阅读[安全说明](SAFETY.zh.md)。命令和插件可以访问你的文件和凭据。请保护 `~/.dsh`（Windows 上为 `%USERPROFILE%\.dsh`）中的密钥和会话。
+
+## 基准测试
+
+在同一台 Windows 电脑上，首次通过身份验证的响应耗时从上游的 **2,490 ms** 降至 **master 的 590 ms** 和 **privacy 的 545 ms**。测试覆盖本地服务器和 CLI（命令行界面），不含模型推理。
+
+![与上游相比，master 和 privacy 的 CLI 启动耗时分别减少 71% 和 69%，首次 HTTP 200 响应耗时分别减少 76% 和 78%，吞吐量分别增加 18% 和 26%。](docs/assets/bun-windows.zh.svg)
+
+### Windows 11 · Core i9-14900F · 64 GB
+
+每个版本测试两轮，共启动 CLI 22 次、服务器 10 次。每次启动服务器后通过 100 个连接发送 1,000 个请求。三个版本各自完成全部 10,000 个请求。下表数值经过四舍五入。
+
+| 指标 | 上游 · Node.js 26.13.0 | master · Bun 1.5.0 | privacy · Bun 1.5.0 |
+| --- | ---: | ---: | ---: |
+| CLI `--help` | 120 ms | 35 ms | 37 ms |
+| 首次 HTTP 200 | 2,490 ms | 590 ms | 545 ms |
+| 每秒请求数 | 1,690 | 2,000 | 2,130 |
+| 延迟，p95 / p99 | 84 / 88 ms | 87 / 88 ms | 83 / 84 ms |
+| 启动 5 秒后的工作集 | 259 MiB | 26 MiB | 25 MiB |
+| npm 安装目录或 Bun 可执行文件 | 644.68 MiB | 246.47 MiB | 246.70 MiB |
+
+**启动耗时改善最明显。** 尾部延迟变化很小。Windows 在 Bun 启动后裁剪工作集，因此读数差异会夸大内存节省量。大小统计涵盖上游整个 `node_modules` 目录，而 Bun 仅统计可执行文件，不含外置原生模块。
+
+### macOS 27.2 · Apple M4 Max · 36 GB
+
+| Bun 1.5.0 | CLI `--help` | 首次 HTTP 200 | 空闲 RSS | 每秒请求数 | p95 / p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 两轮测试 | 20 ms | 340 ms | 293 MiB | 4,200 | 42 / 45 ms |
+
+测试使用尚未嵌入 Web 界面的 187.06 MiB 版本。嵌入后可执行文件大小为 225.17 MiB。这台 Mac 没有对应的 Node.js 测试数据。
+
+<details>
+<summary>测试条件、内存采样和早期 Windows 结果</summary>
+
+[Bun 脚本](scripts/benchmark.ts)和[上游脚本](scripts/benchmark-upstream.ts)从新进程启动开始计时，包括令牌验证和首次成功加载页面。Windows 对照组使用 `@deepseek-ai/dsh@0.3.0-rc.5`。隐私版启动的服务也更少，因此差异反映整个发行版的表现。
+
+| Windows 工作集 | 1 秒 | 2 秒 | 3 秒 | 4 秒 | 5 秒 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| master (MiB) | 222.7 | 2.2 | 21.3 | 22.0 | 26.1 |
+| privacy (MiB) | 211.4 | 1.9 | 20.0 | 20.7 | 25.3 |
+
+执行 `Bun.gc(true)` 后，Windows 主机调用 `SetProcessWorkingSetSize` 移出驻留页。相关内存仍可能在使用。上游没有这一步。
+
+在 macOS 上，10 次启动耗时为 325 至 423 ms。负载测试使用 100 个连接。并发连接数达到 256 时部分突发请求掉线，160 或以下未观察到掉线。
+
+早期 Windows x64 测试使用不同的硬件和负载设置。请仅在表内比较。桌面大小仅统计外壳。
+
+| 早期 Windows 测试 | 上游 | Bun 1.3.5 |
+| --- | ---: | ---: |
+| npm 安装目录或可执行文件 | 460.74 MB | 120.36 MB |
+| 桌面外壳 | Electron ≥230 MB | Tauri 3.91 MB |
+| CLI `--help` | 130–250 ms | 400 ms |
+| HTTP 200 | 1,800–2,500 ms | 1,800–2,100 ms |
+| 工作集 | 180–320 MB | 22–29 MB |
+| 每秒请求数 | 250–400 | 1,411–1,572 |
+| p95 / p99 | 1,200–2,000 / ≥2,500 ms | 583 / 626 ms |
+
+</details>
+
+<a id="docker"></a>
+
+## Docker
+
+在项目目录中运行以下命令。容器可以写入该目录。
 
 ```sh
-npx @deepseek-ai/dsh web
+docker run -d --name dsh -p 127.0.0.1:3080:3080 \
+  -v dsh-home:/home/dsh -v "$PWD:/workspace" \
+  followthewhit3rabbit/dsh-bun:latest
+docker logs dsh
 ```
 
-该命令默认会在 `http://127.0.0.1:3080` 启动 Web UI，本机启动时还会用默认浏览器打开页面。通过 SSH 启动时只打印宿主机 URL，因为本地转发地址由 SSH 客户端或编辑器持有。传入 `--no-open` 可仅运行服务器而不打开浏览器。详见 [Web UI 指南](docs/user/guide/index.zh.md)。
+打开日志中的登录网址并妥善保管。每次重启后网址都会变化。命名卷会保留会话、设置和凭据。两个版本应使用不同的卷。
+
+| 版本 | Web 界面 | 含 Chromium 和 Playwright |
+| --- | --- | --- |
+| 标准版 | `:latest` | `:latest-browser` |
+| 隐私版 | `:privacy` | `:privacy-browser` |
+
+切换版本前请查看[已发布标签](https://hub.docker.com/r/followthewhit3rabbit/dsh-bun/tags)。若隐私版标签尚未发布，可以[在本地构建隐私版镜像](https://github.com/whit3rabbit/dsh-bun/tree/privacy#docker)。
+
+镜像支持 Linux x64 和 ARM64。执行 shell 命令需要主机支持 Landlock。Chromium 运行时未启用自身的沙箱。版本固定、权限和远程访问详见 [Docker 指南](docker/)。
+
+<a id="desktop"></a>
+
+## 桌面应用
+
+Tauri v2 在原生窗口中打开 Web 界面，并管理本地 Bun 服务器。安装包包含引擎和原生模块。外部链接在默认浏览器中打开。
+
+| 系统 | [发行页面](https://github.com/whit3rabbit/dsh-bun/releases)中的安装包 |
+| --- | --- |
+| macOS | `_aarch64.dmg`（Apple 芯片）或 `_x64.dmg`（Intel） |
+| Windows x64 | `_x64-setup.exe` 或 `.msi` |
+| Linux x64 | `.AppImage`、`.deb` 或 `.rpm` |
+
+macOS 和 Windows 可能会提示安装包未签名。打开前请确认发行来源和版本。
 
 <a id="run-from-source"></a>
 
-### 从源码运行
+<details>
+<summary><strong>开发说明 · 源码构建、Bun 适配与检查</strong></summary>
 
-如需从仓库源码运行：
+### 从源码构建
+
+请安装 [Bun](https://bun.sh) (>= 1.5.0)。构建桌面应用还需安装 [Rust](https://rustup.rs) 和 [Tauri 所需依赖](https://v2.tauri.app/start/prerequisites/)。
 
 ```sh
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-cd deepseek-harness
-pnpm install
-pnpm run build
-pnpm dsh web
+git clone --branch master https://github.com/whit3rabbit/dsh-bun.git
+cd dsh-bun
+bun install --frozen-lockfile
+bun run build:binary
+./dist/dsh-bun web
 ```
 
-`pnpm run build` 会准备仓库产物。`pnpm dsh web` 会直接使用这些已构建产物，不会重新构建。
+请保留 `dist/` 的完整内容。首次构建后可用 `bun apps/cli/src/bin.ts web` 从源码启动主机。开发桌面应用时，先执行 `bun run build:sidecar`，再进入 `apps/desktop/src-tauri` 执行 `cargo run`。
 
-## 社区与支持
+### Bun 移植实现
 
-- 通过 [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions) 提交反馈或 bug 报告。
-- 为你的插件仓库添加 [`dsh-plugin`](https://github.com/topics/dsh-plugin) 话题，便于被发现。
-- 欢迎加入 DeepSeek Harness 企微群！扫描下方二维码填写入群问卷，小助手会定期发送入群邀请。
+移植版保留 [Cordis 内核和插件接口](docs/architecture.zh.md)。
 
-<table>
-  <thead>
-    <tr>
-      <th align="center">入群问卷</th>
-      <th align="center">微信公众号</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td align="center"><a href="https://trtgsjkv6r.feishu.cn/share/base/form/shrcnIt5twSVdLGD52KJBckGCgg"><img src="https://cdn.deepseek.com/harness/readme/community-wecom-survey.png" alt="DeepSeek Harness 入群问卷二维码" width="180" height="180"></a></td>
-      <td align="center"><img src="https://cdn.deepseek.com/harness/readme/community-wechat-official-account.png" alt="DeepSeek Harness 团队微信公众号二维码" width="180" height="180"></td>
-    </tr>
-  </tbody>
-</table>
+| 范围 | 实现 |
+| --- | --- |
+| 工作区 | 分支构建用 Bun 工作区和 `bun.lock` 取代 pnpm。包导出将 Bun 指向 TypeScript 源码。 |
+| 工作线程与加载 | PTC 运行时用 `Bun.Transpiler` 处理 TypeScript。启动和热重载会跳过 Bun 虚拟路径上的 Node 加载钩子。 |
+| [Web 服务器](packages/host/webserver/src/index.ts) | Elysia 通过 `ctx.webServer` 处理 HTTP。套接字升级保留 RPC 网关、终端和热重载使用的接口。 |
+| [编译后的 CLI](scripts/compile-binary.ts) | CLI 和桌面辅助进程使用 ESM 字节码，内嵌 Web 界面、内置插件和 TypeRT 清单。默认不自动加载本地 `bunfig.toml` 和 `.env*`。 |
+| RPC | 网关可解析 JavaScriptCore 的方法签名。构建可执行文件时禁止添加 `--minify`，因为 RPC 绑定需要读取函数源码中的参数名。 |
+| [插件安装](packages/boot/plugin-manager) | `BUN_BE_BUN=1` 让可执行文件运行 Bun 包管理器。`--trim` 和 `--aot` 均会移除该功能。用 `--registry` 选择注册表。 |
+| [原生模块](scripts/package-native-system.ts) | 打包时将终端、图片和文件锁依赖放在可执行文件旁。Windows 用 `bun:ffi` 调用系统接口。Linux 附带 Landlock 启动器。 |
+| [桌面应用](scripts/build-sidecar.ts) | Tauri v2 取代 Electron。构建时按目标架构选择辅助进程和 ripgrep。 |
 
-## 参与贡献
+### 检查和基准测试
 
-参见 [CONTRIBUTING.md](CONTRIBUTING.zh.md)。
+| 命令 | 范围 |
+| --- | --- |
+| `bun run lint` | 先生成 TypeRT 源码，再运行 `bun lint --no-script`。可用 `bun run lint:fix` 应用修复。 |
+| `bun run check:types` | 对主机和客户端源码运行 `bun check`。诊断数量超过各文件基线时检查失败。 |
+| `bun run test:boot` | 启动 Cordis 和 Elysia，测试登录令牌和验证后的页面。 |
+| `bun run test:plugins` | 更新[插件兼容性报告](https://github.com/whit3rabbit/dsh-bun/blob/master/docs/PLUGIN_COMPATIBILITY.md)。 |
+| `bun run benchmark` | 在 `build:binary` 后测量本地构建。 |
 
-## 开发
+要与上游比较，请安装 Node.js 26.13.0，并在本仓库根目录运行以下命令。每个基准测试运行两次。
 
-请先阅读[开发指南](docs/development.zh.md)与[架构文档](docs/architecture.zh.md)。
-
-`pnpm run dev:web` 会在一个终端里完成构建、启动，并在源码修改时重建 client bundle；`make help` 列出 Web 与 Desktop 对应的 Make target。完整表格见开发指南的「应用命令」一节。
-
-面向 agent：请遵循 [AGENTS.md](AGENTS.md)。
-
-## 引用
-
-```bibtex
-@misc{deepseek-harness2026,
-  title={DeepSeek Harness: Everything is a Plugin},
-  author={DeepSeek-AI},
-  year={2026},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/deepseek-ai/deepseek-harness}},
-}
+```sh
+npm install --prefix ../upstream-dsh @deepseek-ai/dsh@0.3.0-rc.5
+bun run benchmark:upstream
 ```
+
+[CI](.github/workflows/ci.yml) 构建一次客户端和 Web 界面，随后由 `build:binary:prebuilt` 复用。[同步工作流](.github/workflows/upstream-sync.yml) 检查上游发行版并发起从 master 到 privacy 的合并请求。
+
+编译后的可执行文件不支持 PTC 预设或工作流工具。
+
+</details>
 
 ## 许可证
 
-[MIT](LICENSE)
-
-第三方依赖及其许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+[MIT](LICENSE)。DeepSeek AI 创建了 DeepSeek Harness。[EVIN 和贡献者](https://github.com/evinelias/dsh-bun) 开发了最初的 Bun 移植版。

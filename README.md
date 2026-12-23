@@ -1,310 +1,186 @@
-# DeepSeek Harness (Bun + Elysia + Tauri v2 Edition)
+# DeepSeek Harness for Bun
 
-> ⚡ **A high-performance, native distribution of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`deepseek-ai/deepseek-harness`) running natively on Bun, Elysia, and Tauri v2.**<br>
-> Completely eliminates Node.js, pnpm, and Electron while preserving the upstream **Cordis** kernel, official Web UI, and plugin ecosystem compatibility.
+English | [中文](README.zh.md)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Bun](https://img.shields.io/badge/Bun->=1.5.0-black?logo=bun)](https://bun.sh)
-[![Elysia](https://img.shields.io/badge/Elysia-v1.4.32-blueviolet)](https://elysiajs.com)
-[![Tauri](https://img.shields.io/badge/Tauri-v2.12.5-24C8DB?logo=tauri)](https://v2.tauri.app)
+**[Download the Bun executables and desktop installers](https://github.com/whit3rabbit/dsh-bun/releases)** · [Docker](#docker) · [Desktop](#desktop)
 
----
+This community port runs [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) on Bun. The executable includes the runtime, Cordis plugins and Web UI. You can run it without installing Node.js, pnpm or Bun.
 
-## 📋 System & Tooling Prerequisites
+> **Prefer to run without DeepSeek services?** Use the [privacy branch](https://github.com/whit3rabbit/dsh-bun/tree/privacy) and [releases ending in `-privacy`](https://github.com/whit3rabbit/dsh-bun/releases?q=privacy). DeepSeek sign-in, telemetry, session uploads and remote configuration are off by default.
 
-| Audience | Target | Prerequisite | Notes |
-| :--- | :--- | :--- | :--- |
-| **End-User (Desktop / Binary)** | Standalone App / CLI | **None** | Zero external Node.js, Bun, or pnpm required |
-| **Contributor / Developer** | Source Build & CI | **Bun >= 1.5.0** | Tested on `Bun 1.5.x` across Linux, macOS, Windows |
-| **Desktop Shell Packager** | Tauri v2 Installer | **Rust >= 1.75** | Optional; only needed to compile the Tauri native shell |
+<a id="run"></a>
 
----
+## Quickstart
 
-## 🛠️ Bun Compatibility Engineering
+Choose your system under **Assets**. Rename the file to `dsh-bun` (`dsh-bun.exe` on Windows). Run it from the download directory. If a build is missing, check an earlier release of the same edition.
 
-`dsh-bun` addresses the exact failure modes that prevent standard upstream DSH from executing under Bun:
+| System | Download | Start the Web UI |
+| --- | --- | --- |
+| Windows x64 | `dsh-bun-x86_64-pc-windows-msvc.exe` | `.\dsh-bun.exe web` |
+| macOS, Apple silicon | `dsh-bun-aarch64-apple-darwin` | `chmod +x dsh-bun && ./dsh-bun web` |
+| macOS, Intel | `dsh-bun-x86_64-apple-darwin` | `chmod +x dsh-bun && ./dsh-bun web` |
+| Linux x64 | `dsh-bun-x86_64-unknown-linux-gnu` | `chmod +x dsh-bun && ./dsh-bun web` |
 
-| Subsystem / Issue | Upstream Failure Mode Under Bun | `dsh-bun` Solution |
-| :--- | :--- | :--- |
-| **`node:module.stripTypeScriptTypes`** | Node 22 API missing in Bun; crashes worker thread | Replaced in `ptc-runtime-node` with native `new Bun.Transpiler({ loader: 'ts' })` |
-| **JSC `[native code]` & Decorators** | JavaScriptCore method signatures break parameter reflection | Patched parameter parsing in `json-wire.ts`, `json-schema.ts`, `packages/api/gateway`, and `vendor/cordis` |
-| **Virtual FS & Node HMR Hooks** | Compiled binary virtual path (`B:\~BUN` / `/$bunfs`) causes ENOENT on Node hooks | Guarded in `packages/boot/hmr`, `packages/boot/app-boot`, and `packages/boot/plugin-manager` with anchor verification |
-| **Subprocess / PTY Execution** | Direct reliance on `koffi` C++ addon fails in compiled binaries | Migrated to native `bun:ffi` (`kernel32.dll`, `advapi32.dll`) with safe process fallbacks (`process.kill(pid, 0)`) and modern `IFileOpenDialog` |
+**Need terminals, image attachments or Linux sandboxing?** The bare executable lacks the native modules for these features. Use the desktop app, Docker or a Linux runtime archive when available. Extract `dsh-runtime-<target>.tar.gz` for x64 or ARM64, keep `dsh`, `rg` and `node_modules` together and run `./dsh web`.
 
----
+Open the URL printed in the terminal. In **Settings > Models**, add a provider and select a model, then [open a workspace](docs/user/guide/index.md).
 
-## 🚀 Architectural Upgrades
+The official DeepSeek API receives session logs by default. To disable uploads, open **Settings > General > Data management**. Feedback uploads have a [separate setting](packages/session/session-log-deepseek/README.md#configuration).
 
-| Upstream Component | Upstream Architecture | DSH Bun Edition | Advantages |
-| :--- | :--- | :--- | :--- |
-| **JavaScript Runtime** | Node.js (v20+) | **Bun** (>= 1.5.0) | Instant startup, native TS/JSX execution, zero transpilation build step needed during development. |
-| **Package Manager** | `pnpm` (pnpm-workspace) | **Bun Workspaces** | Clean, fast monorepo workspace management with a unified lockfile and instant package resolution. |
-| **Web & WS Server** | Node `node:http` + WS | **Elysia on Bun** | High-throughput HTTP & WebSockets mapped seamlessly to Cordis `ctx.webServer` with socket upgrade bridge. |
-| **CLI & Runtime Distribution** | Multi-file Node script + external `node_modules` | **Single Standalone Binary (`dsh-bun`)** | 3,265 modules and 285 builtin plugins compiled into a single executable via `bun build --compile`. |
-| **Plugin Package Operations** | Requires global `pnpm` installed on host | **Self-Hosted Bun Runtime (`BUN_BE_BUN=1`)** | `dsh-bun` acts as its own package manager without needing Node.js or Bun installed on the host. |
-| **Desktop Application** | Electron (`~230MB+` runtime footprint) | **Tauri v2** (`~3.9MB` native shell) | Ultra-lightweight memory footprint, instant startup, zero white-screen flash, OS-native webview. |
+Read [Safety](SAFETY.md) before running this preview. Commands and plugins can access your files and credentials. Protect the keys and sessions stored in `~/.dsh` (`%USERPROFILE%\.dsh` on Windows).
 
----
+## Benchmarks
 
-## ⚡ Measured Benchmarks & Native Distribution Footprint
+On the same Windows PC, the first authenticated response took **590 ms on master** and **545 ms on privacy**, down from **2,490 ms upstream**. These tests measure the local server and CLI. They exclude model inference.
 
-### 1. Current Results (Bun 1.5.0)
+![Windows results relative to upstream. CLI startup time fell 71% on master and 69% on privacy. Time to HTTP 200 fell 76% and 78%. Throughput rose 18% and 26%.](docs/assets/bun-windows.svg)
 
-Measured on macOS 27.2 (Apple M4 Max, 14 cores, 36 GB) with two passes of `bun run benchmark`. The machine was in normal desktop use, so the figures are rounded:
+### Windows 11 · Core i9-14900F · 64 GB
 
-| Metric | `dsh-bun` on Bun 1.5.0 | Notes |
-| :--- | :--- | :--- |
-| **CLI Startup (`--help`)** | **~20 ms** | 22 runs |
-| **Headless Boot to HTTP 200** | **~340 ms** | Median of 10 boots (range 325-423 ms), including the auth handshake |
-| **Idle Memory (RSS)** | **~293 MB** | 5 seconds after launch |
-| **HTTP Throughput** | **~4,200 req/sec** | 1,000 requests over 100 connections |
-| **Request Latency ($p_{95}$ / $p_{99}$)** | **~42 ms / ~45 ms** | Same load, full response body |
-| **CLI Executable Size** | **225.17 MB** | `dist/dsh-bun`, including the embedded Web UI |
+Across two passes, each build started the CLI 22 times and the server 10 times. Each server handled 1,000 requests over 100 connections. All three builds completed all 10,000 requests. Values are rounded.
 
-The size is for the current executable. The other rows were measured on the 187.06 MB executable that did not yet embed the Web UI, and have not been re-measured. Early runs of the current one used about 10 MB more idle memory.
+| Metric | Upstream · Node.js 26.13.0 | master · Bun 1.5.0 | privacy · Bun 1.5.0 |
+| --- | ---: | ---: | ---: |
+| CLI `--help` | 120 ms | 35 ms | 37 ms |
+| First HTTP 200 | 2,490 ms | 590 ms | 545 ms |
+| Requests per second | 1,690 | 2,000 | 2,130 |
+| Latency, p95 / p99 | 84 / 88 ms | 87 / 88 ms | 83 / 84 ms |
+| Working set after 5 s | 259 MiB | 26 MiB | 25 MiB |
+| npm install or Bun executable | 644.68 MiB | 246.47 MiB | 246.70 MiB |
 
-Idle memory on macOS stays near the boot peak because the working set trim described below runs only on Windows.
+**Startup improved most.** Tail latency barely changed. Windows trims the Bun working set after startup, so the smaller reading overstates memory savings. The size comparison counts upstream’s entire `node_modules` directory and only the Bun executable, excluding its native modules.
 
-The load test uses 100 connections. At 256 simultaneous connections, some bursts lost connections before a response on this machine; none did at 160 or fewer.
+### macOS 27.2 · Apple M4 Max · 36 GB
 
-> **Reproduction Command:**
-> ```bash
-> bun run build:binary
-> bun run benchmark
-> ```
+| Bun 1.5.0 | CLI `--help` | First HTTP 200 | Idle RSS | Requests/s | p95 / p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two passes | 20 ms | 340 ms | 293 MiB | 4,200 | 42 / 45 ms |
 
-### 2. Current Windows Results (Bun 1.5.0)
+These runs used the 187.06 MiB build before the Web UI was embedded. Embedding it brought the executable to 225.17 MiB. There was no matching Node.js run on this Mac.
 
-Measured on Windows 11 Home (Intel Core i9-14900F, 24 cores / 32 threads, 64 GB RAM) with two passes of `bun run benchmark`. The machine was in normal desktop use, so the figures are rounded:
+<details>
+<summary>Test conditions, memory samples and earlier Windows results</summary>
 
-| Metric | `dsh-bun` on Bun 1.5.0 | Notes |
-| :--- | :--- | :--- |
-| **CLI Startup (`--help`)** | **~35 ms** | 22 runs (pass medians 35.4 / 34.2 ms, range 33.5–37.4 ms) |
-| **Headless Boot to HTTP 200** | **~590 ms** | Median of 10 boots (range 578.7–603.6 ms), including the auth handshake |
-| **Idle Memory (Working Set)** | **~26 MB** | 5 seconds after launch, after the `Bun.gc(true)` + `SetProcessWorkingSetSize` trim below |
-| **HTTP Throughput** | **~2,000 req/sec** | 1,000 requests over 100 connections; 0 of 10,000 requests dropped across both passes |
-| **Request Latency ($p_{95}$ / $p_{99}$)** | **~87 ms / ~88 ms** | Same load, full response body |
-| **CLI Executable Size** | **246.47 MB** | `dist/dsh-bun.exe`, including the embedded Web UI |
+The [Bun](scripts/benchmark.ts) and [upstream](scripts/benchmark-upstream.ts) scripts time a fresh process through token authentication and the first successful page load. The Windows comparison uses `@deepseek-ai/dsh@0.3.0-rc.5`. The privacy build also starts fewer services, so the differences reflect the whole distribution.
 
-The boot peak reaches ~222 MB of working set at T+1s; the trim then drops it to ~2 MB, and it settles at ~22–26 MB by T+5s. The load test showed no dropped connections at 100 connections across 10,000 requests.
+| Windows working set | 1 s | 2 s | 3 s | 4 s | 5 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| master (MiB) | 222.7 | 2.2 | 21.3 | 22.0 | 26.1 |
+| privacy (MiB) | 211.4 | 1.9 | 20.0 | 20.7 | 25.3 |
 
-On Windows, `dsh-bun` runs `Bun.gc(true)` after boot and then trims its working set with `SetProcessWorkingSetSize`. The trim moves pages out of physical memory; it does not free them (median timeline over 10 boots):
+After `Bun.gc(true)`, the Windows host calls `SetProcessWorkingSetSize` to evict resident pages. Those allocations can still be in use. Upstream skips this step.
 
-```
-[T+1s] Working Set: 222.7 MB  (Boot peak: AST parsing & initialization, Web server listening, route registration)
-[T+2s] Working Set:   2.2 MB  (Post-boot Bun.gc(true) + SetProcessWorkingSetSize trim)
-[T+3s] Working Set:  21.3 MB  (Event loop settled)
-[T+4s] Working Set:  22.0 MB
-[T+5s] Working Set:  26.1 MB  (Stable idle state — sub-30 MB)
-```
+On macOS, the 10 boots ranged from 325 to 423 ms. The load test used 100 connections. Some bursts dropped connections at 256, with no drops observed at 160 or fewer.
 
-> **Reproduction Command:**
-> ```bash
-> bun run build:binary
-> bun run benchmark
-> ```
+The earlier Windows x64 test used different hardware and load settings. Compare only within this table. The desktop sizes cover the shells alone.
 
-### 3. Windows Comparison With Upstream Node.js (Same Machine)
+| Earlier Windows test | Upstream | Bun 1.3.5 |
+| --- | ---: | ---: |
+| npm install or executable | 460.74 MB | 120.36 MB |
+| Desktop shell | Electron ≥230 MB | Tauri 3.91 MB |
+| CLI `--help` | 130–250 ms | 400 ms |
+| HTTP 200 | 1,800–2,500 ms | 1,800–2,100 ms |
+| Working set | 180–320 MB | 22–29 MB |
+| Requests/s | 250–400 | 1,411–1,572 |
+| p95 / p99 | 1,200–2,000 / ≥2,500 ms | 583 / 626 ms |
 
-Measured on the same machine as the Windows results above, with the same load test (1,000 requests over 100 connections), two passes each. Upstream is the official `@deepseek-ai/dsh` 0.3.0-rc.5 from npm on Node v26.13.0, measured with `scripts/benchmark-upstream.ts`; `dsh-bun` is the Bun 1.5.0 standalone executable:
+</details>
 
-| Performance & Distribution Metric | Official Upstream (`@deepseek-ai/dsh` / Node.js) | `dsh-bun` (Bun 1.5.0 standalone) | Advantage |
-| :--- | :--- | :--- | :--- |
-| **Installed Footprint** | **644.68 MB** (43,393 files in `node_modules`) | **246.47 MB** (`dist/dsh-bun.exe`, 1 file) | **~2.6x smaller disk footprint**, zero file fragmentation |
-| **Host Prerequisites** | Requires host Node.js (v20+) and npm | **Zero runtime prerequisites** | 100% self-contained standalone executable |
-| **Cold CLI Startup (`--help`)** | **~120 ms** (Node cold start, pass medians 119.6 / 125 ms) | **~35 ms** | **~3.4x faster startup** |
-| **Headless Boot to HTTP 200** | **~2,490 ms** (median of 10 boots, range 2,454–2,514 ms) | **~590 ms** | **~4x faster boot** |
-| **Idle Memory (Working Set)** | **~259 MB** (no trim — the Win32 working set trim runs only in the Bun edition) | **~26 MB** | **~10x lower idle RAM** |
-| **HTTP Concurrency Throughput** | **~1,690 req/sec** | **~2,000 req/sec** | **~1.2x higher throughput** |
-| **Request Latency ($p_{95}$ / $p_{99}$ under 1k load)** | **~84 ms / ~88 ms** | **~87 ms / ~88 ms** | Comparable; both with 0 of 10,000 requests dropped |
+<a id="docker"></a>
 
-The upstream idle figure is working-set RSS without a trim; the Bun edition's figure is post-trim idle (see the timeline above). Both distributions booted the full plugin set headlessly with no dropped connections at 100 connections.
+## Docker
 
-> **Reproduction Commands:**
-> ```bash
-> # dsh-bun
-> bun run build:binary
-> bun run benchmark
-> # upstream, from a sibling npm install of @deepseek-ai/dsh
-> mkdir ../upstream-dsh && cd ../upstream-dsh && npm install @deepseek-ai/dsh
-> bun run benchmark:upstream
-> ```
+Run this from the project directory. The container can write to that directory.
 
-### 4. Earlier Windows Comparison With Upstream (Bun 1.3.5)
-
-These Windows x64 figures predate Bun 1.5.0 and have not been re-measured. Do not compare them with the macOS or current Windows results above: the hardware, operating system and load test differ. Upstream Node/Electron results also vary between environments.
-
-| Performance & Distribution Metric | Official Upstream (`@deepseek-ai/dsh` / Node.js) | `dsh-bun` (Bun + Elysia + Tauri v2) | Advantage |
-| :--- | :--- | :--- | :--- |
-| **Installed Package Size** | **460.74 MB** (26,292 files in `node_modules`) | **120.36 MB** (`dist/dsh-bun.exe`, 1 file) | **~3.8x smaller disk footprint**, zero file fragmentation |
-| **Desktop Shell Size** | **~230 MB+** (Electron runtime bundle) | **3.91 MB** (`dsh-desktop.exe`) | **~60x smaller** native OS webview shell |
-| **Host Prerequisites** | Requires host Node.js (v20+), npm/pnpm, build tools | **Zero runtime prerequisites** | 100% self-contained standalone executable |
-| **Clean-Machine Usability** | ⚠️ Fresh `npm install` failed to boot 33 plugins due to missing transitive packages | ✅ **234 builtin plugins** pre-bundled into executable via lazy loader thunks | 100% offline, zero-dependency launch |
-| **Cold CLI Startup (`--help`)** | ~130–250 ms (Node cold start) | **~400 ms** (self-contained executable) | Native argument parsing |
-| **Headless Boot to HTTP 200** | ~1,800–2,500 ms | **~1,800–2,100 ms** | Full Cordis kernel + Elysia HTTP routing + auth handshake |
-| **Idle Memory Footprint (Working Set)** | ~180–320 MB | **~22–29 MB** | **~6–10x lower idle RAM** (post-boot Win32 trim) |
-| **HTTP Concurrency Throughput** | ~250–400 req/sec | **1,411.2 – 1,572.1 req/sec** | **~4x higher throughput** via Bun HTTP + Elysia router |
-| **Request Latency ($p_{95}$ under 1k load)** | ~1,200–2,000 ms | **583.04 ms** | Predictable upper latency bound under load |
-| **Request Latency ($p_{99}$ under 1k load)** | ~2,500+ ms | **625.77 ms** | Zero socket drops or queue timeouts |
-
----
-
-## 🌟 Zero External Node, pnpm, or Bun at Runtime
-
-For end-users running pre-built distributions of **DeepSeek Harness (Bun Edition)**, **zero runtime dependencies** are required on the host operating system:
-- **No Node.js**
-- **No pnpm**
-- **No Bun**
-
-The standalone executable embeds the complete Bun JavaScript runtime, Cordis kernel, and built-in plugins into a single binary.
-
-### Build Target Distinction
-
-- **`bun run build:binary` (Standalone CLI)**:
-  Builds the Web UI and compiles the CLI executable (`dist/dsh-bun` or `dist/dsh-bun.exe`) containing the Cordis kernel, CLI entrypoint, headless server, and Web UI. `dsh-bun web` serves the UI with no other files beside the executable. Ideal for servers, automation pipelines, CI/CD runners, and terminal agents.
-- **`bun run build:sidecar` (`scripts/build-sidecar.ts`)**:
-  Builds the production Web UI (`apps/web/dist`), all 78+ client plugin bundles (`web-dist`), and compiles the host-targeted sidecar executable into `apps/desktop/src-tauri/binaries/` named with the platform's target-triple (e.g., `dsh-bun-x86_64-pc-windows-msvc.exe`) for packaging inside Tauri v2 desktop installers.
-
----
-
-## 🔌 Elysia & Bun Webserver Architecture
-
-Upstream DeepSeek Harness relies on Cordis's service registration (`ctx.webServer`) to expose HTTP endpoints, static frontend assets, and WebSocket channels for agent streaming, terminal multiplexing, and HMR.
-
-In `packages/host/webserver`, the server operates on the **Bun runtime with Elysia request routing, intentionally preserving a Node-compatible `http.Server` socket upgrade bridge for 100% compatibility with upstream Cordis plugins and WebSocket gateways**.
-
-The server maintains the standard socket upgrade lifecycle contract (`server.emit('upgrade', req, socket, head)`). As a result, all existing upstream WebSocket plugins (such as `dsh-api-gateway`, remote access, live terminal sessions, and HMR) continue to function seamlessly without knowing the underlying server changed.
-
----
-
-## 🔒 Security & Trust Notice
-
-`dsh-bun` inherits upstream DeepSeek Harness's permission and execution model:
-- **Host Privileges:** Agent tools, CLI commands, scripts, and plugins execute with the user privileges of the host operating system account running `dsh-bun`, unless an explicit sandbox runner (such as Docker, Podman, or remote runner) is configured.
-- **Plugin Safety:** Plugins can execute code and access network resources. Only install plugins and execute agent workflows from sources you trust.
-- **Credential Storage:** API keys and provider tokens are stored locally in the user profile directory (`~/.dsh` / `%USERPROFILE%\.dsh`) with standard file access permissions.
-
----
-
-## 🌟 Upstream Fidelity & Compatibility
-
-1. **Unbroken Cordis Kernel:** All Cordis services, context scopes (`ctx`), event buses, and plugin life-cycle hooks operate exactly as upstream designed.
-2. **Official Web UI:** The production frontend (`apps/web`) is bundled directly alongside the binary, supporting hot-reload in dev and seamless embedded serving in production.
-3. **Plugin Compatibility:** Designed for upstream Cordis plugin compatibility, verified against official core plugins and representative community plugin surfaces (see [`docs/PLUGIN_COMPATIBILITY.md`](./docs/PLUGIN_COMPATIBILITY.md)).
-
----
-
-## 🐳 Docker
-
-```bash
-docker run -d --name dsh -p 127.0.0.1:3080:3080 -v dsh-home:/home/dsh -v "$PWD:/workspace" followthewhit3rabbit/dsh-bun
-docker logs dsh   # prints the login address
+```sh
+docker run -d --name dsh -p 127.0.0.1:3080:3080 \
+  -v dsh-home:/home/dsh -v "$PWD:/workspace" \
+  followthewhit3rabbit/dsh-bun:latest
+docker logs dsh
 ```
 
-Images for x64 and ARM64, with `privacy` and `-browser` (headless Chromium) variants: see [docker/README.md](./docker/README.md).
+Open the login URL from the logs and keep it private. It changes on restart. The named volume keeps your sessions, settings and credentials. Use a separate volume for each edition.
 
----
+| Edition | Web UI | With Chromium and Playwright |
+| --- | --- | --- |
+| Standard | `:latest` | `:latest-browser` |
+| Privacy | `:privacy` | `:privacy-browser` |
 
-## 📦 Quickstart
+Check [published tags](https://hub.docker.com/r/followthewhit3rabbit/dsh-bun/tags) before switching editions. If the privacy tags are missing, [build the privacy image locally](https://github.com/whit3rabbit/dsh-bun/tree/privacy#docker).
 
-### Prerequisites
+Images support Linux x64 and ARM64. Shell commands require Landlock on the host. Chromium runs without its own sandbox. See the [Docker guide](docker/) for version pins, permissions and remote access.
 
-- [Bun](https://bun.sh) (>= 1.5.0)
-- (Optional for Desktop Shell build) [Rust](https://rustup.rs) (>= 1.75) and Tauri v2 prerequisites
+<a id="desktop"></a>
 
-### 1. Installation
+## Desktop app
 
-```bash
-# Clone the repository
-git clone https://github.com/evinelias/dsh-bun.git
+Tauri v2 opens the Web UI in a native window and manages the local Bun server. The installer includes the engine and native modules. External links open in your default browser.
+
+| System | Installer in [Releases](https://github.com/whit3rabbit/dsh-bun/releases) |
+| --- | --- |
+| macOS | `_aarch64.dmg` (Apple silicon) or `_x64.dmg` (Intel) |
+| Windows x64 | `_x64-setup.exe` or `.msi` |
+| Linux x64 | `.AppImage`, `.deb` or `.rpm` |
+
+macOS and Windows may warn about unsigned installers. Verify the release and edition before opening the file.
+
+<a id="run-from-source"></a>
+
+<details>
+<summary><strong>Developer notes · Build from source, Bun changes and checks</strong></summary>
+
+### Build from source
+
+Install [Bun](https://bun.sh) (>= 1.5.0). The desktop build also needs [Rust](https://rustup.rs) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+git clone --branch master https://github.com/whit3rabbit/dsh-bun.git
 cd dsh-bun
-
-# Install dependencies with Bun
-bun install
-```
-
-### 2. Run in Development Mode
-
-```bash
-# Run the CLI / Web server in development mode
-bun apps/cli/src/bin.ts web
-
-# Or run with full Web UI frontend dev server
-bun run dev:web
-```
-
-### 3. Verify Boot & Kernels
-
-```bash
-# Run kernel, Elysia webserver, and authentication verification
-bun run test:boot
-```
-
-### 4. Compile Standalone CLI Binary
-
-Compile the entire harness (all 3,265 modules + 285 builtin plugins + embedded manifests) into a standalone executable:
-
-```bash
-# Builds apps/web and compiles dist/dsh-bun (or dist/dsh-bun.exe)
+bun install --frozen-lockfile
 bun run build:binary
-```
-
-Test the compiled standalone binary anywhere (no Node.js or Bun required on the host!):
-
-```bash
 ./dist/dsh-bun web
 ```
 
-### 5. Build & Run Native Tauri v2 Desktop App
+Keep the contents of `dist/` together. After the first build, `bun apps/cli/src/bin.ts web` runs the host from source. For desktop development, run `bun run build:sidecar`, then `cargo run` in `apps/desktop/src-tauri`.
 
-```bash
-# 1. Build the Web UI and sidecar binary tagged with host target-triple
-bun run build:sidecar
+### How the Bun port works
 
-# 2. Run desktop app in development
-cd apps/desktop/src-tauri
-cargo run
+The port keeps the [Cordis kernel and plugin interfaces](docs/architecture.md).
 
-# 3. Build optimized production desktop executable (~3.9MB release shell)
-cargo build --release
+| Area | Implementation |
+| --- | --- |
+| Workspaces | Bun workspaces and `bun.lock` replace pnpm for the fork build. Package exports point Bun to TypeScript sources. |
+| Workers and loading | `Bun.Transpiler` handles TypeScript in the PTC runtime. Boot and hot reload skip Node loader hooks on Bun’s virtual paths. |
+| [Web server](packages/host/webserver/src/index.ts) | Elysia handles HTTP through `ctx.webServer`. Socket upgrades keep the interface used by the RPC gateway, terminals and hot reload. |
+| [Compiled CLI](scripts/compile-binary.ts) | The CLI and desktop sidecar use ESM bytecode. They embed the Web UI, built-in plugins and TypeRT manifests. Automatic loading of local `bunfig.toml` and `.env*` is off. |
+| RPC | The gateway handles JavaScriptCore method signatures. Never add `--minify` to binary builds. RPC binding reads parameter names from function source. |
+| [Plugin installs](packages/boot/plugin-manager) | `BUN_BE_BUN=1` runs Bun’s package manager from the executable. Both `--trim` and `--aot` remove that capability. Registry selection uses `--registry`. |
+| [Native modules](scripts/package-native-system.ts) | Packaging stages terminal, image and file-locking dependencies beside the executable. Windows uses `bun:ffi` for system calls. Linux bundles the Landlock launcher. |
+| [Desktop](scripts/build-sidecar.ts) | Tauri v2 replaces Electron. The build selects the sidecar and ripgrep for the target architecture. |
+
+### Checks and benchmarks
+
+| Command | Scope |
+| --- | --- |
+| `bun run lint` | Generate TypeRT sources, then run `bun lint --no-script`. Use `bun run lint:fix` to apply fixes. |
+| `bun run check:types` | Run `bun check` on host and client sources. New diagnostics above the per-file baseline fail the check. |
+| `bun run test:boot` | Start Cordis and Elysia and test the login token and authenticated page. |
+| `bun run test:plugins` | Refresh the [plugin compatibility report](https://github.com/whit3rabbit/dsh-bun/blob/master/docs/PLUGIN_COMPATIBILITY.md). |
+| `bun run benchmark` | Measure the local build after `build:binary`. |
+
+For the upstream comparison, install Node.js 26.13.0 and run both commands from this repository’s root. Repeat each benchmark twice.
+
+```sh
+npm install --prefix ../upstream-dsh @deepseek-ai/dsh@0.3.0-rc.5
+bun run benchmark:upstream
 ```
 
----
+[CI](.github/workflows/ci.yml) builds the client and Web UI once, then reuses them with `build:binary:prebuilt`. The [sync workflow](.github/workflows/upstream-sync.yml) checks upstream releases and proposes merges from master into privacy.
 
-## 🛠️ Repository & Architecture Map
+The compiled executable does not support the PTC preset or the workflow tool.
 
-- `apps/cli/`: Standalone entrypoint (`src/bin.ts`), built-in plugin registry generator, and CLI command processors.
-- `apps/desktop/`: Lightweight Tauri v2 application orchestrating the headless `dsh-bun` sidecar.
-- `apps/web/`: Official Vue 3 + Tailwind Web UI frontend.
-- `packages/host/webserver/`: Elysia HTTP and WebSocket host implementing Cordis `ctx.webServer`.
-- `packages/boot/plugin-manager/`: Package operations, compatibility exemptions, and self-hosted `BUN_BE_BUN` execution.
-- `vendor/loader/`: Core Cordis plugin loader patched for in-memory virtual built-in plugin resolution.
-- `scripts/benchmark.ts`: Reproducible benchmark suite measuring startup, memory, HTTP load, and binary sizes.
-- `scripts/test-boot.ts`: Automated integration test verifying Cordis kernel, Elysia routes, and session authentication.
-- `scripts/sync-upstream.ts`: One-command utility to sync, merge, and regenerate builtins from official `deepseek-ai/deepseek-harness`.
+</details>
 
----
+## License
 
-## 🔄 Synchronizing with Upstream
-
-To pull future releases and patches from the official `deepseek-ai/deepseek-harness` repository:
-
-```bash
-# Fetch latest upstream commits and regenerate plugin registry
-bun run scripts/sync-upstream.ts
-
-# Merge upstream changes
-git merge upstream/main
-
-# Rebuild sidecar
-bun run build:sidecar
-```
-
----
-
-## ⚖️ License & Attribution
-
-This project is licensed under the [MIT License](LICENSE).
-
-- Original DeepSeek Harness codebase Copyright (c) 2026 DeepSeek AI.
-- Native Bun + Elysia + Tauri v2 distribution maintained by EVIN and contributors.
+[MIT](LICENSE). DeepSeek AI created DeepSeek Harness. [EVIN and contributors](https://github.com/evinelias/dsh-bun) developed the original Bun port.
