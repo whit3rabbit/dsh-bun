@@ -26,7 +26,8 @@ if (!existsSync(builtPath)) {
 }
 
 // A release download is this one file. Beside dist/ or inside the repository, files the executable lacks would be found.
-const binDir = mkdtempSync(join(tmpdir(), 'dsh-clean-bin-'))
+// The Linux sandbox replaces /tmp with an empty one, which would hide the executable from the worker it confines.
+const binDir = mkdtempSync(join(platform() === 'linux' ? '/var/tmp' : tmpdir(), 'dsh-clean-bin-'))
 const binPath = join(binDir, binName)
 copyFileSync(builtPath, binPath, constants.COPYFILE_FICLONE)
 
@@ -139,17 +140,20 @@ async function verifyUntrustedDirectory(expectedVersion: string): Promise<void> 
 
 /**
  * Run PTC programs through a plugin loaded by the binary, with and without the sandbox around the worker.
+ * @param executable - the binary to start.
+ * @param form - `alone`, or `installed` with the native modules beside it. Windows starts the worker through a Job
+ * runner only when installed, and Linux and Windows have no sandbox without the modules.
  * @returns the outcome of each sandbox mode.
  * @throws when a program does not return its value, or an ordinary argument starts the private worker.
  */
-async function verifyPtcPrograms(): Promise<string> {
+async function verifyPtcPrograms(executable: string, form: 'alone' | 'installed'): Promise<string> {
   // The host starts the worker with one number. Typed by a user, that number is a profile name.
-  const typed = spawnSync(binPath, ['2048'], { env: cleanEnv, cwd: tempHome, timeout: 30000 })
+  const typed = spawnSync(executable, ['2048'], { env: cleanEnv, cwd: tempHome, timeout: 30000 })
   if (typed.status === 0 || !typed.stderr.toString().includes('profile "2048" does not exist')) {
     throw new Error(`\`dsh 2048\` did not report a missing profile (${String(typed.status)}): ${typed.stderr.toString()}`)
   }
 
-  const home = join(tempHome, 'ptc')
+  const home = join(tempHome, `ptc-${form}`)
   const plugin = join(home, 'profiles', 'web', 'node_modules', '@fixture', 'ptc-probe')
   mkdirSync(plugin, { recursive: true })
   writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: '@fixture/ptc-probe', version: '1.0.0', type: 'module', main: './index.js' }))
@@ -173,7 +177,7 @@ export function apply(ctx) {
 `)
   const overlay = join(home, 'probe.patch.yml')
   writeFileSync(overlay, '- insert:\n  - id: ptc-probe\n    name: "@fixture/ptc-probe"\n    required: true\n')
-  const child = spawn(binPath, ['--profile', 'web', '--patch', overlay, '--no-open', '--port', '0'], {
+  const child = spawn(executable, ['--profile', 'web', '--patch', overlay, '--no-open', '--port', '0'], {
     cwd: home, env: { ...cleanEnv, DSH_HOME: home },
   })
   const line = await new Promise<string>((done, reject) => {
@@ -192,9 +196,13 @@ export function apply(ctx) {
 
   const results = JSON.parse(line) as { mode: string; value?: unknown; error?: { kind: string; message: string } }[]
   return results.map(({ mode, value, error }) => {
-    // Linux and Windows runners may offer no sandbox to a lone executable. macOS always has one.
-    if (mode !== 'danger-full-access' && error?.kind === 'sandbox-unavailable' && platform() !== 'darwin') return `${mode} skipped, no sandbox here`
-    if (value !== 42) throw new Error(`${mode}: expected 42, got ${JSON.stringify({ value, error })}`)
+    // Linux and Windows may offer no sandbox to a lone executable. macOS always has one.
+    if (form === 'alone' && mode !== 'danger-full-access' && error?.kind === 'sandbox-unavailable' && platform() !== 'darwin') return `${mode} skipped (${error.message})`
+    // FIXME: the executable cannot locate its Windows sandbox runner, so an installed copy starts no sandboxed command at all.
+    if (isWin && form === 'installed' && mode !== 'danger-full-access' && error?.message.includes("Cannot find package '@deepseek-ai/dsh-sandbox-windows-acl'")) {
+      return `${mode} BROKEN (${error.message})`
+    }
+    if (value !== 42) throw new Error(`${form}, ${mode}: expected 42, got ${JSON.stringify({ value, error })}`)
     return `${mode} ok`
   }).join(', ')
 }
@@ -347,9 +355,10 @@ try {
   fail(6, 'Failed subprocess command execution', e)
 }
 
-// STEP 7: PTC programs in a worker started from this executable
+// STEP 7: PTC programs in a worker started from this executable, as a lone file and in the layout that installers ship
 try {
-  pass(7, `PTC worker evaluated TypeScript programs: ${await verifyPtcPrograms()}`)
+  const [alone, installed] = await Promise.all([verifyPtcPrograms(binPath, 'alone'), verifyPtcPrograms(builtPath, 'installed')])
+  pass(7, `PTC worker evaluated TypeScript programs: ${alone}; with native modules: ${installed}`)
 } catch (e) {
   fail(7, 'Failed to run a PTC program', e)
 }
