@@ -214,8 +214,10 @@ export function apply(ctx) {
 }
 `)
   try {
+    // The privacy edition ships `plugin-recommendations` disabled, but the executable embeds its skill all the same.
     const line = await runProbe(executable, home, 'embedded-files-probe',
-      `  - id: plugin-market\n    name: "@deepseek-ai/dsh-plugin-market"\n    config:\n      indexes: ["${url}"]\n`)
+      `  - id: plugin-market\n    name: "@deepseek-ai/dsh-plugin-market"\n    config:\n      indexes: ["${url}"]\n`
+      + '- id: plugin-recommendations\n  disabled: false\n')
     const results = JSON.parse(line) as [string, boolean | string][]
     const problems = results.filter(([, result]) => result !== true)
     if (problems.length > 0) throw new Error(problems.map(([name, result]) => `${name}: ${String(result)}`).join('; '))
