@@ -27,7 +27,7 @@
 | macOS, Intel | `dsh-bun-x86_64-apple-darwin` | `chmod +x dsh-bun && ./dsh-bun web` |
 | Linux x64 | `dsh-bun-x86_64-unknown-linux-gnu` | `chmod +x dsh-bun && ./dsh-bun web` |
 
-**需要终端、图片附件或 Linux 沙箱？** 单独的可执行文件缺少这些功能所需的原生模块。请使用桌面应用、Docker 或发行版提供的 Linux 运行时压缩包。解压 x64 或 ARM64 对应的 `dsh-runtime-<target>.tar.gz`，将 `dsh`、`rg` 和 `node_modules` 保留在同一目录，运行 `./dsh web`。
+**需要终端、图片附件，或在 Linux、Windows 上以沙箱运行命令？** 单独的可执行文件缺少这些功能所需的原生模块，并会拒绝无法放入沙箱的命令。请使用桌面应用、Docker 或发行版提供的 Linux 运行时压缩包。解压 x64 或 ARM64 对应的 `dsh-runtime-<target>.tar.gz`，将 `dsh`、`rg` 和 `node_modules` 保留在同一目录，运行 `./dsh web`。
 
 打开终端显示的网址，在**设置 > 模型**中添加提供商并选择模型，然后[打开工作区](docs/user/guide/index.zh.md)。
 
@@ -185,7 +185,7 @@ bun run benchmark:upstream
 
 [CI](.github/workflows/ci.yml) 构建一次客户端和 Web 界面，随后由 `build:binary:prebuilt` 复用。[同步工作流](.github/workflows/upstream-sync.yml) 检查上游发行版并发起从 master 到 privacy 的合并请求。
 
-编译后的可执行文件不支持 PTC 预设或工作流工具。
+编译后的可执行文件可以运行 PTC 程序。工作流工具使用同一运行时，但尚未在可执行文件中测试。
 
 </details>
 

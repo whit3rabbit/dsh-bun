@@ -54,7 +54,7 @@ Chromium runs without its own sandbox, because Docker's default seccomp profile 
 ## Limits
 
 - There is no Node.js or Python. For MCP servers documented with `npx`, use `bunx`. To add packages, build an image `FROM followthewhit3rabbit/dsh-bun` and switch to `USER root` for the installation.
-- The PTC preset and the workflow tool do not work in the compiled executable, inside or outside Docker.
+- The workflow tool has not been tested in the compiled executable, inside or outside Docker.
 
 ## Build
 

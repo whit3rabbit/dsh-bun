@@ -27,7 +27,7 @@ Choose your system under **Assets**. Rename the file to `dsh-bun` (`dsh-bun.exe`
 | macOS, Intel | `dsh-bun-x86_64-apple-darwin` | `chmod +x dsh-bun && ./dsh-bun web` |
 | Linux x64 | `dsh-bun-x86_64-unknown-linux-gnu` | `chmod +x dsh-bun && ./dsh-bun web` |
 
-**Need terminals, image attachments or Linux sandboxing?** The bare executable lacks the native modules for these features. Use the desktop app, Docker or a Linux runtime archive when available. Extract `dsh-runtime-<target>.tar.gz` for x64 or ARM64, keep `dsh`, `rg` and `node_modules` together and run `./dsh web`.
+**Need terminals, image attachments, or sandboxed commands on Linux or Windows?** The bare executable lacks the native modules for these features, and refuses a command that it cannot sandbox. Use the desktop app, Docker or a Linux runtime archive when available. Extract `dsh-runtime-<target>.tar.gz` for x64 or ARM64, keep `dsh`, `rg` and `node_modules` together and run `./dsh web`.
 
 Open the URL printed in the terminal. In **Settings > Models**, add a provider and select a model, then [open a workspace](docs/user/guide/index.md).
 
@@ -183,7 +183,7 @@ bun run benchmark:upstream
 
 [CI](.github/workflows/ci.yml) builds the client and Web UI once, then reuses them with `build:binary:prebuilt`. The [sync workflow](.github/workflows/upstream-sync.yml) checks upstream releases and proposes merges from master into privacy.
 
-The compiled executable does not support the PTC preset or the workflow tool.
+The compiled executable runs PTC programs. The workflow tool uses the same runtime but has not been tested in the executable.
 
 </details>
 
