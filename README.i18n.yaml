@@ -9,14 +9,14 @@
   en: f0b12b31591cdd04
   zh: f144ac8e1a296633
 /deepseek-harness-for-bun-privacy/benchmarks:
-  en: fadcf7cb7dc9abbf
-  zh: 15f348e6e9f35e18
-/deepseek-harness-for-bun-privacy/benchmarks/windows-11-core-i9-14900f-64-gb:
-  en: 67451ce5bd9d9bdf
-  zh: 0ca6ca0132b74b2c
-/deepseek-harness-for-bun-privacy/benchmarks/macos-27-2-apple-m4-max-36-gb:
-  en: 14c0f4a0365b1aa8
-  zh: 732f64de2f87e39c
+  en: 66b07a5809ebd8c5
+  zh: 75d878e9d3b612f4
+/deepseek-harness-for-bun-privacy/benchmarks/windows-11-dsh-0-3-0-rc-5-bun-1-5-0:
+  en: 7f2ff25d6d66c2f6
+  zh: 278e72e398e9f2ee
+/deepseek-harness-for-bun-privacy/benchmarks/macos-27-2-dsh-0-3-0-rc-4-bun-1-5-0:
+  en: 1c356e87ed241ae8
+  zh: 4eb534f1d99dc566
 /deepseek-harness-for-bun-privacy/docker:
   en: 790c7a4a12e5c161
   zh: ee97ac45a69af5bd
@@ -30,8 +30,8 @@
   en: 116e3b33201c6b14
   zh: d35d9c0172bff34e
 /deepseek-harness-for-bun-privacy/desktop-app/checks-and-benchmarks:
-  en: 0481fd0fef1f71d9
-  zh: e18f2b7c7e1964e3
+  en: 19d3921ef58b73e6
+  zh: ac235fac36e64cb6
 /deepseek-harness-for-bun-privacy/license:
   en: 73fbe4a092b85cc8
   zh: ee89142cd5121d58

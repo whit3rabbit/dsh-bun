@@ -6,6 +6,7 @@
     <g font-size="16" font-weight="bold" letter-spacing="1.5" fill="#abbdd1">
       <text x="22" y="38">WINDOWS 11</text>
       <text x="347" y="38">0</text>
+      <text x="390" y="38">DSH 0.3.0-rc.5 · Bun 1.5.0</text>
       <text x="928" y="38" text-anchor="end">与上游相比</text>
     </g>
     <path d="M353 50V452 M22 182H930 M22 321H930" stroke="#34465b"/>

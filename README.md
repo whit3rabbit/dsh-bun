@@ -33,11 +33,11 @@ Read [Safety](SAFETY.md) before running this preview. Commands and plugins can a
 
 ## Benchmarks
 
-On the same Windows PC, the first authenticated response took **590 ms on master** and **545 ms on privacy**, down from **2,490 ms upstream**. These tests measure the local server and CLI. They exclude model inference.
+### Windows 11 · DSH 0.3.0-rc.5 · Bun 1.5.0
+
+On a Core i9-14900F with 64 GB of RAM, the first authenticated response took **590 ms on master** and **545 ms on privacy**, down from **2,490 ms upstream**. These tests measure the local server and CLI. They exclude model inference.
 
 ![Windows results relative to upstream. CLI startup time fell 71% on master and 69% on privacy. Time to HTTP 200 fell 76% and 78%. Throughput rose 18% and 26%.](docs/assets/bun-windows.svg)
-
-### Windows 11 · Core i9-14900F · 64 GB
 
 Across two passes, each build started the CLI 22 times and the server 10 times. Each server handled 1,000 requests over 100 connections. All three builds completed all 10,000 requests. Values are rounded.
 
@@ -52,13 +52,13 @@ Across two passes, each build started the CLI 22 times and the server 10 times. 
 
 **Startup improved most.** Tail latency barely changed. Windows trims the Bun working set after startup, so the smaller reading overstates memory savings. The size comparison counts upstream’s entire `node_modules` directory and only the Bun executable, excluding its native modules.
 
-### macOS 27.2 · Apple M4 Max · 36 GB
+### macOS 27.2 · DSH 0.3.0-rc.4 · Bun 1.5.0
 
-| Bun 1.5.0 | CLI `--help` | First HTTP 200 | Idle RSS | Requests/s | p95 / p99 |
+| Mac | CLI `--help` | First HTTP 200 | Idle RSS | Requests/s | p95 / p99 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Two passes | 20 ms | 340 ms | 293 MiB | 4,200 | 42 / 45 ms |
+| M4 Max · 36 GB | 20 ms | 340 ms | 293 MiB | 4,200 | 42 / 45 ms |
 
-These runs used the 187.06 MiB build before the Web UI was embedded. Embedding it brought the executable to 225.17 MiB. There was no matching Node.js run on this Mac.
+Both passes used the 187.06 MiB build before the Web UI was embedded. Embedding it brought the executable to 225.17 MiB. There was no matching Node.js run on this Mac.
 
 <details>
 <summary>Test conditions, memory samples and earlier Windows results</summary>
@@ -74,7 +74,7 @@ After `Bun.gc(true)`, the Windows host calls `SetProcessWorkingSetSize` to evict
 
 On macOS, the 10 boots ranged from 325 to 423 ms. The load test used 100 connections. Some bursts dropped connections at 256, with no drops observed at 160 or fewer.
 
-The earlier Windows x64 test used different hardware and load settings. Compare only within this table. The desktop sizes cover the shells alone.
+The earlier Windows x64 results came from the DSH 0.2.1-alpha.4 checkout with Bun 1.3.5. The upstream version was not recorded. Hardware and load settings differed. Compare only within this table. The desktop sizes cover the shells alone.
 
 | Earlier Windows test | Upstream | Bun 1.3.5 |
 | --- | ---: | ---: |
@@ -187,7 +187,7 @@ The port keeps the [Cordis kernel and plugin interfaces](docs/architecture.md).
 | `bun run test:no-callouts` | After the binary build, observe five profiles for 12 seconds each. The check only sees requests that use the recording proxy. |
 | `bun run benchmark` | Measure the local build after `build:binary`. |
 
-For the upstream comparison, install Node.js 26.13.0 and run both commands from this repository’s root. Repeat each benchmark twice.
+To reproduce the Windows comparison, use DSH 0.3.0-rc.5, Bun 1.5.0 and Node.js 26.13.0. Run these commands from the repository root. Run each benchmark twice and record both the DSH and runtime versions.
 
 ```sh
 npm install --prefix ../upstream-dsh @deepseek-ai/dsh@0.3.0-rc.5
