@@ -89,13 +89,25 @@ export async function runCli(options: RunCliOptions = {}): Promise<void> {
   }
 }
 
-if (import.meta.main) {
+/** Run the private process entry this executable was started for, or the public CLI. */
+async function runEntry(): Promise<void> {
   const selection = process.env.DSH_SUBPROCESS_RUNNER
   Reflect.deleteProperty(process.env, 'DSH_SUBPROCESS_RUNNER')
-  const run = selection === undefined
-    ? runCli()
-    : import('@deepseek-ai/dsh-subprocess-local/runner').then(module => module.runSelectedSubprocessRunner(selection))
-  run.catch((err: unknown) => {
+  // The PTC host starts this same executable as its worker and marks it only in the environment, so no argument selects it.
+  // The entry also requires the control channel inherited from the host, and exits with an error without it.
+  if (process.env.DSH_PTC_RUNTIME_NODE === '1') {
+    Reflect.deleteProperty(process.env, 'DSH_PTC_RUNTIME_NODE')
+    await import('@deepseek-ai/dsh-ptc-runtime-node/process')
+  } else if (selection !== undefined) {
+    const { runSelectedSubprocessRunner } = await import('@deepseek-ai/dsh-subprocess-local/runner')
+    await runSelectedSubprocessRunner(selection)
+  } else {
+    await runCli()
+  }
+}
+
+if (import.meta.main) {
+  runEntry().catch((err: unknown) => {
     console.error(err)
     process.exit(1)
   })

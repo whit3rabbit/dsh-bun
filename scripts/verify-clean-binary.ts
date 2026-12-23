@@ -137,6 +137,68 @@ async function verifyUntrustedDirectory(expectedVersion: string): Promise<void> 
   if (existsSync(redirectedHome)) throw new Error('.env.local in the working directory redirected DSH_HOME')
 }
 
+/**
+ * Run PTC programs through a plugin loaded by the binary, with and without the sandbox around the worker.
+ * @returns the outcome of each sandbox mode.
+ * @throws when a program does not return its value, or an ordinary argument starts the private worker.
+ */
+async function verifyPtcPrograms(): Promise<string> {
+  // The host starts the worker with one number. Typed by a user, that number is a profile name.
+  const typed = spawnSync(binPath, ['2048'], { env: cleanEnv, cwd: tempHome, timeout: 30000 })
+  if (typed.status === 0 || !typed.stderr.toString().includes('profile "2048" does not exist')) {
+    throw new Error(`\`dsh 2048\` did not report a missing profile (${String(typed.status)}): ${typed.stderr.toString()}`)
+  }
+
+  const home = join(tempHome, 'ptc')
+  const plugin = join(home, 'profiles', 'web', 'node_modules', '@fixture', 'ptc-probe')
+  mkdirSync(plugin, { recursive: true })
+  writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: '@fixture/ptc-probe', version: '1.0.0', type: 'module', main: './index.js' }))
+  writeFileSync(join(plugin, 'index.js'), `
+export const inject = ['ptcRuntime']
+export function apply(ctx) {
+  const run = async (mode) => {
+    try {
+      const { value, error } = await ctx.ptcRuntime.run(ctx.ptcRuntime.resolve({
+        program: 'const a: number = 41; a + 1', bindings: [], cwd: process.cwd(),
+        sandboxPolicy: { mode, workspaceRoot: process.cwd() },
+      }))
+      return { mode, value, error }
+    } catch (error) {
+      return { mode, error: { kind: 'thrown', message: String(error) } }
+    }
+  }
+  void Promise.all(['danger-full-access', 'workspace-write'].map(run))
+    .then(results => { console.log('ptc-probe:' + JSON.stringify(results)) })
+}
+`)
+  const overlay = join(home, 'probe.patch.yml')
+  writeFileSync(overlay, '- insert:\n  - id: ptc-probe\n    name: "@fixture/ptc-probe"\n    required: true\n')
+  const child = spawn(binPath, ['--profile', 'web', '--patch', overlay, '--no-open', '--port', '0'], {
+    cwd: home, env: { ...cleanEnv, DSH_HOME: home },
+  })
+  const line = await new Promise<string>((done, reject) => {
+    let output = ''
+    const timer = setTimeout(() => { reject(new Error(`PTC probe timed out: ${output}`)) }, 60000)
+    const read = (data: Buffer): void => {
+      output += data.toString()
+      const match = /^ptc-probe:(.*)\n/m.exec(output)?.[1]
+      if (match !== undefined) { clearTimeout(timer); done(match) }
+    }
+    child.stdout.on('data', read)
+    child.stderr.on('data', read)
+    child.once('error', (error) => { clearTimeout(timer); reject(error) })
+    child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`PTC probe exited ${String(code)}: ${output}`)) })
+  }).finally(() => { child.kill() })
+
+  const results = JSON.parse(line) as { mode: string; value?: unknown; error?: { kind: string; message: string } }[]
+  return results.map(({ mode, value, error }) => {
+    // Linux and Windows runners may offer no sandbox to a lone executable. macOS always has one.
+    if (mode !== 'danger-full-access' && error?.kind === 'sandbox-unavailable' && platform() !== 'darwin') return `${mode} skipped, no sandbox here`
+    if (value !== 42) throw new Error(`${mode}: expected 42, got ${JSON.stringify({ value, error })}`)
+    return `${mode} ok`
+  }).join(', ')
+}
+
 // STEP 1: Launch with stripped PATH and check build-script contracts (no --minify)
 try {
   const rootPkg = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { scripts?: Record<string, string> }
@@ -285,17 +347,11 @@ try {
   fail(6, 'Failed subprocess command execution', e)
 }
 
-// STEP 7: PTC TypeScript transformation (Bun.Transpiler)
+// STEP 7: PTC programs in a worker started from this executable
 try {
-  const transpiler = new Bun.Transpiler({ loader: 'ts' })
-  const transpiled = transpiler.transformSync('const answer: number = 42;')
-  if (transpiled.includes('const answer = 42;')) {
-    pass(7, 'PTC TypeScript transpilation verified via native Bun.Transpiler')
-  } else {
-    throw new Error('Transpiled output does not match expected stripped JavaScript')
-  }
+  pass(7, `PTC worker evaluated TypeScript programs: ${await verifyPtcPrograms()}`)
 } catch (e) {
-  fail(7, 'Failed PTC TypeScript transpilation', e)
+  fail(7, 'Failed to run a PTC program', e)
 }
 
 // STEP 8: Self-hosted package manager mode (BUN_BE_BUN=1)
