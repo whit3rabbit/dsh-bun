@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { SANDBOX_UNAVAILABLE } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
@@ -24,6 +25,7 @@ const mockState = vi.hoisted(() => ({
   createTempFailure: undefined as Error | undefined,
   createWorkspaceFailure: undefined as Error | undefined,
   disposeFailure: undefined as Error | undefined,
+  koffiAvailable: true,
 }))
 
 vi.mock('@deepseek-ai/dsh-sandbox-windows-acl', () => {
@@ -54,7 +56,7 @@ vi.mock('@deepseek-ai/dsh-sandbox-windows-acl', () => {
   }
   return {
     registerAclDiagnosisSkill: vi.fn(),
-    isKoffiAvailable: () => true,
+    isKoffiAvailable: () => mockState.koffiAvailable,
     AclWriteGrant: MockAclWriteGrant,
     isTempRootInsideWorkspace: (workspaceRoot: string, tempRoot: string) => {
       const workspace = realpathSync.native(workspaceRoot)
@@ -95,6 +97,7 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
     mockState.createTempFailure = undefined
     mockState.createWorkspaceFailure = undefined
     mockState.disposeFailure = undefined
+    mockState.koffiAvailable = true
   })
 
   const cleanup = () => {
@@ -117,6 +120,18 @@ describe('windows-acl write grants (LocalSandboxProvider)', () => {
       }, AbortSignal.abort(reason))).rejects.toBe(reason)
       expect(mockState.grants).toEqual([])
     } finally { await fiber.dispose(); cleanup() }
+  })
+
+  it.each(['read-only', 'workspace-write'] as const)('refuses a %s command without koffi, before any grant', async (mode) => {
+    mockState.koffiAvailable = false
+    const { sandbox, fiber } = await setup()
+    try {
+      const policy: SandboxPolicy = { mode, workspaceRoot: tmpdir(), sessionId: brandString<SessionId>('no-koffi') }
+      await expect(sandbox.confine(['true'], policy)).rejects.toMatchObject({
+        code: SANDBOX_UNAVAILABLE, message: expect.stringContaining('koffi') as string,
+      })
+      expect(mockState.grants).toEqual([])
+    } finally { await fiber.dispose() }
   })
 
   it('workspace-write materializes one standing workspace grant and one private temp capability, then reuses both', async () => {

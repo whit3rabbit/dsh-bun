@@ -362,12 +362,7 @@ export class LocalSandboxProvider extends SandboxProvider {
     }
     const selected = this.selectRunner(policy.mode)
     if (selected.runner === 'windows-acl' && !isKoffiAvailable()) {
-      return Promise.resolve<ConfinedArgv>({
-        argv: [...argv],
-        enforcement: 'partial',
-        denialSignatures: DENIAL_SIGNATURES['windows-acl'],
-        runnerFailureRules: RUNNER_FAILURE_RULES['windows-acl'],
-      })
+      throw new SandboxUnavailableError(policy.mode, 'the koffi native module is not installed beside this executable')
     }
     const runnerArgv = this.runnerArgv(selected.runner, policy)
     return Promise.resolve<ConfinedArgv>({
