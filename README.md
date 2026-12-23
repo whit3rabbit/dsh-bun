@@ -27,7 +27,19 @@ Choose your system under **Assets**. Rename the file to `dsh-bun` (`dsh-bun.exe`
 | macOS, Intel | `dsh-bun-x86_64-apple-darwin` | `chmod +x dsh-bun && ./dsh-bun web` |
 | Linux x64 | `dsh-bun-x86_64-unknown-linux-gnu` | `chmod +x dsh-bun && ./dsh-bun web` |
 
-**Need terminals, image attachments, or sandboxed commands on Linux?** The bare executable lacks the native modules for these features, and refuses a command that it cannot sandbox. Use the desktop app, Docker or a Linux runtime archive when available. Extract `dsh-runtime-<target>.tar.gz` for x64 or ARM64, keep `dsh`, `rg` and `node_modules` together and run `./dsh web`.
+**Choose by the features you need.** The single executable above is the quickest start, but it lacks some native modules:
+
+| Feature | Single executable | [Desktop app](#desktop) | [Docker](#docker) or Linux runtime archive |
+| --- | --- | --- | --- |
+| Terminals and image attachments | No | Yes | Yes |
+| Sandboxed commands on Windows and macOS | Yes | Yes | n/a |
+| Sandboxed commands on Linux | Only with `bwrap` installed | With `bwrap` or Landlock | With Landlock; the archive can also use `bwrap` |
+
+DSH refuses a command that it cannot sandbox. For the archive, extract `dsh-runtime-<target>.tar.gz` for x64 or ARM64, keep `dsh`, `rg` and `node_modules` together and run `./dsh web`.
+
+> **Using an older Windows `.exe`? Update it.** Before `v0.3.0-rc.5-bun1.5.0-r2`, the single executable ran commands without a sandbox, even when one was selected.
+
+The Windows `.exe` contains its sandbox library, `koffi`, and unpacks it into your temporary folder when it runs. If security software blocks that file, sandboxed commands are refused. Allow it, set `BUN_TMPDIR` to a permitted folder outside your workspace, or use the desktop app.
 
 Open the URL printed in the terminal. In **Settings > Models**, add a provider and select a model, then [open a workspace](docs/user/guide/index.md).
 
