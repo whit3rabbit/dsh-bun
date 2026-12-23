@@ -98,27 +98,27 @@ The load test uses 100 connections. At 256 simultaneous connections, some bursts
 
 ### 2. Current Windows Results (Bun 1.5.0)
 
-Measured on Windows 11 Home (Intel Core i9-14900F, 24 cores / 32 threads, 64 GB RAM) with two passes of `bun run benchmark`. The machine was in normal desktop use, so the figures are rounded:
+Measured on Windows 11 Home (Intel Core i9-14900F, 24 cores / 32 threads, 64 GB RAM) with two passes of `bun run benchmark` on this branch's build. The machine was in normal desktop use, so the figures are rounded:
 
 | Metric | `dsh-bun` on Bun 1.5.0 | Notes |
 | :--- | :--- | :--- |
-| **CLI Startup (`--help`)** | **~35 ms** | 22 runs (pass medians 35.4 / 34.2 ms, range 33.5–37.4 ms) |
-| **Headless Boot to HTTP 200** | **~590 ms** | Median of 10 boots (range 578.7–603.6 ms), including the auth handshake |
-| **Idle Memory (Working Set)** | **~26 MB** | 5 seconds after launch, after the `Bun.gc(true)` + `SetProcessWorkingSetSize` trim below |
-| **HTTP Throughput** | **~2,000 req/sec** | 1,000 requests over 100 connections; 0 of 10,000 requests dropped across both passes |
-| **Request Latency ($p_{95}$ / $p_{99}$)** | **~87 ms / ~88 ms** | Same load, full response body |
-| **CLI Executable Size** | **246.47 MB** | `dist/dsh-bun.exe`, including the embedded Web UI |
+| **CLI Startup (`--help`)** | **~37 ms** | 22 runs (pass medians 36.5 / 37.6 ms; typical range 35–47 ms, one ~127 ms outlier) |
+| **Headless Boot to HTTP 200** | **~545 ms** | Median of 10 boots (range 532.8–589.7 ms), including the auth handshake |
+| **Idle Memory (Working Set)** | **~25 MB** | 5 seconds after launch, after the `Bun.gc(true)` + `SetProcessWorkingSetSize` trim below |
+| **HTTP Throughput** | **~2,130 req/sec** | 1,000 requests over 100 connections; 0 of 10,000 requests dropped across both passes |
+| **Request Latency ($p_{95}$ / $p_{99}$)** | **~83 ms / ~84 ms** | Same load, full response body |
+| **CLI Executable Size** | **246.7 MB** | `dist/dsh-bun.exe`, including the embedded Web UI |
 
-The boot peak reaches ~222 MB of working set at T+1s; the trim then drops it to ~2 MB, and it settles at ~22–26 MB by T+5s. The load test showed no dropped connections at 100 connections across 10,000 requests.
+The boot peak reaches ~211 MB of working set at T+1s; the trim then drops it to ~2 MB, and it settles at ~20–25 MB by T+5s. The load test showed no dropped connections at 100 connections across 10,000 requests.
 
 On Windows, `dsh-bun` runs `Bun.gc(true)` after boot and then trims its working set with `SetProcessWorkingSetSize`. The trim moves pages out of physical memory; it does not free them (median timeline over 10 boots):
 
 ```
-[T+1s] Working Set: 222.7 MB  (Boot peak: AST parsing & initialization, Web server listening, route registration)
-[T+2s] Working Set:   2.2 MB  (Post-boot Bun.gc(true) + SetProcessWorkingSetSize trim)
-[T+3s] Working Set:  21.3 MB  (Event loop settled)
-[T+4s] Working Set:  22.0 MB
-[T+5s] Working Set:  26.1 MB  (Stable idle state — sub-30 MB)
+[T+1s] Working Set: 211.4 MB  (Boot peak: AST parsing & initialization, Web server listening, route registration)
+[T+2s] Working Set:   1.9 MB  (Post-boot Bun.gc(true) + SetProcessWorkingSetSize trim)
+[T+3s] Working Set:  20.0 MB  (Event loop settled)
+[T+4s] Working Set:  20.7 MB
+[T+5s] Working Set:  25.3 MB  (Stable idle state — sub-30 MB)
 ```
 
 > **Reproduction Command:**
@@ -129,17 +129,17 @@ On Windows, `dsh-bun` runs `Bun.gc(true)` after boot and then trims its working 
 
 ### 3. Windows Comparison With Upstream Node.js (Same Machine)
 
-Measured on the same machine as the Windows results above, with the same load test (1,000 requests over 100 connections), two passes each. Upstream is the official `@deepseek-ai/dsh` 0.3.0-rc.5 from npm on Node v26.13.0, measured with `scripts/benchmark-upstream.ts`; `dsh-bun` is the Bun 1.5.0 standalone executable:
+Measured on the same machine as the Windows results above, with the same load test (1,000 requests over 100 connections), two passes each. Upstream is the official `@deepseek-ai/dsh` 0.3.0-rc.5 from npm on Node v26.13.0, measured with `scripts/benchmark-upstream.ts`; `dsh-bun` is the Bun 1.5.0 standalone executable of this branch:
 
 | Performance & Distribution Metric | Official Upstream (`@deepseek-ai/dsh` / Node.js) | `dsh-bun` (Bun 1.5.0 standalone) | Advantage |
 | :--- | :--- | :--- | :--- |
-| **Installed Footprint** | **644.68 MB** (43,393 files in `node_modules`) | **246.47 MB** (`dist/dsh-bun.exe`, 1 file) | **~2.6x smaller disk footprint**, zero file fragmentation |
+| **Installed Footprint** | **644.68 MB** (43,393 files in `node_modules`) | **246.7 MB** (`dist/dsh-bun.exe`, 1 file) | **~2.6x smaller disk footprint**, zero file fragmentation |
 | **Host Prerequisites** | Requires host Node.js (v20+) and npm | **Zero runtime prerequisites** | 100% self-contained standalone executable |
-| **Cold CLI Startup (`--help`)** | **~120 ms** (Node cold start, pass medians 119.6 / 125 ms) | **~35 ms** | **~3.4x faster startup** |
-| **Headless Boot to HTTP 200** | **~2,490 ms** (median of 10 boots, range 2,454–2,514 ms) | **~590 ms** | **~4x faster boot** |
-| **Idle Memory (Working Set)** | **~259 MB** (no trim — the Win32 working set trim runs only in the Bun edition) | **~26 MB** | **~10x lower idle RAM** |
-| **HTTP Concurrency Throughput** | **~1,690 req/sec** | **~2,000 req/sec** | **~1.2x higher throughput** |
-| **Request Latency ($p_{95}$ / $p_{99}$ under 1k load)** | **~84 ms / ~88 ms** | **~87 ms / ~88 ms** | Comparable; both with 0 of 10,000 requests dropped |
+| **Cold CLI Startup (`--help`)** | **~120 ms** (Node cold start, pass medians 119.6 / 125 ms) | **~37 ms** | **~3.2x faster startup** |
+| **Headless Boot to HTTP 200** | **~2,490 ms** (median of 10 boots, range 2,454–2,514 ms) | **~545 ms** | **~4.6x faster boot** |
+| **Idle Memory (Working Set)** | **~259 MB** (no trim — the Win32 working set trim runs only in the Bun edition) | **~25 MB** | **~10x lower idle RAM** |
+| **HTTP Concurrency Throughput** | **~1,690 req/sec** | **~2,130 req/sec** | **~1.3x higher throughput** |
+| **Request Latency ($p_{95}$ / $p_{99}$ under 1k load)** | **~84 ms / ~88 ms** | **~83 ms / ~84 ms** | Comparable; both with 0 of 10,000 requests dropped |
 
 The upstream idle figure is working-set RSS without a trim; the Bun edition's figure is post-trim idle (see the timeline above). Both distributions booted the full plugin set headlessly with no dropped connections at 100 connections.
 
