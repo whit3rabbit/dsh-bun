@@ -132,6 +132,13 @@ function defaultProbeWindowsAcl(runnerInvocation: string[], timeoutMs: number): 
   return probe.status === 0
 }
 
+/**
+ * First argument that makes a standalone Bun executable act as the ACL runner, because no runner file exists on disk.
+ * `apps/cli/src/bin.ts` consumes it. It is an argument because the confined command would inherit an environment
+ * variable. It grants nothing: the runner only starts the command that follows it, with fewer rights.
+ */
+const WINDOWS_ACL_RUNNER_ARGUMENT = '--internal-windows-acl-runner'
+
 /** Test hook: inject probe verdicts / a fake launcher / a platform without real runners. */
 export interface SandboxInternals {
   /** Replaces `process.platform` for chain selection (exercise any platform's chain from any host). */
@@ -639,8 +646,9 @@ export class LocalSandboxProvider extends SandboxProvider {
   }
 
   /**
-   * The windows-acl runner argv prefix: the built lib/runner.js entry when
-   * present (production), else the package source through tsx (development).
+   * The windows-acl runner argv prefix: this executable with a reserved
+   * argument when it is a standalone Bun executable, else the built
+   * lib/runner.js entry when present, else the package source through tsx.
    * Pin the source loader and TypeScript paths to this installation, independently
    * of target cwd or environment overrides.
    * The prefix stays `[node, runner, ...]` — a future native-exe runner keeps
@@ -649,6 +657,9 @@ export class LocalSandboxProvider extends SandboxProvider {
   private windowsAclRunnerInvocation(): string[] {
     const override = this.internals.windowsAclRunnerArgs
     if (override !== undefined) return override
+    // `process.pkg` would also match the Python runtime, which selects the runner by its embedded path.
+    const { Bun: bun } = globalThis as { Bun?: { isStandaloneExecutable?: boolean } }
+    if (bun?.isStandaloneExecutable === true) return [process.execPath, WINDOWS_ACL_RUNNER_ARGUMENT]
     const builtEntry = this.internals.windowsAclRunnerEntry ?? fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/runner'))
     if (existsSync(builtEntry)) return [process.execPath, builtEntry]
     const sourceEntry = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/src/runner.ts'))
