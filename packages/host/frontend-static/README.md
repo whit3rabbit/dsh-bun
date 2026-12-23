@@ -47,6 +47,8 @@ The fallback's synchronous `auth` selector requires `required` for root and conf
 
 Browsers revalidate every served file except the index. Such a response carries `cache-control: no-cache` and a weak ETag built from a SHA-1 of the file's bytes, so a file whose content changes gets a new ETag even when its name stays the same; a request whose `If-None-Match` equals the current ETag receives an empty 304. The rendered index carries no cache headers.
 
+An optional `contentSecurityPolicy` string is sent as the `Content-Security-Policy` header of index responses, and of no other file. It limits the origins the page may load from or connect to; documents the page creates from `blob:` addresses inherit it.
+
 ### Observable failures
 
 Traversal returns 403 rather than an error page. An absent or non-file target inside the dist root returns an empty 404, so a stale link or a mistyped pathname is an explicit failure rather than a silent SPA fallback. Claiming the seat twice throws, and while the seat is unclaimed the webserver answers 404 — which is what a browser sees if this plugin's fiber is disposed.

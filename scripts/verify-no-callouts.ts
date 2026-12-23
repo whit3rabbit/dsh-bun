@@ -5,6 +5,9 @@
  * default. Each profile runs with a fresh home and a proxy that records and refuses
  * every request. Connections that ignore the proxy variables are not seen.
  *
+ * `desktop` starts the binary as the Tauri shell does, in an empty directory like an installed app. Its window can
+ * also load remote content by itself, so its page must carry the policy that forbids that.
+ *
  * Usage: `bun scripts/verify-no-callouts.ts`, after `bun run build:binary`.
  */
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
@@ -12,6 +15,7 @@ import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { SIDECAR_ARGS, SIDECAR_ENV } from './desktop-shell.ts'
 
 const root = resolve(import.meta.dir, '..')
 const binary = join(root, 'dist', process.platform === 'win32' ? 'dsh-bun.exe' : 'dsh-bun')
@@ -24,6 +28,7 @@ const source = [process.execPath, join(root, 'apps/cli/src/bin.ts')]
  */
 const PROFILES: Record<string, string[]> = {
   'web': [binary, 'web', '--no-open', '--port', '0'],
+  'desktop': [binary, ...SIDECAR_ARGS],
   'acp': [...source, '--profile', 'acp'],
   'sdk': [...source, '--profile', 'sdk'],
   'sdk-preset': [...source, '--profile', 'sdk-preset'],
@@ -45,31 +50,60 @@ async function recordingProxy(): Promise<{ url: string; requests: string[]; clos
   return { url: `http://127.0.0.1:${String(port)}`, requests, close: () => { server.close() } }
 }
 
+/**
+ * Check the policy of the page the desktop window opens.
+ * @param output - the sidecar's standard output so far.
+ * @returns why the page is not acceptable, or undefined.
+ */
+async function pagePolicyFailure(output: string): Promise<string | undefined> {
+  const url = /dsh web: (http:\/\/\S+)/u.exec(output)?.[1]
+  if (url === undefined) return 'printed no address'
+  const login = await fetch(url, { redirect: 'manual' })
+  const page = await fetch(new URL('/', url), { headers: { cookie: login.headers.get('set-cookie')?.split(';')[0] ?? '' } })
+  const policy = page.headers.get('content-security-policy')
+  if (!page.ok) return `answered HTTP ${String(page.status)} for its page`
+  // One directive covers every resource type only while no other `*-src` directive overrides it.
+  if (policy === null || !policy.includes("default-src 'self'") || /https:|\s\*(?:[\s;]|$)/u.test(policy)) {
+    return `lets its page load remote content; policy: ${String(policy)}`
+  }
+  return undefined
+}
+
 /** Boot one profile and return the requests it attempted, or why it did not stay up. */
-async function observe(command: string[]): Promise<{ requests: string[]; failure?: string }> {
+async function observe(name: string, command: string[]): Promise<{ requests: string[]; failure?: string }> {
+  const desktop = name === 'desktop'
   const home = mkdtempSync(join(tmpdir(), 'dsh-no-callouts-'))
   const proxy = await recordingProxy()
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:DSH_|DEEPSEEK_|no_proxy$)/iu.test(key)))
   // A pipe that stays open keeps the stdio profiles serving.
   const child = Bun.spawn(command, {
     // Bun reads bunfig.toml, which turns off package auto-install, from the working directory.
-    cwd: root, stdin: 'pipe', stdout: 'ignore', stderr: 'pipe',
+    cwd: desktop ? home : root, stdin: 'pipe', stdout: desktop ? 'pipe' : 'ignore', stderr: 'pipe',
     env: {
-      ...inherited, HOME: home, USERPROFILE: home, DSH_HOME: join(home, '.dsh'),
+      ...inherited, ...(desktop ? SIDECAR_ENV : {}), HOME: home, USERPROFILE: home, DSH_HOME: join(home, '.dsh'),
       HTTP_PROXY: proxy.url, HTTPS_PROXY: proxy.url, ALL_PROXY: proxy.url,
       http_proxy: proxy.url, https_proxy: proxy.url, all_proxy: proxy.url,
       NO_PROXY: 'localhost,127.0.0.1,::1',
     },
   })
   const stderr = new Response(child.stderr).text()
+  let output = ''
+  if (desktop) {
+    void (async () => {
+      const decoder = new TextDecoder()
+      for await (const chunk of child.stdout as ReadableStream<Uint8Array>) output += decoder.decode(chunk, { stream: true })
+    })()
+  }
   try {
     const exited = await Promise.race([child.exited, Bun.sleep(OBSERVE_MS)])
+    const policyFailure = desktop && exited === undefined ? await pagePolicyFailure(output) : undefined
     const requests = [...proxy.requests]
     child.kill()
     const log = await stderr
     // A profile whose bundle did not load can stay up without exercising any of its rows.
     if (exited !== undefined) return { requests, failure: `exited with ${String(exited)} during boot:\n${log.slice(-2000)}` }
     if (log.includes('skipping profile bundle')) return { requests, failure: `did not load its bundle:\n${log.slice(-2000)}` }
+    if (policyFailure !== undefined) return { requests, failure: policyFailure }
     return { requests }
   } finally {
     child.kill()
@@ -96,7 +130,7 @@ if (!existsSync(binary)) {
   process.exit(1)
 }
 await checkRecorder()
-const results = await Promise.all(Object.entries(PROFILES).map(async ([name, command]) => ({ name, ...await observe(command) })))
+const results = await Promise.all(Object.entries(PROFILES).map(async ([name, command]) => ({ name, ...await observe(name, command) })))
 let failed = false
 for (const { name, requests, failure } of results) {
   if (failure !== undefined) console.error(`[-] ${name}: ${failure}`)

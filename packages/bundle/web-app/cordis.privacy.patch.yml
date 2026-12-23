@@ -34,6 +34,21 @@
   config:
     registryProbeEnabled: false
 
+# The desktop page loads nothing from the network. Without this policy, a remote
+# image in a model reply is fetched as soon as the reply is shown, which can also
+# carry conversation text out in its address. `DSH_DESKTOP` is set by the desktop
+# shell. A patch replaces the whole config, so the web-app row's values are repeated.
+- id: web-runtime
+  config:
+    publicUrl: !!js ctx.webStartup.publicUrl
+    surfaceContext: true
+    openBrowser: !!js ctx.webStartup.openBrowser
+    printUrl: true
+    contentSecurityPolicy: !!js >-
+      process.env.DSH_DESKTOP === '1'
+      ? "default-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data: http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*; base-uri 'self'; form-action 'self'"
+      : undefined
+
 # A vendor-neutral Models page takes the official one's place in Settings. The
 # two share a section id, so re-enabling the official page also needs
 # `ui-settings-endpoints` disabled.

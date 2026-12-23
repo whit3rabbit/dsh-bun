@@ -2569,6 +2569,8 @@ export interface Config {
 export interface Config {
   /** Absolute path of index.html inside the dist root. */
   distIndex: string
+  /** `Content-Security-Policy` header value sent with the index. Absent or YAML `null` sends no such header. */
+  contentSecurityPolicy?: string
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-host-frontend-static -->
@@ -6377,6 +6379,11 @@ export interface Config {
    * Absent or YAML `null` advertises the bind-address URL.
    */
   publicUrl?: string
+  /**
+   * `Content-Security-Policy` header value for the Web page, which limits the origins the page may load from or
+   * connect to. Absent or YAML `null` sends no such header.
+   */
+  contentSecurityPolicy?: string
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-web-app -->

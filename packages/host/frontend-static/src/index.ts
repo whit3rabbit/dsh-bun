@@ -10,7 +10,8 @@
  * index render (structured injection rows, then raw taps). Non-index assets
  * stay public; every file other than the index carries a weak ETag with
  * `cache-control: no-cache` and answers a matching `If-None-Match` with 304,
- * while the index carries no cache headers. The dist location is workspace
+ * while the index carries no cache headers. An optional Content-Security-Policy
+ * accompanies the index only. The dist location is workspace
  * knowledge of the composing application, so `distIndex` is typically
  * supplied through a `!!js` expression, never hardcoded by a deployment.
  * @module @deepseek-ai/dsh-host-frontend-static
@@ -34,10 +35,13 @@ export const inject = ['webServer', 'connection']
 export interface Config {
   /** Absolute path of index.html inside the dist root. */
   distIndex: string
+  /** `Content-Security-Policy` header value sent with the index. Absent or YAML `null` sends no such header. */
+  contentSecurityPolicy?: string
 }
 
 export const Config: z<Config> = z.object({
   distIndex: z.string().required(),
+  contentSecurityPolicy: z.string(),
 })
 
 const HTML_MIME = 'text/html; charset=utf-8'
@@ -83,6 +87,7 @@ function bytesBody(bytes: Uint8Array): ReadableStream<Uint8Array> {
  * @param distIndex - absolute path of index.html inside distRoot.
  * @param renderIndex - present for index requests to turn the raw index.html
  * into the served document; omitted for ordinary static files.
+ * @param contentSecurityPolicy - header value for index responses; undefined sends none.
  * @returns the dist response; a HEAD response carries the GET status and
  * headers without a body. A file other than the index carries
  * `cache-control: no-cache` and a weak ETag from a SHA-1 of its bytes, and a
@@ -90,7 +95,7 @@ function bytesBody(bytes: Uint8Array): ReadableStream<Uint8Array> {
  */
 async function serveStatic(
   request: Request, distRoot: string, distIndex: string,
-  renderIndex?: (html: string) => string,
+  renderIndex?: (html: string) => string, contentSecurityPolicy?: string,
 ): Promise<Response> {
   const target = resolve(normalize(join(distRoot, decodeURIComponent(new URL(request.url).pathname))))
   // Traversal rejection: the target must be distRoot itself (`/`) or stay under
@@ -104,7 +109,10 @@ async function serveStatic(
       const html = await readFile(distIndex, 'utf8')
       request.signal.throwIfAborted()
       body = renderIndex(html)
-      headers = { 'content-type': HTML_MIME }
+      headers = {
+        'content-type': HTML_MIME,
+        ...(contentSecurityPolicy === undefined ? {} : { 'content-security-policy': contentSecurityPolicy }),
+      }
     } else {
       body = await readFile(target)
       // Weak: gzip changes the transferred bytes.
@@ -130,6 +138,8 @@ async function serveStatic(
 export function apply(ctx: Context, config: Config): void {
   const distIndex = config.distIndex
   const distRoot = dirname(distIndex)
+  // The schema accepts an explicit YAML `null`, meaning unset.
+  const contentSecurityPolicy = config.contentSecurityPolicy ?? undefined
   ctx.effect(() => ctx.webServer.registerFallback({
     auth: (request) => {
       const target = resolve(normalize(join(distRoot, decodeURIComponent(request.url.pathname))))
@@ -147,7 +157,7 @@ export function apply(ctx: Context, config: Config): void {
         return ctx.webServer.renderIndex(html, pagePeer)
           .replace(/<head(?:\s[^>]*)?>/i, open => `${open}<base href="./">`)
       }
-      return serveStatic(request, distRoot, distIndex, render)
+      return serveStatic(request, distRoot, distIndex, render, contentSecurityPolicy)
     },
   }), 'frontend-static: fallback seat')
 }

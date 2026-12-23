@@ -72,6 +72,11 @@ export interface Config {
    * Absent or YAML `null` advertises the bind-address URL.
    */
   publicUrl?: string
+  /**
+   * `Content-Security-Policy` header value for the Web page, which limits the origins the page may load from or
+   * connect to. Absent or YAML `null` sends no such header.
+   */
+  contentSecurityPolicy?: string
 }
 
 export const Config: z<Config> = z.object({
@@ -79,6 +84,7 @@ export const Config: z<Config> = z.object({
   printUrl: z.boolean().default(true),
   surfaceContext: z.boolean().default(true),
   publicUrl: z.transform(z.string(), value => parsePublicUrl(value).href),
+  contentSecurityPolicy: z.string(),
 })
 
 /** Environment variable naming the advertised URL of this Web GUI. */
@@ -264,7 +270,11 @@ export function apply(ctx: Context, config: Config): void {
   /** The advertised root: the canonical `publicUrl`, or the listener's own origin. */
   const appRootUrl = (): string => publicUrl ?? ctx.webServer.getOrigin()
   ctx.provide('webApp', { getAdvertisedUrl: appRootUrl } satisfies WebApp)
-  ctx.plugin(FrontendStatic, { distIndex: internals.resolveDistIndex() })
+  const contentSecurityPolicy = config.contentSecurityPolicy ?? undefined
+  ctx.plugin(FrontendStatic, {
+    distIndex: internals.resolveDistIndex(),
+    ...(contentSecurityPolicy === undefined ? {} : { contentSecurityPolicy }),
+  })
   if (config.surfaceContext) {
     ctx.inject(['shellEnv'], (runtimeCtx) => {
       runtimeCtx.shellEnv.register({

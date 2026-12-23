@@ -88,6 +88,7 @@ Disabled rows (9):
 Config overrides:
 
 - `ui-plugin-manager`: `registryProbeEnabled: false` — disables automatic registry / `registry.npmmirror.com` probing.
+- `web-runtime`: in the desktop app only, `contentSecurityPolicy` limits what the page may load. See [Desktop app](#desktop-app).
 
 Added row:
 
@@ -178,9 +179,19 @@ DuckDuckGo is the default search provider in the `web`, `headless`, `acp`, `sdk`
 - **Pacing:** DuckDuckGo searches start at least 3 seconds apart, and it is left alone for 10 minutes after a refusal.
 - **Changing it:** choose another provider under Plugins > Web search and fetch, or set `searchProvider` on the `web` row in a patch. A provider you already saved there takes precedence. The fallbacks apply only while DuckDuckGo is selected.
 
+## Desktop app
+
+The desktop app runs the `web` profile in its own window, so every web override above applies to it. One request remained: a remote image in a model reply was fetched as soon as the reply appeared. That shows your IP address to the image's server, and a prompt-injected reply could put conversation text in the image address.
+
+- **Page policy:** in the desktop app, the page loads scripts, styles, images, fonts, frames, and data only from itself and from loopback addresses. A blocked image shows its placeholder instead. The host process, not the page, contacts your model provider, so the policy does not affect models.
+- **Sidebar browser:** it is off in this profile. If you enable `ui-sidebar-browser`, also allow frames (`frame-src http: https:`) in the policy, because it shows each page in a frame.
+- **Browser users:** `dsh web` in an ordinary browser sends no such policy, and remote images still load there.
+- **Allowing remote content:** repeat the `web-runtime` row in a later patch layer without `contentSecurityPolicy`. A patch replaces the whole config, so keep the other values.
+- **System webview:** the window uses the operating system's webview, whose own network activity these settings do not control.
+
 ## Checking for Outbound Requests
 
-The privacy layers are a denylist: a plugin added by an upstream sync is on until a layer disables it. After `bun run build:binary`, `bun run test:no-callouts` boots `web` from the binary and `acp`, `sdk`, `sdk-preset`, and `sdk-minimal` from source behind a recording proxy; CI runs it on every platform. It covers the first 12 seconds after boot, and does not see connections that ignore the proxy variables or requests that need user interaction.
+The privacy layers are a denylist: a plugin added by an upstream sync is on until a layer disables it. After `bun run build:binary`, `bun run test:no-callouts` boots `web` from the binary, once as `dsh web` and once as the desktop app starts it, and `acp`, `sdk`, `sdk-preset`, and `sdk-minimal` from source behind a recording proxy; CI runs it on every platform. It covers the first 12 seconds after boot, and does not see connections that ignore the proxy variables, requests that need user interaction, or requests made by the page. For the desktop start it also checks that the page policy is sent.
 
 Run source commands from the repository root: Bun reads `bunfig.toml` from the working directory, so a source run started elsewhere can query npm.
 
@@ -231,7 +242,7 @@ Updated `packages/util/official-bundles/src/bundles.ts`, removed dependencies fr
 
 - **Hardcoded IPs:** No public IPs in runtime code; matches were limited to CIDR blocklists (`packages/experimental/im/src/media-source.ts`), loopback addresses, lockfile versions, and SVG decimals.
 - **Web & desktop HTML/theme assets:** No external font CDNs, `sendBeacon`, or remote analytics scripts in `apps/web/index.html`, `apps/desktop/ui/index.html`, or `ui-theme`.
-- **Tauri desktop shell (`apps/desktop/src-tauri/`):** No updater endpoint or external telemetry calls.
+- **Tauri desktop shell (`apps/desktop/src-tauri/`):** No updater endpoint or external telemetry calls. On macOS, the app, its sidecar, and its webview processes opened only loopback connections in the first 30 seconds after launch.
 
 ---
 
@@ -309,7 +320,7 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 | Category | File | Summary |
 | --- | --- | --- |
 | Privacy overlays | `packages/bundle/base/cordis.privacy.patch.yml` | Disables 12 rows; clears registries/CDNs; sets 17 `excludedCatalogProviders`; clears the default model; selects DuckDuckGo search |
-| Privacy overlays | `packages/bundle/web-app/cordis.privacy.patch.yml` | Disables 9 UI/telemetry rows, including the official Models page; adds `ui-settings-endpoints`; disables registry probing |
+| Privacy overlays | `packages/bundle/web-app/cordis.privacy.patch.yml` | Disables 9 UI/telemetry rows, including the official Models page; adds `ui-settings-endpoints`; disables registry probing; sets the desktop page policy |
 | Privacy overlays | `packages/bundle/sdk-minimal/cordis.privacy.patch.yml` | Disables 3 telemetry/extension rows; replaces `llm-deepseek` with `llm-pi-ai` |
 | Privacy overlays | `packages/bundle/acp-app/cordis.privacy.patch.yml` | Clears the pinned DeepSeek route |
 | Privacy overlays | `packages/bundle/sdk-app/cordis.privacy.patch.yml` | Disables `plugin-recommendations` |
@@ -343,6 +354,7 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 | Runtime code | `python/sdk/src/deepseek_harness/{api,client}.py` | Removes the DeepSeek default route |
 | Runtime code | `packages/llm/llm/src/index.ts` | Neutral message when no model is selected |
 | Runtime code | `packages/mcp/mcp-client/src/oauth.ts` | Registers OAuth clients as `Agent Client` |
+| Runtime code | `packages/bundle/web-app/src/index.ts`, `packages/host/frontend-static/src/index.ts` | Add the optional `contentSecurityPolicy` setting and send it with the page |
 | Client UI | `packages/client/ui-settings-web-search/src/client/` | Explains when no search provider exists |
 | Client UI | `packages/client/ui-message-feedback/src/client/locales.ts` | States that feedback stays on the device |
 | Bundles & packaging | `packages/util/official-bundles/src/bundles.ts` | Moves 8 bundles from `OPTIONAL_BUNDLES` to `ON_DEMAND_BUNDLES` |

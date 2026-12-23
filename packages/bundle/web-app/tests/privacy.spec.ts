@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
-import { expect, it } from 'vitest'
+import { evaluate } from '@deepseek-ai/cordis-plugin-loader'
+import { describe, expect, it, vi } from 'vitest'
 
 /** Read a bundle patch file the way the loader parses it. */
 function patches(file: string) {
@@ -16,7 +17,9 @@ function webAppRows() {
 }
 
 it('disables DeepSeek, telemetry, notification, recommendation, and probing rows in the privacy layer', () => {
-  const privacy = patches('cordis.privacy.patch.yml')
+  const all = patches('cordis.privacy.patch.yml')
+  // The page policy row has its own test below.
+  const privacy = all.filter(patch => patch.id !== 'web-runtime')
   expect(privacy).toEqual([
     { id: 'desktop-product-telemetry', disabled: true },
     { id: 'product-analytics', disabled: true },
@@ -50,6 +53,40 @@ it('disables DeepSeek, telemetry, notification, recommendation, and probing rows
   }
   expect(configured.find(row => row.id === 'ui-plugin-manager')?.config).toEqual({ registryProbeEnabled: false })
   expect(configured.find(row => row.id === 'ui-settings-endpoints')?.disabled).toBeUndefined()
+})
+
+describe('desktop page policy', () => {
+  const config = patches('cordis.privacy.patch.yml').find(patch => patch.id === 'web-runtime')!.config as Record<string, unknown>
+  const { contentSecurityPolicy, ...rest } = config
+
+  /** Evaluate the row's policy expression as the Loader would, for one value of `DSH_DESKTOP`. */
+  function policy(desktop: string | undefined): unknown {
+    vi.stubEnv('DSH_DESKTOP', desktop)
+    try {
+      return evaluate({}, (contentSecurityPolicy as { __jsExpr: string }).__jsExpr)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  }
+
+  it('repeats the rest of the shipped web-runtime config', () => {
+    expect(rest).toEqual(webAppRows().find(row => row.id === 'web-runtime')?.config)
+  })
+
+  it('allows only the page itself and loopback addresses in the desktop window', () => {
+    const directives = new Map((policy('1') as string).split(';').map((directive) => {
+      const [name, ...sources] = directive.trim().split(' ')
+      return [name, sources] as const
+    }))
+    expect([...directives.keys()]).toEqual(['default-src', 'base-uri', 'form-action'])
+    for (const source of [...directives.values()].flat()) {
+      expect(source).toMatch(/^(?:'self'|'unsafe-inline'|'unsafe-eval'|blob:|data:|(?:http|ws):\/\/(?:127\.0\.0\.1|localhost):\*)$/u)
+    }
+  })
+
+  it('leaves the page served to a browser unchanged', () => {
+    expect(policy(undefined)).toBeUndefined()
+  })
 })
 
 it('lets a later patch layer turn rows back on', () => {

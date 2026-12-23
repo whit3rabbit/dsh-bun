@@ -54,7 +54,7 @@ afterEach(async () => {
 })
 
 /** Write a dist fixture and the authenticated Web rows, then boot them through the real Loader. */
-async function loadComposition(): Promise<Context> {
+async function loadComposition(frontendConfig: readonly string[] = []): Promise<Context> {
   root = await mkdtemp(join(tmpdir(), 'dsh-frontend-static-'))
   const dist = join(root, 'dist')
   await mkdir(dist)
@@ -82,6 +82,7 @@ async function loadComposition(): Promise<Context> {
     "  name: '@deepseek-ai/dsh-host-frontend-static'",
     '  config:',
     `    distIndex: '${distIndex}'`,
+    ...frontendConfig.map(line => `    ${line}`),
     '',
   ].join('\n'))
 
@@ -127,6 +128,23 @@ async function request(
 }
 
 describe('real Loader composition', () => {
+  it.each([
+    { line: 'contentSecurityPolicy: "default-src \'self\'"', policy: "default-src 'self'" },
+    { line: 'contentSecurityPolicy: null', policy: null },
+  ])('sends the configured page policy with the index only ($line)', async ({ line, policy }) => {
+    const loaded = await loadComposition([line])
+    const origin = `http://127.0.0.1:${String(loaded.webServer.port)}`
+    const auth = await BrowserAuth.create(loaded[Context.root], loaded.credentials, 30)
+    const exchange = await fetch(auth.authenticatedUrl(origin), { redirect: 'manual' })
+    const cookie = exchange.headers.get('set-cookie')!.split(';', 1)[0]!
+    for (const path of ['/', '/index.html']) {
+      const index = await fetch(`${origin}${path}`, { headers: { cookie } })
+      expect(index.status).toBe(200)
+      expect(index.headers.get('content-security-policy')).toBe(policy)
+    }
+    expect((await fetch(`${origin}/app.js`)).headers.get('content-security-policy')).toBeNull()
+  })
+
   it('serves explicit index entries and files while preserving HTTP error semantics', { timeout: 60_000 }, async () => {
     const loaded = await loadComposition()
     const unloaded = [...loaded.loader.entries()]
