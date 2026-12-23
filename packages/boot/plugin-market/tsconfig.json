@@ -25,6 +25,7 @@
     { "path": "../../subprocess/subprocess" },
     { "path": "../../client/connection/tsconfig.host.json" },
     { "path": "../../util/plugin-detail" },
-    { "path": "../../util/atomic-write" }
+    { "path": "../../util/atomic-write" },
+    { "path": "../../util/lazy-require" }
   ]
 }

@@ -1,8 +1,11 @@
 /** Runs index parsing in a fresh Worker Thread, so a large index does not block the Host event loop. */
 import { Worker, type WorkerOptions } from 'node:worker_threads'
+import { embeddedFile } from '@deepseek-ai/dsh-lazy-require'
 import type { IndexParseRequest, IndexParseResult } from './parse.ts'
 
 function workerSpawn(): { readonly entry: URL; readonly options: WorkerOptions } {
+  const embedded = embeddedFile('packages/boot/plugin-market/src/worker.ts')
+  if (embedded !== undefined) return { entry: embedded, options: { execArgv: [] } }
   /* v8 ignore next -- built-artifact runs own the bundled path. */
   if (!import.meta.url.endsWith('.ts')) return { entry: new URL('./worker.cjs', import.meta.url), options: { execArgv: [] } }
   const bootstrap = [

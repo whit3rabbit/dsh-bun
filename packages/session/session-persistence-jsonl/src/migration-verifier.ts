@@ -3,6 +3,7 @@
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import type { WorkerOptions } from 'node:worker_threads'
+import { embeddedFile } from '@deepseek-ai/dsh-lazy-require'
 import type { JsonlCompression } from './format.ts'
 import type { JsonlExpectedPrefix, JsonlVerifiedGeneration } from './generation.ts'
 
@@ -72,6 +73,8 @@ class VerificationScheduler {
 const verificationScheduler = new VerificationScheduler()
 
 function workerSpawn(request: VerificationRequest): { readonly entry: string | URL; readonly options: WorkerOptions } {
+  const embedded = embeddedFile('packages/session/session-persistence-jsonl/src/worker.ts')
+  if (embedded !== undefined) return { entry: embedded, options: { workerData: request, execArgv: [] } }
   // The single-file runtime resolves string Worker entries through its embedded filesystem.
   /* v8 ignore next 3 -- built-worker coverage owns the bundled path. */
   if (!import.meta.url.endsWith('.ts')) {

@@ -36,6 +36,15 @@ const requireNative = createLazyRequire<NativeModule>('native-package', import.m
 
 调用 `requireNative()` 时才加载依赖，并只加载一次。失败的加载不会被缓存。
 
+在独立的 Bun 可执行文件中，所有 package 共用一个模块 URL，因此相对于 `import.meta.url` 的路径找不到 package 文件。`embeddedFile(path)` 接收从仓库根目录开始的路径，返回其内嵌位置；在其他环境中返回 `undefined`。请在 [`scripts/compile-binary.ts`](../../../scripts/compile-binary.ts) 中列出该文件或 Worker 入口：
+
+```ts
+import { embeddedFile } from '@deepseek-ai/dsh-lazy-require'
+
+const skill = embeddedFile('packages/skill/skill-office/assets/office/SKILL.md')
+  ?? new URL('../assets/office/SKILL.md', import.meta.url)
+```
+
 -----
 
 <a id="understand-the-implementation"></a>

@@ -19,6 +19,7 @@
     },
     {
       "path": "../skill"
-    }
+    },
+    { "path": "../../util/lazy-require" }
   ]
 }

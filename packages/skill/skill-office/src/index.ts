@@ -5,6 +5,7 @@ import { isAbsolute, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { embeddedFile } from '@deepseek-ai/dsh-lazy-require'
 import { BUNDLED_SKILL_RANK, type SkillCandidate } from '@deepseek-ai/dsh-skill'
 import { parse as parseYaml } from 'yaml'
 
@@ -77,7 +78,8 @@ function persistentReadFailure(error: unknown): boolean {
  * @throws When `assetRoot` is not absolute.
  */
 export function apply(ctx: Context, config: ResolvedConfig): void {
-  const assetRoot = config.assetRoot ?? fileURLToPath(new URL('../assets/', import.meta.url))
+  const assetRoot = config.assetRoot ?? fileURLToPath(embeddedFile('packages/skill/skill-office/assets/')
+    ?? new URL('../assets/', import.meta.url))
   if (!isAbsolute(assetRoot)) throw new Error('skill-office: assetRoot must be an absolute directory')
   const reportedFailures = new Map<string, string>()
   async function readSkill(skillName: string, signal: AbortSignal | undefined): Promise<SkillRead> {
