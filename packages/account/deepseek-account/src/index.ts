@@ -1,7 +1,6 @@
 /** DeepSeek account service; browser approval never bypasses local cancellation. */
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
-import { createRequire } from 'node:module'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { arch, platform, release } from 'node:os'
 import { promises as streamPromises } from 'node:stream'
@@ -15,6 +14,7 @@ import { type AccountNotification, type AccountNotificationBatch, type AccountNo
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
+import manifest from '../package.json' with { type: 'json' }
 import { readExport, requestExport } from './chat-history.ts'
 import { readNotificationContent, readNotifications, sendNotificationEvent } from './notifications.ts'
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
@@ -32,11 +32,6 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-
-let HARNESS_VERSION = '0.3.0-rc.4'
-try {
-  HARNESS_VERSION = (createRequire(import.meta.url)('../package.json') as { version: string }).version
-} catch {}
 const KEY = credentialKey('deepseek-account-platform', 'default')
 const DEVICE = credentialKey('deepseek-account-platform', 'device')
 const grant = z.object({ version: z.literal(1), token: z.string().min(1), issuer: z.url() })
@@ -537,7 +532,7 @@ export class DeepSeekAccount extends TypertRemoteService {
     const { ctx } = this
     const credentialHeaders = { [ACCOUNT_TOKEN_HEADER]: token }
     return {
-      headers: { ...clientIdentityHeaders(this.platform, HARNESS_VERSION), ...credentialHeaders },
+      headers: { ...clientIdentityHeaders(this.platform, manifest.version), ...credentialHeaders },
       credentialHeaders,
       revoked,
       reject: async () => {
