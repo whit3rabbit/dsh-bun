@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { compileBinary } from './compile-binary.ts'
+import { pruneNativeModules } from './package-linux-runtime.ts'
 import { copyTargetRipgrep } from './target-ripgrep.ts'
 
 interface PkgJson {
@@ -189,6 +190,9 @@ function main(): void {
   console.log('[+] Installing native modules beside the sidecar...')
   rmSync(join(binariesDir, 'node_modules'), { recursive: true, force: true })
   execFileSync('bun', ['scripts/package-native-system.ts', binariesDir, distDir], { cwd: root, stdio: 'inherit' })
+  if (triple.includes('linux')) {
+    pruneNativeModules(join(binariesDir, 'node_modules'), triple.startsWith('aarch64') ? 'linux-arm64' : 'linux-x64')
+  }
 
   // 5. Copy web-dist adjacent to binaries so the sidecar is 100% self-contained
   console.log('[5/5] Bundling web-dist assets and client plugins adjacent to binaries...')

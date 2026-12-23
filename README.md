@@ -150,7 +150,7 @@ The server maintains the standard socket upgrade lifecycle contract (`server.emi
 ## 🐳 Docker
 
 ```bash
-docker run -d --name dsh -p 127.0.0.1:3080:3080 -v dsh-home:/home/dsh -v "$PWD:/workspace" whit3rabbit/dsh-bun
+docker run -d --name dsh -p 127.0.0.1:3080:3080 -v dsh-home:/home/dsh -v "$PWD:/workspace" followthewhit3rabbit/dsh-bun
 docker logs dsh   # prints the login address
 ```
 

@@ -1,6 +1,6 @@
 # Docker images
 
-Web UI images for `linux/amd64` and `linux/arm64`, published to [`whit3rabbit/dsh-bun`](https://hub.docker.com/r/whit3rabbit/dsh-bun).
+Web UI images for `linux/amd64` and `linux/arm64`, published to [`followthewhit3rabbit/dsh-bun`](https://hub.docker.com/r/followthewhit3rabbit/dsh-bun).
 
 | Tag | Branch | Contents |
 |---|---|---|
@@ -13,7 +13,7 @@ Each release also has a fixed tag without the leading `v`, such as `0.3.0-rc.4-b
 ## Run
 
 ```sh
-docker run -d --name dsh -p 127.0.0.1:3080:3080 -v dsh-home:/home/dsh -v "$PWD:/workspace" whit3rabbit/dsh-bun
+docker run -d --name dsh -p 127.0.0.1:3080:3080 -v dsh-home:/home/dsh -v "$PWD:/workspace" followthewhit3rabbit/dsh-bun
 docker logs dsh
 ```
 
@@ -24,9 +24,9 @@ Open the `http://localhost:3080/?token=…` address from the log. The token chan
 The arguments select what runs:
 
 ```sh
-docker run --rm -it whit3rabbit/dsh-bun bash
-docker run --rm -e DEEPSEEK_API_KEY -v "$PWD:/workspace" whit3rabbit/dsh-bun headless "run the tests"
-docker run -d -p 127.0.0.1:3080:3080 whit3rabbit/dsh-bun --patch /workspace/extra.yml
+docker run --rm -it followthewhit3rabbit/dsh-bun bash
+docker run --rm -e DEEPSEEK_API_KEY -v "$PWD:/workspace" followthewhit3rabbit/dsh-bun headless "run the tests"
+docker run -d -p 127.0.0.1:3080:3080 followthewhit3rabbit/dsh-bun --patch /workspace/extra.yml
 ```
 
 ## Reach it from another machine
@@ -36,7 +36,7 @@ dsh answers only for `localhost` and the names you list. Put an HTTPS proxy in f
 ```sh
 docker run -d -p 3080:3080 -v dsh-home:/home/dsh -v "$PWD/certs:/certs:ro" \
   -e DSH_PUBLIC_URL=https://dsh.example:3080/ -e DSH_TRUSTED_HOSTS=dsh.example \
-  whit3rabbit/dsh-bun --tls-cert /certs/chain.pem --tls-key /certs/key.pem
+  followthewhit3rabbit/dsh-bun --tls-cert /certs/chain.pem --tls-key /certs/key.pem
 ```
 
 | Variable | Default | Meaning |
@@ -53,7 +53,7 @@ Chromium runs without its own sandbox, because Docker's default seccomp profile 
 
 ## Limits
 
-- There is no Node.js or Python. For MCP servers documented with `npx`, use `bunx`. To add packages, build an image `FROM whit3rabbit/dsh-bun` and switch to `USER root` for the installation.
+- There is no Node.js or Python. For MCP servers documented with `npx`, use `bunx`. To add packages, build an image `FROM followthewhit3rabbit/dsh-bun` and switch to `USER root` for the installation.
 - The PTC preset and the workflow tool do not work in the compiled executable, inside or outside Docker.
 
 ## Build
