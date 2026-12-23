@@ -4,7 +4,7 @@
 
 *Unofficial Community Port*
 
-**[Download privacy builds](https://github.com/whit3rabbit/dsh-bun/releases?q=privacy)** · [Quickstart](#run) · [Benchmarks](#benchmarks) · [Docker](#docker) · [Desktop](#desktop) · [Developer notes](#run-from-source) · [License](#license)
+**[Download privacy builds](https://github.com/whit3rabbit/dsh-bun/releases?q=privacy)** · [Privacy changes](#privacy-branch) · [Quickstart](#run) · [Benchmarks](#benchmarks) · [Docker](#docker) · [Desktop](#desktop) · [Developer notes](#run-from-source) · [License](#license)
 
 Use [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) to write code, run commands and review changes in your workspace.<br>Choose the CLI, Web UI or Tauri desktop app. Each includes the Bun runtime.
 
@@ -16,7 +16,21 @@ English | [中文](README.zh.md)
 
 <a id="privacy-branch"></a>
 
-This build starts without a DeepSeek account or a default model. Telemetry, analytics, session uploads and remote configuration are off by default. Your provider still receives prompts. Search sends queries to DuckDuckGo or its [fallbacks](PRIVACY.md#web-search), and web fetch contacts the requested sites. See [privacy settings](PRIVACY.md).
+## Privacy changes
+
+This branch follows `master` and strips default outbound callouts through additive `cordis.privacy.patch.yml` overlays embedded in the binary. Everything below is disabled, removed, or changed by default, and verified in CI by `bun run test:no-callouts` across six profiles (`web`, `desktop`, `acp`, `sdk`, `sdk-preset`, `sdk-minimal`):
+
+| Area | Disabled, removed, or changed |
+| --- | --- |
+| Telemetry & uploads | Disables `otel`, `session-telemetry-otel`, `desktop-product-telemetry`, `product-analytics`, `session-log-deepseek`, `plugin-package-inventory-deepseek`, `deepseek-llm-api-extensions`, and `remote-config`. Message feedback stays on your device. |
+| DeepSeek account & default model | Disables `deepseek-account`, `deepseek-auth`, `llm-deepseek`, `llm-deepseek-account`, `ui-settings-account`, `ui-account-notifications`, `deepseek-chat-import`, `web-search-deepseek`, and `web-deepseek-api`. Clears `agent-default-model` and replaces the official Models page with a vendor-neutral **Settings > Models** page. |
+| Registries, mirrors & catalogs | Disables `plugin-recommendations`, `upstream-skills`, `ui-plugin-manager` registry probing, npm fallback mirrors (`registry.npmmirror.com`), and npm file CDNs (`jsdelivr`, `unpkg`, `npmmirror`). Hides 17 DeepSeek and China-hosted providers from the default catalog unless you configure them. |
+| Optional bundles | Moves optional connectors, IM integrations, the sidebar browser, and external-calling experimental bundles to on-demand and excludes them from packaged assets (you can still install or re-enable them with a later patch layer). |
+| Desktop page policy (CSP) | In the Tauri desktop app, the page loads scripts, styles, images, fonts, frames, and data only from itself and loopback addresses, stopping remote images in model replies from leaking your IP or prompt-injected URLs. See [Desktop app](PRIVACY.md#desktop-app). |
+| Headers & identity | Strips `x-deepseek-harness-user-id`, `-session-id`, `-compact`, and OpenRouter attribution headers; sets `User-Agent` to `agent-client/1.0`, registers MCP OAuth as `Agent Client`, and uses a neutral default system prompt. |
+| Web search | Replaces DeepSeek search with keyless DuckDuckGo and four rotating fallbacks (Parallel, Exa, Firecrawl, Keenable). Set `fallbacks: []` on `web-search-keyless` to use DuckDuckGo only. |
+
+**What still uses the network when you invoke a feature:** prompts go to the model provider you configure, web search sends queries to DuckDuckGo or its [fallbacks](PRIVACY.md#web-search), and web fetch contacts the requested URLs (in a regular browser via `dsh web`, remote images in replies still load). See [PRIVACY.md](PRIVACY.md) for the complete plugin-by-plugin and file-by-file record.
 
 <a id="run"></a>
 
@@ -190,7 +204,7 @@ The port keeps the [Cordis kernel and plugin interfaces](docs/architecture.md).
 | `bun run check:types` | Run `bun check` on host and client sources. New diagnostics above the per-file baseline fail the check. |
 | `bun run test:boot` | Start Cordis and Elysia and test the login token and authenticated page. |
 | `bun run test:plugins` | Refresh the [plugin compatibility report](https://github.com/whit3rabbit/dsh-bun/blob/privacy/docs/PLUGIN_COMPATIBILITY.md). |
-| `bun run test:no-callouts` | After the binary build, observe five profiles for 12 seconds each. The check only sees requests that use the recording proxy. |
+| `bun run test:no-callouts` | After the binary build, observe six profiles (including desktop) for 12 seconds each. The check only sees requests that use the recording proxy and verifies the desktop page policy. |
 | `bun run benchmark` | Measure the local build after `build:binary`. |
 
 To reproduce the Windows comparison, use DSH 0.3.0-rc.5, Bun 1.5.0 and Node.js 26.13.0. Run these commands from the repository root. Run each benchmark twice and record both the DSH and runtime versions.

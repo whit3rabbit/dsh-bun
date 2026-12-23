@@ -4,7 +4,7 @@
 
 *非官方社区移植版*
 
-**[下载隐私版](https://github.com/whit3rabbit/dsh-bun/releases?q=privacy)** · [快速开始](#run) · [基准测试](#benchmarks) · [Docker](#docker) · [桌面应用](#desktop) · [开发说明](#run-from-source) · [许可证](#license)
+**[下载隐私版](https://github.com/whit3rabbit/dsh-bun/releases?q=privacy)** · [隐私变更](#privacy-branch) · [快速开始](#run) · [基准测试](#benchmarks) · [Docker](#docker) · [桌面应用](#desktop) · [开发说明](#run-from-source) · [许可证](#license)
 
 使用 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 在工作区编写代码、运行命令和审查变更。<br>命令行、Web 界面和 Tauri 桌面应用均内含 Bun 运行时。
 
@@ -16,7 +16,21 @@
 
 <a id="privacy-branch"></a>
 
-隐私版启动时无需 DeepSeek 账户，也不预选模型。遥测、分析、会话日志上传和远程配置默认关闭。你配置的模型提供商仍会收到提示词。搜索会将查询发送给 DuckDuckGo 或[备用服务](PRIVACY.md#web-search)，网页抓取会访问指定网站。详见[隐私设置](PRIVACY.md)。
+## 隐私变更
+
+隐私分支跟踪 `master`，并通过内嵌于可执行文件的附加 `cordis.privacy.patch.yml` 覆盖层移除默认外发请求。以下变更默认生效，并由 CI 中的 `bun run test:no-callouts` 在六个配置（`web`、`desktop`、`acp`、`sdk`、`sdk-preset`、`sdk-minimal`）上验证：
+
+| 范围 | 禁用、移除或修改的内容 |
+| --- | --- |
+| 遥测与上传 | 禁用 `otel`、`session-telemetry-otel`、`desktop-product-telemetry`、`product-analytics`、`session-log-deepseek`、`plugin-package-inventory-deepseek`、`deepseek-llm-api-extensions` 和 `remote-config`。消息反馈仅保留在本地设备。 |
+| DeepSeek 账户与默认模型 | 禁用 `deepseek-account`、`deepseek-auth`、`llm-deepseek`、`llm-deepseek-account`、`ui-settings-account`、`ui-account-notifications`、`deepseek-chat-import`、`web-search-deepseek` 和 `web-deepseek-api`。清空 `agent-default-model`，并用厂商中立的**设置 > 模型**页面替换官方页面。 |
+| 注册表、镜像与目录 | 禁用 `plugin-recommendations`、`upstream-skills`、`ui-plugin-manager` 注册表探测、npm 备用镜像（`registry.npmmirror.com`）和 npm 文件 CDN（`jsdelivr`、`unpkg`、`npmmirror`）。在默认目录中隐藏 17 个 DeepSeek 及中国区托管提供商（用户自行配置的仍会显示）。 |
+| 可选插件包 | 将可选连接器、IM 集成、侧边栏浏览器及会发起外发请求的实验性插件包移至按需安装，并从打包产物中排除（仍可通过后续补丁层重新启用或手动安装）。 |
+| 桌面页面策略（CSP） | 在 Tauri 桌面应用中，页面仅允许从自身和环回地址加载脚本、样式、图片、字体、框架和数据，防止模型回复中的远程图片泄露你的 IP 或通过提示词注入外传内容。详见[桌面应用](PRIVACY.md#desktop-app)。 |
+| 请求头与身份标识 | 移除 `x-deepseek-harness-user-id`、`-session-id`、`-compact` 及 OpenRouter 归属头；外发 `User-Agent` 设为 `agent-client/1.0`，MCP OAuth 以 `Agent Client` 注册，默认系统提示词使用中立表述。 |
+| 网页搜索 | 用免密钥的 DuckDuckGo 及四个轮换备用服务（Parallel、Exa、Firecrawl、Keenable）替代 DeepSeek 搜索。可在 `web-search-keyless` 上设置 `fallbacks: []` 以仅使用 DuckDuckGo。 |
+
+**主动使用功能时仍会访问网络的部分：**提示词会发送给你配置的模型提供商，网页搜索会将查询发往 DuckDuckGo 或其[备用服务](PRIVACY.md#web-search)，网页抓取会访问指定网址（在普通浏览器中运行 `dsh web` 时，回复中的远程图片仍会加载）。完整的插件和文件变更清单见 [PRIVACY.md](PRIVACY.md)。
 
 <a id="run"></a>
 
@@ -192,7 +206,7 @@ bun run build:binary
 | `bun run check:types` | 对主机和客户端源码运行 `bun check`。诊断数量超过各文件基线时检查失败。 |
 | `bun run test:boot` | 启动 Cordis 和 Elysia，测试登录令牌和验证后的页面。 |
 | `bun run test:plugins` | 更新[插件兼容性报告](https://github.com/whit3rabbit/dsh-bun/blob/privacy/docs/PLUGIN_COMPATIBILITY.md)。 |
-| `bun run test:no-callouts` | 构建后观察五个配置，每个观察 12 秒。检查只能看到经记录代理发送的请求。 |
+| `bun run test:no-callouts` | 构建后观察六个配置（含桌面端），每个观察 12 秒。检查只能看到经记录代理发送的请求，并验证桌面端页面策略。 |
 | `bun run benchmark` | 在 `build:binary` 后测量本地构建。 |
 
 复现 Windows 对比时，请使用 DSH 0.3.0-rc.5、Bun 1.5.0 和 Node.js 26.13.0。在仓库根目录运行以下命令。每个基准测试运行两次，同时记录 DSH 版本和运行时版本。
