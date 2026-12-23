@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+
+/** The workspace packages are released together, so the root version is every package's version. */
+const { version } = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version: string }
 
 test.skipIf(process.platform === 'win32')('compiled runtime opens a real PTY and loads its lazy dependencies and package metadata', () => {
   const root = mkdtempSync(join(resolve('dist'), 'terminal-check-'))
@@ -20,7 +23,7 @@ test.skipIf(process.platform === 'win32')('compiled runtime opens a real PTY and
       assert.equal(typeof load('sharp'), 'function')
       const require = createRequire(process.execPath)
       for (const name of ['dsh-llm','dsh-skill','dsh-tools','dsh-experimental-auto-review','dsh-experimental-voice-input-bundle']) {
-        assert.equal(require('@deepseek-ai/'+name+'/package.json').version, '0.2.2-alpha.3')
+        assert.equal(require('@deepseek-ai/'+name+'/package.json').version, ${JSON.stringify(version)})
       }
       let output = ''
       await new Promise((resolve, reject) => {
