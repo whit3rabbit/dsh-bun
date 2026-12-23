@@ -2,12 +2,15 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
+/:
+  en: f783038c7258d592
+  zh: f783038c7258d592
 /deepseek-harness-for-bun:
-  en: ee857e34cd764108
-  zh: 4f6c3ef3a070ca66
+  en: 70f21341fd31d0fc
+  zh: 68bd270cf54c66a0
 /deepseek-harness-for-bun/quickstart:
   en: 15ff771209c15078
-  zh: de6b2e3d3d834ea5
+  zh: 3648e4c465954fb3
 /deepseek-harness-for-bun/benchmarks:
   en: 66b07a5809ebd8c5
   zh: 75d878e9d3b612f4
@@ -31,7 +34,7 @@
   zh: 09d943ded5e2b8a9
 /deepseek-harness-for-bun/desktop-app/checks-and-benchmarks:
   en: a3952b5d2d2796c4
-  zh: bf732d10ca4d6578
+  zh: 170ca6b37769b156
 /deepseek-harness-for-bun/license:
   en: 73fbe4a092b85cc8
   zh: ee89142cd5121d58

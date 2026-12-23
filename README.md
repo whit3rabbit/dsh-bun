@@ -1,10 +1,16 @@
-# DeepSeek Harness for Bun
+<div align="center">
+
+# <img src="whale-bun.svg" width="190" alt="dsh-bun"><br>DeepSeek Harness for Bun
+
+*Unofficial Community Port*
+
+**[Download executables](https://github.com/whit3rabbit/dsh-bun/releases)** · [Quickstart](#run) · [Benchmarks](#benchmarks) · [Docker](#docker) · [Desktop](#desktop) · [Developer notes](#run-from-source) · [License](#license)
+
+Use [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) to write code, run commands and review changes in your workspace.<br>Choose the CLI, Web UI or Tauri desktop app. Each includes the Bun runtime.
 
 English | [中文](README.zh.md)
 
-**[Download the Bun executables and desktop installers](https://github.com/whit3rabbit/dsh-bun/releases)** · [Docker](#docker) · [Desktop](#desktop)
-
-This community port runs [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) on Bun. The executable includes the runtime, Cordis plugins and Web UI. You can run it without installing Node.js, pnpm or Bun.
+</div>
 
 > **Prefer to run without DeepSeek services?** Use the [privacy branch](https://github.com/whit3rabbit/dsh-bun/tree/privacy) and [releases ending in `-privacy`](https://github.com/whit3rabbit/dsh-bun/releases?q=privacy). DeepSeek sign-in, telemetry, session uploads and remote configuration are off by default.
 

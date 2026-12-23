@@ -1,10 +1,16 @@
-# DeepSeek Harness Bun 版
+<div align="center">
+
+# <img src="whale-bun.svg" width="190" alt="dsh-bun"><br>DeepSeek Harness Bun 版
+
+*非官方社区移植版*
+
+**[下载可执行文件和安装包](https://github.com/whit3rabbit/dsh-bun/releases)** · [快速开始](#run) · [基准测试](#benchmarks) · [Docker](#docker) · [桌面应用](#desktop) · [开发说明](#run-from-source) · [许可证](#license)
+
+使用 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 在工作区编写代码、运行命令和审查变更。<br>命令行、Web 界面和 Tauri 桌面应用均内含 Bun 运行时。
 
 [English](README.md) | 中文
 
-**[下载 Bun 可执行文件和桌面安装包](https://github.com/whit3rabbit/dsh-bun/releases)** · [Docker](#docker) · [桌面应用](#desktop)
-
-这是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的社区移植版，基于 Bun 运行。可执行文件内含运行时、Cordis 插件和 Web 界面，无需安装 Node.js、pnpm 或 Bun。
+</div>
 
 > **不想使用 DeepSeek 服务？** 请选用[隐私分支](https://github.com/whit3rabbit/dsh-bun/tree/privacy)和[以 `-privacy` 结尾的发行版](https://github.com/whit3rabbit/dsh-bun/releases?q=privacy)。该版本默认关闭 DeepSeek 登录、遥测、会话日志上传和远程配置。
 
@@ -28,6 +34,8 @@
 默认情况下，DeepSeek 官方 API 会接收会话日志。可在**设置 > 通用 > 数据管理**中关闭上传。反馈上传有[独立设置](packages/session/session-log-deepseek/README.zh.md#configuration)。
 
 运行预览版前请阅读[安全说明](SAFETY.zh.md)。命令和插件可以访问你的文件和凭据。请保护 `~/.dsh`（Windows 上为 `%USERPROFILE%\.dsh`）中的密钥和会话。
+
+<a id="benchmarks"></a>
 
 ## 基准测试
 
@@ -180,6 +188,8 @@ bun run benchmark:upstream
 编译后的可执行文件不支持 PTC 预设或工作流工具。
 
 </details>
+
+<a id="license"></a>
 
 ## 许可证
 
