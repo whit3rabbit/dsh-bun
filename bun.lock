@@ -190,6 +190,7 @@
         "@deepseek-ai/dsh-client-ui-settings": "workspace:*",
         "@deepseek-ai/dsh-client-ui-settings-account": "workspace:*",
         "@deepseek-ai/dsh-client-ui-settings-agent-loop": "workspace:*",
+        "@deepseek-ai/dsh-client-ui-settings-endpoints": "workspace:*",
         "@deepseek-ai/dsh-client-ui-settings-general": "workspace:*",
         "@deepseek-ai/dsh-client-ui-settings-models": "workspace:*",
         "@deepseek-ai/dsh-client-ui-settings-session-log": "workspace:*",
@@ -1930,6 +1931,7 @@
         "@deepseek-ai/dsh-client-ui-settings": "workspace:*",
         "@deepseek-ai/dsh-client-ui-settings-account": "workspace:*",
         "@deepseek-ai/dsh-client-ui-settings-agent-loop": "workspace:*",
+        "@deepseek-ai/dsh-client-ui-settings-endpoints": "workspace:*",
         "@deepseek-ai/dsh-client-ui-settings-general": "workspace:*",
         "@deepseek-ai/dsh-client-ui-settings-models": "workspace:*",
         "@deepseek-ai/dsh-client-ui-settings-session-log": "workspace:*",
@@ -3600,6 +3602,28 @@
         "@deepseek-ai/dsh-client-ui-renderer": "workspace:*",
         "@deepseek-ai/dsh-client-ui-settings": "workspace:*",
         "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
+        "react": "^19.3.1",
+      },
+      "peerDependencies": {
+        "@deepseek-ai/cordis": "workspace:~",
+      },
+    },
+    "packages/client/ui-settings-endpoints": {
+      "name": "@deepseek-ai/dsh-client-ui-settings-endpoints",
+      "version": "0.3.0-rc.4",
+      "devDependencies": {
+        "@deepseek-ai/cordis": "workspace:~",
+        "@deepseek-ai/dsh-api-remotes": "workspace:*",
+        "@deepseek-ai/dsh-client-locale": "workspace:*",
+        "@deepseek-ai/dsh-client-store": "workspace:*",
+        "@deepseek-ai/dsh-client-test-runtime": "workspace:*",
+        "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
+        "@deepseek-ai/dsh-client-ui-renderer": "workspace:*",
+        "@deepseek-ai/dsh-client-ui-settings": "workspace:*",
+        "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
+        "@deepseek-ai/dsh-util-text-search": "workspace:*",
+        "@deepseek-ai/dsh-util-values": "workspace:*",
+        "clsx": "^2.0.0",
         "react": "^19.3.1",
       },
       "peerDependencies": {
@@ -14881,6 +14905,8 @@
     "@deepseek-ai/dsh-client-ui-settings-account": ["@deepseek-ai/dsh-client-ui-settings-account@workspace:packages/client/ui-settings-account"],
 
     "@deepseek-ai/dsh-client-ui-settings-agent-loop": ["@deepseek-ai/dsh-client-ui-settings-agent-loop@workspace:packages/client/ui-settings-agent-loop"],
+
+    "@deepseek-ai/dsh-client-ui-settings-endpoints": ["@deepseek-ai/dsh-client-ui-settings-endpoints@workspace:packages/client/ui-settings-endpoints"],
 
     "@deepseek-ai/dsh-client-ui-settings-general": ["@deepseek-ai/dsh-client-ui-settings-general@workspace:packages/client/ui-settings-general"],
 

@@ -1,0 +1,295 @@
+/**
+ * Endpoint drafts: which services the page offers, how a draft is checked, and
+ * the settings edits a draft becomes. Everything here is a pure function over
+ * plain data; the controller performs the Host calls.
+ */
+
+import type { LlmDiscoveredModel, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+
+/** Row id of the pi-ai adapter, whose `providers` dictionary holds every endpoint. */
+export const ENDPOINTS_NS = 'llm-pi-ai'
+
+/** Row id holding the model that new sessions start with. */
+export const DEFAULT_MODEL_NS = 'agent-default-model'
+
+/** Services the adapter ships a model catalog for and this page offers by name. */
+export const HOSTED_SERVICES = ['openai', 'anthropic'] as const
+
+/** Protocols a self-declared endpoint may speak on this page. */
+export const COMPATIBLE_APIS = ['openai-completions', 'openai-responses', 'anthropic-messages'] as const
+
+/**
+ * Context window written for a model whose endpoint reports none. The adapter's
+ * own fallback is 1,000,000 tokens, which would keep a smaller model from being
+ * compacted before its endpoint refuses the request.
+ */
+export const UNKNOWN_CONTEXT_WINDOW = 128_000
+
+/** Reasoning levels written when a model is marked as reasoning, each sent under its own name. */
+const REASONING_EFFORTS: Readonly<Record<string, string>> = { low: 'low', medium: 'medium', high: 'high' }
+
+/**
+ * What an endpoint connects to: a provider whose endpoint, protocol, and model
+ * catalog the adapter ships, or an address the user declares.
+ */
+export type EndpointService =
+  | { readonly kind: 'catalog'; readonly provider: string }
+  | { readonly kind: 'compatible'; readonly api: string }
+
+/** One stored model; fields this page does not edit are kept as they were. */
+export interface EndpointModel {
+  readonly id: string
+  readonly name?: string
+  readonly contextWindow?: number | undefined
+  readonly maxTokens?: number | undefined
+  readonly input?: string[]
+  readonly reasoningEfforts?: false | Record<string, string | null>
+  readonly [field: string]: JsonValue | undefined
+}
+
+/** The fields the form edits. */
+export interface EndpointDraft {
+  readonly service: EndpointService
+  readonly name: string
+  readonly baseURL: string
+  /** Typed key; a stored key is never read into the draft. */
+  readonly key: string
+  readonly models: readonly EndpointModel[]
+  /** Model to make the default on save; empty leaves the current default. */
+  readonly defaultModel: string
+}
+
+/** A form requirement the draft does not meet. */
+export type EndpointProblem =
+  | 'baseUrlMissing' | 'baseUrlInvalid'
+  | 'keyMissing' | 'keyInvalid'
+  | 'modelsMissing' | 'limitInvalid' | 'defaultMissing'
+
+/** Facts outside the draft that decide which fields are required. */
+export interface EndpointRequirements {
+  /** Whether an empty key field is accepted, because the saved endpoint keeps the sign-in it has. */
+  readonly keyOptional: boolean
+  /** Whether no usable default model exists, so the draft must name one. */
+  readonly needsDefault: boolean
+}
+
+/** Printable ASCII without spaces: the rule of `normalizeApiKey` in `dsh-credentials`, which a client package cannot import. */
+const LEGAL_KEY = /^[\x21-\x7E]+$/
+
+/** A pasted `NAME=value` line; `==` is excluded because base64 padding may end a key. */
+const ENV_LINE = /^[A-Z][A-Z0-9_]*=[^=]/
+
+/**
+ * Remove the parts of a pasted address that the client libraries add themselves.
+ * @param api - protocol the endpoint speaks.
+ * @param value - address as typed.
+ * @returns the base address to store.
+ */
+export function normalizeBaseURL(api: string, value: string): string {
+  const base = value.trim().replace(/\/+$/, '')
+  // Anthropic's library appends `/v1/messages`; OpenAI's appends the operation to a base that includes `/v1`.
+  return api === 'anthropic-messages'
+    ? base.replace(/(?:\/v1)?\/messages$|\/v1$/, '')
+    : base.replace(/\/(?:chat\/completions|responses|models)$/, '')
+}
+
+/** A count written out, optionally grouped by thousands. */
+const PLAIN_COUNT = /^(?:\d+|\d{1,3}(?:[ ,_]\d{3})+)$/
+
+/** A decimal with a K or M suffix. A comma is refused there, because `1,5M` and `1,500K` read it differently. */
+const SCALED_COUNT = /^(\d+(?:\.\d+)?) ?([km])$/i
+
+/**
+ * Read a typed token count, such as `32768`, `32,768`, `128K`, or `1M`; K is
+ * 1,000 and M is 1,000,000.
+ * @param text - field text.
+ * @returns the count; undefined when blank, and NaN when the text is not a positive whole count.
+ */
+export function parseTokens(text: string): number | undefined {
+  const typed = text.trim()
+  if (typed === '') return undefined
+  const [, decimal, unit] = SCALED_COUNT.exec(typed) ?? []
+  let count = Number.NaN
+  // Rounding removes the binary error of a product such as 1.1 * 1,000,000.
+  if (decimal !== undefined) count = Math.round(Number(decimal) * (unit?.toLowerCase() === 'm' ? 1_000_000 : 1_000))
+  else if (PLAIN_COUNT.test(typed)) count = Number(typed.replace(/\D/g, ''))
+  return count > 0 && Number.isSafeInteger(count) ? count : Number.NaN
+}
+
+/** Parse an http(s) address, or undefined when it is not one. */
+function httpUrl(value: string): URL | undefined {
+  if (!URL.canParse(value)) return undefined
+  const url = new URL(value)
+  return url.protocol === 'http:' || url.protocol === 'https:' ? url : undefined
+}
+
+/**
+ * The address's host, which names an endpoint the user did not name.
+ * @param baseURL - address as typed.
+ * @returns the host with its port, or an empty string for an unusable address.
+ */
+export function hostOf(baseURL: string): string {
+  return httpUrl(baseURL.trim())?.host ?? ''
+}
+
+/**
+ * Choose the permanent route id of a new endpoint. The id begins with a letter
+ * because its credential reference is an environment-variable name.
+ * @param name - endpoint name.
+ * @param taken - ids already in use.
+ * @returns a lowercase hyphenated id that is not in `taken`.
+ */
+export function routeIdFor(name: string, taken: readonly string[]): string {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  const base = /^[a-z]/.test(slug) ? slug : ['endpoint', slug].filter(part => part !== '').join('-')
+  let id = base
+  for (let suffix = 2; taken.includes(id); suffix += 1) id = `${base}-${String(suffix)}`
+  return id
+}
+
+/**
+ * The credential reference an endpoint's key is stored under.
+ * @param id - route id.
+ * @returns the reference name, such as `MY_GATEWAY_API_KEY`.
+ */
+export function keyRefFor(id: string): string {
+  return `${id.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`
+}
+
+/** The spelling two listings of one model share: no vendor prefix, one separator, no case. */
+function modelKey(id: string): string {
+  return id.slice(id.lastIndexOf('/') + 1).toLowerCase().replaceAll('.', '-')
+}
+
+/**
+ * Turn listed models into stored entries, filling limits the endpoint did not
+ * report from the catalogs installed with the application.
+ * @param listed - models the endpoint reported.
+ * @param installed - models of the installed catalogs.
+ * @returns one entry per listed model, in listing order.
+ */
+export function describeModels(
+  listed: readonly LlmDiscoveredModel[],
+  installed: readonly LlmDiscoveredModel[],
+): EndpointModel[] {
+  const known = new Map(installed.map(model => [modelKey(model.id), model]))
+  return listed.map((model) => {
+    const match = known.get(modelKey(model.id))
+    const maxTokens = model.maxTokens ?? match?.maxTokens
+    const input = model.inputModalities ?? match?.inputModalities
+    return {
+      id: model.id,
+      ...model.name === undefined || model.name === model.id ? {} : { name: model.name },
+      contextWindow: model.contextWindow ?? match?.contextWindow ?? UNKNOWN_CONTEXT_WINDOW,
+      ...maxTokens === undefined ? {} : { maxTokens },
+      ...input === undefined ? {} : { input: [...input] },
+    }
+  })
+}
+
+/**
+ * Whether a model accepts images.
+ * @param model - stored entry.
+ * @returns true when its input types include images.
+ */
+export function acceptsImages(model: EndpointModel): boolean {
+  return model.input?.includes('image') === true
+}
+
+/**
+ * Set whether a model accepts images.
+ * @param model - stored entry.
+ * @param images - whether images are accepted.
+ * @returns the changed entry.
+ */
+export function withImages(model: EndpointModel, images: boolean): EndpointModel {
+  return { ...model, input: images ? ['text', 'image'] : ['text'] }
+}
+
+/**
+ * Whether a model offers reasoning levels.
+ * @param model - stored entry.
+ * @returns true when it declares at least one level.
+ */
+export function reasons(model: EndpointModel): boolean {
+  return typeof model.reasoningEfforts === 'object' && Object.keys(model.reasoningEfforts).length > 0
+}
+
+/**
+ * Set whether a model offers reasoning levels.
+ * @param model - stored entry.
+ * @param reasoning - whether to offer low, medium, and high.
+ * @returns the changed entry.
+ */
+export function withReasoning(model: EndpointModel, reasoning: boolean): EndpointModel {
+  return { ...model, reasoningEfforts: reasoning ? { ...REASONING_EFFORTS } : false }
+}
+
+/**
+ * Check a draft.
+ * @param draft - the form's fields.
+ * @param requirements - facts outside the draft.
+ * @returns every unmet requirement, in form order.
+ */
+export function problemsOf(draft: EndpointDraft, requirements: EndpointRequirements): EndpointProblem[] {
+  const problems: EndpointProblem[] = []
+  const key = draft.key.trim()
+  // A catalog service's own address may be left blank.
+  if (draft.service.kind === 'compatible' && draft.baseURL.trim() === '') problems.push('baseUrlMissing')
+  else if (draft.baseURL.trim() !== '' && httpUrl(draft.baseURL.trim()) === undefined) problems.push('baseUrlInvalid')
+  if (key === '' && !requirements.keyOptional) problems.push('keyMissing')
+  else if (key !== '' && (!LEGAL_KEY.test(key) || ENV_LINE.test(key) || /^(["'`]).*\1$/.test(key))) problems.push('keyInvalid')
+  if (draft.service.kind === 'compatible' && draft.models.length === 0) problems.push('modelsMissing')
+  if (draft.models.some(model => Number.isNaN(model.contextWindow) || Number.isNaN(model.maxTokens))) problems.push('limitInvalid')
+  if (requirements.needsDefault && draft.defaultModel === '') problems.push('defaultMissing')
+  return problems
+}
+
+/** A stored model without the fields the form left undefined. */
+function storedModel(service: EndpointService, model: EndpointModel): JsonValue {
+  // A shipped model inherits its limits; nothing supplies them for a declared one.
+  const limits = service.kind === 'compatible' ? { contextWindow: model.contextWindow ?? UNKNOWN_CONTEXT_WINDOW } : {}
+  const fields = Object.entries<JsonValue | undefined>({ ...model, ...limits })
+  return Object.fromEntries(fields.filter(([, value]) => value !== undefined)) as JsonValue
+}
+
+/**
+ * The settings edits that store a draft. Each edit names one field, so profile
+ * fields this page does not show, such as headers and timeouts, survive.
+ * @param id - route id.
+ * @param draft - checked draft.
+ * @param keyRef - credential reference to record; undefined leaves an endpoint that names none as it is.
+ * @returns edits for the {@link ENDPOINTS_NS} row.
+ */
+export function endpointEdits(id: string, draft: EndpointDraft, keyRef: string | undefined): SettingsPathOpView[] {
+  const at = (field: string): string[] => ['providers', id, field]
+  const edit = (field: string, value: JsonValue | undefined): SettingsPathOpView =>
+    value === undefined ? { op: 'unset', path: at(field) } : { op: 'set', path: at(field), value }
+  const { service } = draft
+  const api = service.kind === 'compatible' ? service.api : ''
+  const baseURL = normalizeBaseURL(api, draft.baseURL)
+  const name = draft.name.trim() || (service.kind === 'compatible' ? hostOf(baseURL) : '')
+  return [
+    ...keyRef === undefined ? [] : [edit('apiKeyEnv', keyRef)],
+    ...service.kind === 'compatible' ? [edit('api', service.api)] : [],
+    edit('baseURL', baseURL === '' ? undefined : baseURL),
+    edit('displayName', name === '' ? undefined : name),
+    // A catalog service with no list of its own offers every model it ships.
+    edit('models', draft.models.length === 0 ? undefined : draft.models.map(model => storedModel(service, model))),
+  ]
+}
+
+/**
+ * The settings edits that make one model the default for new sessions.
+ * @param provider - route id.
+ * @param model - model id.
+ * @returns edits for the {@link DEFAULT_MODEL_NS} row; the previous model's reasoning effort is cleared.
+ */
+export function defaultModelEdits(provider: string, model: string): SettingsPathOpView[] {
+  return [
+    { op: 'set', path: ['provider'], value: provider },
+    { op: 'set', path: ['model'], value: model },
+    { op: 'unset', path: ['reasoningEffort'] },
+  ]
+}

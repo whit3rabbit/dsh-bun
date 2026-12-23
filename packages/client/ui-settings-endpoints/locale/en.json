@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Model endpoints",
+    "description": "Connect OpenAI, Anthropic, or any compatible endpoint and choose the default model."
+  }
+}
