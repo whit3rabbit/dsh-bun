@@ -1,7 +1,7 @@
 name: Docker images
 
 # Builds the images from a release's runtime bundles, tests each on its own architecture and publishes them to Docker
-# Hub under this repository's name. Pull requests build the bundles from source and publish nothing.
+# Hub. Pull requests build the bundles from source and publish nothing.
 on:
   workflow_call:
     inputs:
@@ -31,6 +31,8 @@ permissions:
 
 env:
   DSH_TELEMETRY_DISABLED: '1'
+  # The Docker Hub account has a different name from the GitHub one. DOCKERHUB_USERNAME must be this account.
+  IMAGE: docker.io/followthewhit3rabbit/dsh-bun
 
 jobs:
   bundle:
@@ -120,7 +122,7 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ inputs.tag_name }}
             org.opencontainers.image.licenses=MIT
-          outputs: type=image,name=docker.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,compression=zstd,compression-level=19,force-compression=true
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,compression=zstd,compression-level=19,force-compression=true
 
       - name: Record the digest
         if: env.DOCKERHUB_USERNAME != ''
@@ -167,7 +169,6 @@ jobs:
         if: env.DOCKERHUB_USERNAME != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IMAGE: docker.io/${{ github.repository }}
           RELEASE_TAG: ${{ inputs.tag_name }}
         run: |
           set -euo pipefail

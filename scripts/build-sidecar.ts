@@ -1,10 +1,11 @@
-import { execSync } from 'node:child_process'
+import { execFileSync, execSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { compileBinary } from './compile-binary.ts'
 import { isExcludedPackage } from './excluded-assets.ts'
+import { pruneNativeModules } from './package-linux-runtime.ts'
 import { copyTargetRipgrep } from './target-ripgrep.ts'
 
 interface PkgJson {
@@ -186,6 +187,15 @@ function main(): void {
         console.log(`[+] Updated installed ripgrep binary in ${installedDir}`)
       } catch {}
     }
+  }
+
+  // The executable loads these packages from disk; without them no message can be sent. Start empty: an earlier build for
+  // another platform would otherwise ship too.
+  console.log('[+] Installing native modules beside the sidecar...')
+  rmSync(join(binariesDir, 'node_modules'), { recursive: true, force: true })
+  execFileSync('bun', ['scripts/package-native-system.ts', binariesDir, distDir], { cwd: root, stdio: 'inherit' })
+  if (triple.includes('linux')) {
+    pruneNativeModules(join(binariesDir, 'node_modules'), triple.startsWith('aarch64') ? 'linux-arm64' : 'linux-x64')
   }
 
   // 5. Copy web-dist adjacent to binaries so the sidecar is 100% self-contained

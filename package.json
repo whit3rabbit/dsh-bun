@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-root",
-  "version": "0.3.0-rc.4",
+  "version": "0.3.0-rc.5",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -197,6 +197,7 @@
     "verify-provider-data": "bun packages/llm/llm-pi-ai/scripts/gen-provider-data.ts --check",
     "verify-product-use": "bun scripts/verify-product-use.ts",
     "benchmark": "bun scripts/benchmark.ts",
+    "benchmark:upstream": "bun scripts/benchmark-upstream.ts",
     "test:boot": "bun scripts/test-boot.ts",
     "test:release": "bun scripts/verify-release-binary.ts",
     "test:external-plugins": "bun apps/cli/tests/profiles/external-plugins.ts",

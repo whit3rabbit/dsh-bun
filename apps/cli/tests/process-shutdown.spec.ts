@@ -1,7 +1,10 @@
+import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createProcessShutdown,
+  onStdinClosed,
   PROCESS_SHUTDOWN_TIMEOUT_MS,
+  takeExitWithStdin,
 } from '../src/process-shutdown.ts'
 
 function deferred(): { promise: Promise<void>; resolve: () => void; reject: (error: Error) => void } {
@@ -175,5 +178,36 @@ describe('process shutdown', () => {
     expect(complete).toHaveBeenCalledOnce()
     expect(exit).toHaveBeenCalledOnce()
     expect(exit).toHaveBeenCalledWith(130)
+  })
+})
+
+describe('launcher stdin', () => {
+  it('stops with stdin only on request, and hides the request from child processes', () => {
+    const env = { DSH_EXIT_WITH_STDIN: '1' }
+    expect(takeExitWithStdin(env)).toBe(true)
+    expect(env).toEqual({})
+    expect(takeExitWithStdin(env)).toBe(false)
+  })
+
+  it('reports the closed stream once, and not while data arrives', async () => {
+    const stdin = new PassThrough()
+    const closed = vi.fn()
+    onStdinClosed(stdin, closed)
+    stdin.write('ignored')
+    await new Promise(setImmediate)
+    expect(closed).not.toHaveBeenCalled()
+
+    stdin.end()
+    await vi.waitFor(() => { expect(closed).toHaveBeenCalledOnce() })
+    stdin.emit('error', new Error('late'))
+    expect(closed).toHaveBeenCalledOnce()
+  })
+
+  it('treats a failed stream as closed', () => {
+    const stdin = new PassThrough()
+    const closed = vi.fn()
+    onStdinClosed(stdin, closed)
+    stdin.emit('error', new Error('broken pipe'))
+    expect(closed).toHaveBeenCalledOnce()
   })
 })

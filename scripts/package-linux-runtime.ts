@@ -18,7 +18,8 @@ const TARGETS: Readonly<Record<string, { bun: string; npm: string }>> = {
 }
 
 /**
- * Remove files for other platforms, about 60% of the installed modules. The images use glibc, so musl builds go too.
+ * Remove files for other platforms, about 60% of the installed modules. The images and the desktop packages use glibc, so
+ * musl builds go too. The AppImage build also fails on them: it resolves the libraries of every bundled binary.
  * @param modules - staged `node_modules` directory.
  * @param npm - npm platform name to keep, such as `linux-x64`.
  * @throws when a module the executable needs has no build for the platform.
@@ -34,11 +35,14 @@ export function pruneNativeModules(modules: string, npm: string): void {
   for (const name of existsSync(images) ? readdirSync(images) : []) {
     if (name.includes('linuxmusl')) rmSync(join(images, name), { recursive: true })
   }
+  rmSync(join(modules, `@koromix/koffi-${npm}`, npm.replace('linux-', 'musl_')), { recursive: true, force: true })
+  rmSync(join(modules, `@deepseek-ai/node-addon-system-${npm}/bin/musl`), { recursive: true, force: true })
   for (const required of [
     `node-pty/prebuilds/${npm}/pty.node`,
     `@img/sharp-${npm}`,
     `@img/sharp-libvips-${npm}`,
-    `@koromix/koffi-${npm}`,
+    `@koromix/koffi-${npm}/${npm.replace('-', '_')}/koffi.node`,
+    `@deepseek-ai/node-addon-system-${npm}/bin/glibc/system.node`,
     `@deepseek-ai/node-addon-system-${npm}/bin/landlock-run`,
   ]) {
     if (!existsSync(join(modules, required))) throw new Error(`The native modules for ${npm} lack ${required}`)

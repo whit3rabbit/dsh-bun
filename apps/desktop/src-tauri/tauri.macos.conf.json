@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "macOS": {
+      "files": {
+        "node_modules": "binaries/node_modules"
+      },
+      "entitlements": "entitlements.plist"
+    }
+  }
+}
