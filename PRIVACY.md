@@ -71,7 +71,7 @@ Added row:
 
 ### `packages/bundle/web-app/cordis.privacy.patch.yml`
 
-Disabled rows (8):
+Disabled rows (9):
 
 | Plugin ID | What disabling it stops |
 | --- | --- |
@@ -83,11 +83,26 @@ Disabled rows (8):
 | `ui-settings-session-log` | Session-log upload settings UI |
 | `plugin-recommendations` | Backend plugin recommendation fetching |
 | `client-ui-plugin-recommendations` | Client plugin recommendations UI |
+| `ui-settings-models` | The official Models page, its DeepSeek card and sign-in, and the first-run DeepSeek preview notice and onboarding dialogs |
 
 Config overrides:
 
 - `ui-plugin-manager`: `registryProbeEnabled: false` — disables automatic registry / `registry.npmmirror.com` probing.
-- `ui-settings-models`: `credentialOnboarding: false` — disables DeepSeek credential onboarding prompts.
+
+Added row:
+
+- `ui-settings-endpoints` ([`dsh-client-ui-settings-endpoints`](packages/client/ui-settings-endpoints/README.md)): the Models page of this branch. It connects OpenAI, Anthropic, and compatible endpoints and sets the default model. On first run, a prompt that names no other vendor leads to it. The page contacts a server only for **Fetch models**, at the address in the form.
+
+The two Models pages share one place in Settings. To use the official page, enable `ui-settings-models` and disable `ui-settings-endpoints` in a later patch layer:
+
+```yaml
+- id: ui-settings-models
+  disabled: false
+  config:
+    credentialOnboarding: false
+- id: ui-settings-endpoints
+  disabled: true
+```
 
 ### `packages/bundle/sdk-minimal/cordis.privacy.patch.yml`
 
@@ -149,7 +164,7 @@ It has no web tools, so no search provider applies.
 - **Explicit DeepSeek route.** The SDK server still mounts the DeepSeek adapter when a client passes `provider: 'deepseek-official'`. Nothing selects it by default.
 - **`sdk-minimal`** disables `deepseek-auth` and `llm-deepseek`, and mounts `llm-pi-ai`.
 - **System prompt.** `HARNESS_IDENTITY_TEXT` in `packages/core/system-prompt/src/index.ts` holds the opener and rules of the pi coding agent's default prompt. The `chat` and `cordis` presets are edited in place, because an overlay replaces a preset row's entire config.
-- **Branding** is unchanged: the DeepSeek name, artwork, and first-run notice stay. Only account prompts and outbound requests are removed.
+- **Branding** is unchanged: the DeepSeek name and artwork stay. Account prompts, DeepSeek onboarding, the DeepSeek first-run notice, and outbound requests are removed.
 - **MCP OAuth** registers as `Agent Client`.
 - **Feedback** given on a message stays on the device, and the dialog says so.
 
@@ -294,7 +309,7 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 | Category | File | Summary |
 | --- | --- | --- |
 | Privacy overlays | `packages/bundle/base/cordis.privacy.patch.yml` | Disables 12 rows; clears registries/CDNs; sets 17 `excludedCatalogProviders`; clears the default model; selects DuckDuckGo search |
-| Privacy overlays | `packages/bundle/web-app/cordis.privacy.patch.yml` | Disables 8 UI/telemetry rows; disables registry probing and credential onboarding |
+| Privacy overlays | `packages/bundle/web-app/cordis.privacy.patch.yml` | Disables 9 UI/telemetry rows, including the official Models page; adds `ui-settings-endpoints`; disables registry probing |
 | Privacy overlays | `packages/bundle/sdk-minimal/cordis.privacy.patch.yml` | Disables 3 telemetry/extension rows; replaces `llm-deepseek` with `llm-pi-ai` |
 | Privacy overlays | `packages/bundle/acp-app/cordis.privacy.patch.yml` | Clears the pinned DeepSeek route |
 | Privacy overlays | `packages/bundle/sdk-app/cordis.privacy.patch.yml` | Disables `plugin-recommendations` |
@@ -306,6 +321,7 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 | Bundle manifests & embedding | `packages/bundle/{acp-app,sdk-app}/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
 | Bundle manifests & embedding | `apps/desktop-host/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
 | Bundle manifests & embedding | `packages/boot/app-boot/src/builtin-bundles.ts` | Embeds `base` and `web-app` privacy overlays for compiled binary |
+| New package | `packages/client/ui-settings-endpoints` | Vendor-neutral Models page |
 | Runtime code | `packages/boot/plugin-manager/src/index.ts` | Allows empty `detailNpmFileSources` |
 | Runtime code | `packages/boot/plugin-manager/src/bundle-detail.ts` | Short-circuits CDN lookup when `npmFileSources` is empty |
 | Runtime code | `packages/llm/llm/src/attribution.ts` | Neutral `agent-client` identity; omits empty URL from `User-Agent` |

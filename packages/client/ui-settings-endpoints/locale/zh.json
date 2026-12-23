@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "模型端点",
+    "description": "连接 OpenAI、Anthropic 或任何兼容端点，并选择默认模型。"
+  }
+}

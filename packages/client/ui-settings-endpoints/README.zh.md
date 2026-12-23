@@ -1,0 +1,100 @@
+---
+description: "设置中不绑定厂商的模型页：OpenAI、Anthropic 及兼容端点、其 API 密钥与模型，以及默认模型。"
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-client-ui-settings-endpoints
+
+[English](README.md) | 中文
+
+## 概述
+
+打开**设置 → 模型**，即可连接 OpenAI、Anthropic，或任何兼容其 API 的服务器，选择要使用的模型，并设置新会话使用的模型。隐私构建用本页取代 [`ui-settings-models`](../ui-settings-models/README.zh.md)，页面不含任何厂商账号或登录流程。
+
+## 目录
+
+- [使用本包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [进一步探索](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用本包
+
+没有保存端点且没有可用模型时，应用会弹出提示并引导到此表单；选择**稍后**可关闭。
+
+选择**添加端点**，然后选择**服务**：
+
+| 服务 | 需要填写 |
+| --- | --- |
+| OpenAI、Anthropic | API 密钥。地址和模型列表随应用提供；勾选模型则只提供所选模型。 |
+| OpenAI 兼容（Chat Completions 或 Responses） | 包含版本路径的 Base URL（例如 `http://localhost:11434/v1`）、API 密钥，以及至少一个模型。 |
+| Anthropic 兼容（Messages） | 不含 `/v1` 的 Base URL、API 密钥，以及至少一个模型。 |
+
+**获取模型**向兼容服务器请求其模型列表，也可以手动输入 ID。不需要密钥的服务器仍须在密钥字段填写内容，因为客户端库拒绝空密钥；任意文本均可。在 `cordis.patch.yml` 中配置且没有密钥的端点（例如通过请求头登录的端点），编辑时无需填写密钥。
+
+兼容端点的每个模型都有上下文窗口、最大输出，以及图片和推理强度开关。服务器没有报告的上限，会在模型 ID 匹配时从已安装的 OpenAI 和 Anthropic 目录复制。其他模型的上下文窗口为 128,000 token；如果服务器的上限不同，请改正，因为应用按此数值压缩对话。两个上限都接受 `32768`、`128K`、`1M` 等写法，其中 K 为 1,000，M 为 1,000,000。
+
+页面顶部的**默认模型**用于新会话。保存第一个端点时会一并设置。
+
+**移除**会删除端点以及为它填写的密钥。如果密钥保存在并非由本页选定的名称下，则会保留，因为其他功能可能正在使用它。
+
+-----
+
+<a id="understand-the-implementation"></a>
+## 理解实现
+
+<details>
+<summary>实现细节——点击展开</summary>
+
+宿主半侧是一个空的 `apply`，只为让本包占一条 Loader 行。浏览器半侧以 id `models` 注册进 `settings.section`，`ui-settings-models` 也使用该 id，因此一个组合只启用两者之一。它还注册 `settings.onboarding` 步骤 `model-endpoint`；已保存端点、已有可用模型、设置只读或读取失败时，该步骤直接完成，不显示任何内容。
+
+端点是 `llm-pi-ai` 命名空间 `providers` 字典中的条目。页面逐字段写入，因此请求头、超时等未显示的字段在编辑后保持不变。默认模型是 `agent-default-model` 命名空间。
+
+保存时依次写入密钥、端点和默认模型。密钥最先写入，端点因此不会在没有密钥时变为可选。如果后面的步骤被拒绝，表单保持打开，再次保存会继续处理同一个端点。端点写入携带打开表单时的设置修订号，因此别处的更改会先报告，再被覆盖。
+
+托管服务的模型和复制的上限来自随 [`llm-pi-ai`](../../llm/llm-pi-ai/README.zh.md) 安装的目录，不发起网络请求。**获取模型**是页面上唯一会联系服务器的操作，联系的是表单中的地址。
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## 进一步探索
+
+- [ui-settings-models](../ui-settings-models/README.zh.md)——本页取代的页面。
+- [ui-settings](../ui-settings/README.zh.md)——设置外壳、其各分区，以及共享的设置镜像。
+- [llm-pi-ai](../../llm/llm-pi-ai/README.zh.md)——为端点提供服务并列出其模型的适配器。
+
+-----
+
+<a id="model-experience"></a>
+## 模型体验
+
+无，本包是浏览器侧的设置界面，不注册任何模型面。
+
+#### KV 缓存影响
+
+无；本包既不组装也不发送提供方请求。
+
+## 已知限制与延期工作
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- **两个托管服务**——已安装目录中的其他提供方在 `cordis.patch.yml` 中配置，之后会出现在本页供编辑。
+- **中英文文案**——其他界面语言显示英文。
+- **固定的推理强度**——开关提供 low、medium 和 high；其他强度在 `cordis.patch.yml` 中配置，不改动开关时保持不变。
+
+<a id="dev-note"></a>
+### 开发备注
+
+<details>
+<summary>维护者工作上下文——点击展开</summary>
+
+无。
+
+</details>
