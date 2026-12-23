@@ -130,6 +130,8 @@ jobs:
             - **macOS (Apple Silicon):** `_aarch64.dmg`
             - **macOS (Intel):** `_x64.dmg`
             - **Linux (x64):** `.AppImage` or `.deb`
+            - **Linux servers (x64 and ARM64):** `dsh-runtime-*.tar.gz`, the CLI with the modules it needs for terminals, images and sandboxing
+            - **Docker:** see [docker/README.md](https://github.com/${{ github.repository }}/blob/master/docker/README.md)
           releaseDraft: false
           prerelease: false
           args: --target ${{ matrix.rust_target }}
@@ -156,3 +158,46 @@ jobs:
         run: |
           RELEASE_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" --jq '.id')"
           gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" -f make_latest=false >/dev/null
+
+  # Separate from the installers, so an unavailable macOS runner does not hold back the Docker images.
+  linux-runtime:
+    name: Linux runtime bundles
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || inputs.tag_name || '' }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - name: Install monorepo dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build the bundles
+        run: bun run build:linux-runtime
+
+      # The installer jobs fill in the name and notes of a release that already exists.
+      - name: Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag_name || github.ref_name }}
+        run: |
+          latest=()
+          if [[ "$RELEASE_TAG" == *-privacy ]]; then latest=(--latest=false); fi
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 \
+            || gh release create "$RELEASE_TAG" --target "$(git rev-parse HEAD)" --title "DeepSeek Harness (Bun Edition) $RELEASE_TAG" --notes "" "${latest[@]}" \
+            || gh release view "$RELEASE_TAG" >/dev/null
+          gh release upload "$RELEASE_TAG" dist/linux-runtime/* --clobber
+
+  docker:
+    name: Docker images
+    needs: linux-runtime
+    # A release made with GITHUB_TOKEN starts no other workflow, so this one is called directly.
+    uses: ./.github/workflows/docker.yml
+    with:
+      tag_name: ${{ inputs.tag_name || github.ref_name }}
+    secrets: inherit

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Any HTTP answer means the listener is up; without a login the page answers 401.
+address=$(dsh-address)
+case "$address" in *:*) address="[$address]" ;; esac
+curl -s -o /dev/null --max-time 3 "http://$address:3080/" || curl -sk -o /dev/null --max-time 3 "https://$address:3080/"

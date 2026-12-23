@@ -1,0 +1,28 @@
+#!/bin/bash
+# Start the Web UI, or run another command or dsh profile when one is given.
+#   (no arguments), --flag ...   Web UI, with extra `dsh web` flags
+#   bash, git, ...               that command
+#   headless "task", plugin ...  dsh with these arguments
+set -euo pipefail
+
+if [[ $# -gt 0 && $1 != -* && $1 != web ]]; then
+  if command -v -- "$1" >/dev/null; then exec "$@"; fi
+  exec dsh "$@"
+fi
+if [[ ${1:-} == web ]]; then shift; fi
+
+# dsh takes --patch only before the flags of the web app.
+patches=()
+if [[ -n ${DSH_IMAGE_PATCH:-} ]]; then patches+=(--patch "$DSH_IMAGE_PATCH"); fi
+while [[ ${1:-} == --patch ]]; do
+  patches+=(--patch "${2:?--patch needs a file}")
+  shift 2
+done
+
+trusted=()
+# One or more host[:port] names, separated by spaces.
+for host in ${DSH_TRUSTED_HOSTS:-}; do trusted+=(--trusted-host "$host"); done
+
+# dsh refuses wildcard addresses, so it listens on the container's own address, which published ports reach.
+exec dsh web ${patches[@]+"${patches[@]}"} ${trusted[@]+"${trusted[@]}"} \
+  --no-open --host "$(dsh-address)" --port 3080 --public-url "${DSH_PUBLIC_URL:-http://localhost:3080/}" "$@"
