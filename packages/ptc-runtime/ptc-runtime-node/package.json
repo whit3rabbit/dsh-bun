@@ -26,7 +26,7 @@
       "default": "./lib/configuration.js"
     },
     "./process": {
-      "bun": "./src/process.ts",
+      "bun": "./src/process-entry.ts",
       "types": "./lib/types/process-entry.d.ts",
       "default": "./lib/process.js"
     },

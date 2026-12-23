@@ -1,20 +1,42 @@
+/**
+ * Measure the compiled CLI: startup, boot, memory, HTTP load and size.
+ *
+ * Usage: `bun run benchmark [--rounds <n>] [--max-busy-cores <n>] [--bun <executable>]...`
+ *
+ * - Without `--bun`, measures `dist/dsh-bun` and compiles it first when it is missing.
+ * - Each `--bun` compiles the current source with that Bun and compares the results. Run `bun run build:binary` first:
+ *   the web UI and plugin registry it generates are shared, so only the Bun version differs.
+ * - `--max-busy-cores` waits until other programs use fewer cores than this, and repeats a run they disturbed.
+ *
+ * Every run is saved to `.dsh-report/`, including repeated ones.
+ */
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
-import { cpus, tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpus, loadavg, release, tmpdir, totalmem } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { parseArgs } from 'node:util'
 
-interface BenchmarkResults {
-  cliHelpMs: number
-  serverBootToFirst200Ms: number
-  idleRssMb: number
-  throughputRps: number
-  p95Ms: number
-  p99Ms: number
-  cliBinaryBytes: number
-  cliBinaryMb: number
-  desktopBinaryBytes: number
-  desktopBinaryMb: number
+/** One executable to measure. */
+interface Subject {
+  /** Bun version embedded in the executable. */
+  bun: string
+  path: string
+}
+
+/** One visit to one executable: several CLI starts, then one server. */
+interface Run {
+  bun: string
+  round: number
+  startedAt: string
+  /** One-minute load average before the run. */
+  loadAverage: number
+  /** Cores in use just before and just after the run, when no measured process is alive. */
+  busyCores: [before: number, after: number]
+  /** Whether other programs exceeded `--max-busy-cores`; such a run is repeated and left out of the results. */
+  disturbed: boolean
+  cliHelpMs: number[]
+  server: ServerRun
 }
 
 /** Measurements from one server process. */
@@ -29,8 +51,9 @@ interface ServerRun {
   droppedRequests: number
 }
 
-const CLI_RUNS = 11
-const SERVER_RUNS = 5
+const DEFAULT_ROUNDS = 5
+const CLI_RUNS_PER_ROUND = 3
+const BUSY_SAMPLE_MS = 1000
 const RSS_SAMPLES = 5
 const LOAD_REQUESTS = 1000
 /** Below the macOS default listen backlog of 128: at 256 connections some are reset before the server answers. */
@@ -40,10 +63,9 @@ const root = process.cwd()
 const isWin = process.platform === 'win32'
 const ext = isWin ? '.exe' : ''
 
-const cliBinaryPath = join(root, 'dist', `dsh-bun${ext}`)
 const desktopBinaryPath = join(root, 'apps', 'desktop', 'src-tauri', 'target', 'release', `dsh-desktop${ext}`)
 
-function round(value: number, digits = 1): number {
+function toDigits(value: number, digits = 1): number {
   return Number(value.toFixed(digits))
 }
 
@@ -60,12 +82,51 @@ function percentile(values: number[], fraction: number): number {
   return value
 }
 
-function median(values: number[]): number {
-  return percentile(values, 0.5)
+/**
+ * Order the executables for one round. Over as many rounds as there are executables, each takes every position once; the
+ * next rotation runs backwards, so none always follows the same one. Heat and background load then favor none of them.
+ * @param subjects - executables to measure.
+ * @param round - zero-based round.
+ * @returns the same executables in this round's order.
+ */
+export function roundOrder<T>(subjects: readonly T[], round: number): T[] {
+  const shift = round % subjects.length
+  const order = [...subjects.slice(shift), ...subjects.slice(0, shift)]
+  return Math.floor(round / subjects.length) % 2 === 0 ? order : order.reverse()
 }
 
-function spread(values: number[]): string {
-  return `${round(Math.min(...values))}-${round(Math.max(...values))}`
+/**
+ * Format measurements as a median with its interquartile range.
+ * @param values - measurements in any order.
+ * @param digits - decimal places.
+ * @returns text such as `20.1 (19.8-20.6)`.
+ */
+export function summarize(values: number[], digits = 0): string {
+  const at = (fraction: number): string => percentile(values, fraction).toFixed(digits)
+  return `${at(0.5)} (${at(0.25)}-${at(0.75)})`
+}
+
+/** Cores in use across the machine during a short sample. */
+async function sampleBusyCores(): Promise<number> {
+  const read = (): { idle: number; total: number } => {
+    const times = cpus().map(cpu => cpu.times)
+    return {
+      idle: times.reduce((sum, time) => sum + time.idle, 0),
+      total: times.reduce((sum, time) => sum + time.user + time.nice + time.sys + time.idle + time.irq, 0),
+    }
+  }
+  const before = read()
+  await new Promise(r => setTimeout(r, BUSY_SAMPLE_MS))
+  const after = read()
+  return toDigits(cpus().length * (1 - (after.idle - before.idle) / (after.total - before.total)))
+}
+
+/** Describe the machine for the results. */
+function describeHost(): string {
+  const version = process.platform === 'darwin'
+    ? `macOS ${spawnSync('sw_vers', ['-productVersion'], { encoding: 'utf8' }).stdout.trim()}`
+    : `${process.platform} ${release()}`
+  return `${cpus()[0]?.model ?? 'unknown CPU'}, ${cpus().length} cores, ${Math.round(totalmem() / 1024 ** 3)} GB, ${version} ${process.arch}`
 }
 
 function getProcessRssMb(pid: number): number {
@@ -85,25 +146,22 @@ function getProcessRssMb(pid: number): number {
   const out = spawnSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' })
   const kib = parseInt(out.stdout.trim(), 10)
   if (Number.isNaN(kib)) throw new Error(`ps returned no RSS for process ${pid}`)
-  return round(kib / 1024)
+  return toDigits(kib / 1024)
 }
 
-function measureCliHelp(): number {
-  const times: number[] = []
-  for (let i = 0; i < CLI_RUNS; i++) {
+function measureCliHelp(binary: string, count: number): number[] {
+  return Array.from({ length: count }, () => {
     const start = performance.now()
-    const res = spawnSync(cliBinaryPath, ['--help'], { stdio: 'ignore' })
-    if (res.status !== 0) throw new Error(`CLI --help exited with ${String(res.status)}`)
-    times.push(performance.now() - start)
-  }
-  console.log(`      Range over ${CLI_RUNS} runs: ${spread(times)} ms`)
-  return round(median(times))
+    const res = spawnSync(binary, ['--help'], { stdio: 'ignore' })
+    if (res.status !== 0) throw new Error(`${binary} --help exited with ${String(res.status ?? res.signal)}`)
+    return performance.now() - start
+  })
 }
 
-async function measureServer(home: string): Promise<ServerRun> {
+async function measureServer(binary: string, home: string): Promise<ServerRun> {
   return new Promise((resolve, reject) => {
     const start = performance.now()
-    const proc = spawn(cliBinaryPath, ['web', '--no-open', '--port', '0'], {
+    const proc = spawn(binary, ['web', '--no-open', '--port', '0'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, DSH_HOME: home },
     })
@@ -211,89 +269,111 @@ async function measureServer(home: string): Promise<ServerRun> {
   })
 }
 
-async function main() {
-  console.log('=== DeepSeek Harness (Bun Edition) Performance Benchmark ===\n')
+/**
+ * Compile the current source with another Bun.
+ * @param bun - path of the Bun executable.
+ * @returns the compiled executable.
+ */
+function compileWith(bun: string): Subject {
+  const version = spawnSync(bun, ['--version'], { encoding: 'utf8' }).stdout.trim()
+  const path = join(root, 'dist', `dsh-bun-${version}${ext}`)
+  console.log(`Compiling with Bun ${version}...`)
+  const { status } = spawnSync(bun, ['scripts/compile-binary.ts', path], { cwd: root, stdio: 'inherit' })
+  if (status !== 0) throw new Error(`Bun ${version} cannot compile the current source`)
+  return { bun: version, path }
+}
 
-  if (!existsSync(cliBinaryPath)) {
+/** Use `dist/dsh-bun`, compiling it when it is missing. */
+function defaultSubject(): Subject {
+  const path = join(root, 'dist', `dsh-bun${ext}`)
+  if (!existsSync(path)) {
     console.log(`[!] dist/dsh-bun${ext} not found. Compiling first...`)
     spawnSync('bun', ['run', 'build:binary'], { stdio: 'inherit' })
   }
+  const version = spawnSync(path, ['--version'], { encoding: 'utf8', env: { ...process.env, BUN_BE_BUN: '1' } }).stdout.trim()
+  return { bun: version, path }
+}
 
-  // 1. Measure CLI startup
-  console.log('[1/3] Measuring CLI startup (--help)...')
-  const cliHelpMs = measureCliHelp()
-  console.log(`      Median CLI startup: ${cliHelpMs} ms`)
-
-  // 2. Measure Server boot to first HTTP 200 + Idle RSS + Throughput
-  console.log('[2/3] Measuring headless server boot to first HTTP 200 OK, idle memory & throughput...')
+async function measureRun(subject: Subject, round: number, maxBusyCores: number): Promise<Run> {
+  let before = await sampleBusyCores()
+  if (before > maxBusyCores) console.log(`Waiting: other programs use ${before} cores.`)
+  while (before > maxBusyCores) before = await sampleBusyCores()
+  const startedAt = new Date().toISOString()
+  const loadAverage = loadavg()[0] ?? 0
+  // A home per run: a shared one would let one version's caches and logs speed up or slow down the next.
   const home = mkdtempSync(join(tmpdir(), 'dsh-benchmark-'))
-  const runs: ServerRun[] = []
   try {
-    // Runs are sequential: parallel servers would compete for the same cores.
-    for (let i = 0; i < SERVER_RUNS; i++) {
-      const run = await measureServer(home)
-      runs.push(run)
-      console.log(`      Run ${i + 1}: boot ${round(run.bootMs)} ms, RSS ${run.rssTimelineMb.join(' / ')} MB, ${round(run.throughputRps)} req/s, p95 ${round(run.p95Ms)} ms, p99 ${round(run.p99Ms)} ms, ${run.droppedRequests} dropped`)
+    const cliHelpMs = measureCliHelp(subject.path, CLI_RUNS_PER_ROUND)
+    const server = await measureServer(subject.path, home)
+    const after = await sampleBusyCores()
+    return {
+      bun: subject.bun, round, startedAt, loadAverage,
+      busyCores: [before, after], disturbed: after > maxBusyCores,
+      cliHelpMs, server,
     }
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
-  const bootMs = round(median(runs.map(run => run.bootMs)))
-  const rssTimelineMb = Array.from({ length: RSS_SAMPLES }, (_, i) => round(median(runs.map(run => run.rssTimelineMb[i] ?? 0))))
-  const rssMb = rssTimelineMb.at(-1) ?? 0
-  const throughputRps = round(median(runs.map(run => run.throughputRps)))
-  const p95Ms = round(median(runs.map(run => run.p95Ms)))
-  const droppedRequests = runs.reduce((sum, run) => sum + run.droppedRequests, 0)
-  const p99Ms = round(median(runs.map(run => run.p99Ms)))
-  console.log(`      Median boot to 200 OK: ${bootMs} ms`)
-  console.log(`      Median RSS at T+1s..T+${RSS_SAMPLES}s: ${rssTimelineMb.join(' / ')} MB`)
-  console.log(`      Median throughput: ${throughputRps} req/s (${LOAD_REQUESTS} requests over ${LOAD_CONNECTIONS} connections), p95 ${p95Ms} ms, p99 ${p99Ms} ms, ${droppedRequests} of ${LOAD_REQUESTS * SERVER_RUNS} dropped`)
-
-  // 3. Binary sizes
-  console.log('[3/3] Inspecting binary sizes on disk...')
-  const cliStat = statSync(cliBinaryPath)
-  const cliMb = Math.round((cliStat.size / (1024 * 1024)) * 100) / 100
-  console.log(`      Standalone CLI (dist/dsh-bun${ext}): ${cliStat.size.toLocaleString()} bytes (${cliMb} MB)`)
-
-  let desktopBytes = 0
-  let desktopMb = 0
-  if (existsSync(desktopBinaryPath)) {
-    const desktopStat = statSync(desktopBinaryPath)
-    desktopBytes = desktopStat.size
-    desktopMb = Math.round((desktopBytes / (1024 * 1024)) * 100) / 100
-    console.log(`      Desktop shell (dsh-desktop${ext}): ${desktopBytes.toLocaleString()} bytes (${desktopMb} MB)`)
-  } else {
-    console.log('      Desktop shell: Not yet compiled in target/release')
-  }
-
-  const results: BenchmarkResults = {
-    cliHelpMs,
-    serverBootToFirst200Ms: bootMs,
-    idleRssMb: rssMb,
-    throughputRps,
-    p95Ms,
-    p99Ms,
-    cliBinaryBytes: cliStat.size,
-    cliBinaryMb: cliMb,
-    desktopBinaryBytes: desktopBytes,
-    desktopBinaryMb: desktopMb,
-  }
-
-  console.log('\n--- Measured dsh-bun Performance & Native Distribution Footprint ---\n')
-  console.log('| Metric | dsh-bun (Measured) | Distribution & Architecture Advantage |')
-  console.log('| :--- | :--- | :--- |')
-  console.log(`| **CLI Startup (\`--help\`)** | **${results.cliHelpMs} ms** | Native Bun executable execution, instant CLI parsing |`)
-  console.log(`| **Headless Boot to HTTP 200** | **${results.serverBootToFirst200Ms} ms** | Full Cordis kernel + Elysia HTTP routing + auth handshake |`)
-  console.log(`| **Idle Memory Footprint (RSS)** | **${results.idleRssMb} MB** | ${isWin ? 'After \`Bun.gc(true)\` and the Win32 working set trim' : 'After \`Bun.gc(true)\`; the working set trim is Windows-only'} |`)
-  console.log(`| **HTTP Concurrency Throughput** | **${results.throughputRps} req/s** | Elysia router on Bun HTTP engine with ${LOAD_REQUESTS} requests over ${LOAD_CONNECTIONS} connections |`)
-  console.log(`| **Request Latency (p95 / p99)** | **${results.p95Ms} ms / ${results.p99Ms} ms** | Full response body, ${droppedRequests} of ${LOAD_REQUESTS * SERVER_RUNS} requests dropped |`)
-  if (desktopBytes > 0) console.log(`| **Desktop Shell Executable** | **${results.desktopBinaryMb} MB** (Tauri v2) | **~60x smaller** than Electron (~230 MB+ runtime footprint eliminated) |`)
-  console.log(`| **Self-Contained CLI Executable** | **${results.cliBinaryMb} MB** | Zero host Node.js / pnpm / Bun required for end users |`)
-  console.log(`\n*Medians of ${CLI_RUNS} CLI runs and ${SERVER_RUNS} server runs on ${cpus()[0]?.model ?? 'unknown CPU'}, ${process.platform} ${process.arch}, Bun ${Bun.version}.*\n`)
-  console.log('Reproduction command: `bun scripts/benchmark.ts`\n')
 }
 
-main().catch((err: unknown) => {
-  console.error('[-] Benchmark failed:', err)
-  process.exit(1)
-})
+async function main(): Promise<void> {
+  const { values } = parseArgs({
+    options: {
+      'bun': { type: 'string', multiple: true, default: [] },
+      'rounds': { type: 'string', default: String(DEFAULT_ROUNDS) },
+      'max-busy-cores': { type: 'string' },
+    },
+  })
+  const rounds = Number(values.rounds)
+  if (!Number.isInteger(rounds) || rounds < 1) throw new Error('--rounds must be a positive integer')
+  const maxBusyCores = values['max-busy-cores'] === undefined ? Infinity : Number(values['max-busy-cores'])
+  if (!(maxBusyCores > 0)) throw new Error('--max-busy-cores must be a positive number')
+
+  console.log('=== DeepSeek Harness (Bun Edition) Performance Benchmark ===\n')
+  const subjects = values.bun.length > 0 ? values.bun.map(compileWith) : [defaultSubject()]
+  // macOS checks a new executable the first time it starts, so that start is not measured.
+  for (const subject of subjects) measureCliHelp(subject.path, 1)
+
+  const host = describeHost()
+  const runs: Run[] = []
+  const reportPath = join(root, '.dsh-report', `benchmark-${new Date().toISOString().replace(/[:.]/g, '-')}.json`)
+  mkdirSync(join(root, '.dsh-report'), { recursive: true })
+  for (let round = 0; round < rounds; round++) {
+    // Runs are sequential: parallel servers would compete for the same cores.
+    for (const subject of roundOrder(subjects, round)) {
+      let run: Run
+      do {
+        run = await measureRun(subject, round, maxBusyCores)
+        runs.push(run)
+        const { server } = run
+        console.log(`Round ${round + 1}, Bun ${run.bun}: help ${run.cliHelpMs.map(ms => ms.toFixed(1)).join(' / ')} ms, boot ${server.bootMs.toFixed(0)} ms, RSS ${server.rssTimelineMb.join(' / ')} MB, ${server.throughputRps.toFixed(0)} req/s, p95 ${toDigits(server.p95Ms)} ms, p99 ${toDigits(server.p99Ms)} ms, ${server.droppedRequests} dropped, load ${toDigits(run.loadAverage)}, busy cores ${run.busyCores.join(' / ')}${run.disturbed ? ', DISTURBED: repeating' : ''}`)
+        // Written after every run, so an interrupted benchmark keeps its measurements.
+        writeFileSync(reportPath, `${JSON.stringify({ host, driverBun: Bun.version, rounds, maxBusyCores: values['max-busy-cores'] ?? null, loadRequests: LOAD_REQUESTS, loadConnections: LOAD_CONNECTIONS, runs }, null, 2)}\n`)
+      } while (run.disturbed)
+    }
+  }
+
+  const row = (metric: string, cell: (kept: Run[], subject: Subject) => string): string =>
+    `| **${metric}** | ${subjects.map(subject => cell(runs.filter(run => run.bun === subject.bun && !run.disturbed), subject)).join(' | ')} |`
+  console.log(`\n| Metric | ${subjects.map(subject => `Bun ${subject.bun}`).join(' | ')} |`)
+  console.log(`| :--- |${' :--- |'.repeat(subjects.length)}`)
+  console.log(row('CLI startup (`--help`), ms', kept => summarize(kept.flatMap(run => run.cliHelpMs), 1)))
+  console.log(row('Headless boot to HTTP 200, ms', kept => summarize(kept.map(run => run.server.bootMs))))
+  console.log(row(`Idle memory (RSS, ${RSS_SAMPLES} s after launch), MB`, kept => summarize(kept.map(run => run.server.rssTimelineMb.at(-1) ?? 0))))
+  console.log(row('HTTP throughput, requests/s', kept => summarize(kept.map(run => run.server.throughputRps))))
+  console.log(row('Request latency p95, ms', kept => summarize(kept.map(run => run.server.p95Ms), 1)))
+  console.log(row('Request latency p99, ms', kept => summarize(kept.map(run => run.server.p99Ms), 1)))
+  console.log(row('Dropped requests', kept => String(kept.reduce((sum, run) => sum + run.server.droppedRequests, 0))))
+  console.log(row('CLI executable, MB', (_, subject) => (statSync(subject.path).size / 1024 ** 2).toFixed(2)))
+  if (existsSync(desktopBinaryPath)) console.log(`\nDesktop shell: ${(statSync(desktopBinaryPath).size / 1024 ** 2).toFixed(2)} MB`)
+  console.log(`\nMedian (interquartile range) of ${rounds * CLI_RUNS_PER_ROUND} CLI starts and ${rounds} server boots per version, each boot followed by ${LOAD_REQUESTS} requests over ${LOAD_CONNECTIONS} connections. ${runs.filter(run => run.disturbed).length} disturbed runs repeated.`)
+  console.log(`${host}. Load generator: Bun ${Bun.version}.`)
+  console.log(`Raw results: ${reportPath}`)
+}
+
+if (import.meta.main) {
+  main().catch((err: unknown) => {
+    console.error('[-] Benchmark failed:', err)
+    process.exit(1)
+  })
+}
