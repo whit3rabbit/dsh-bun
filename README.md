@@ -1,10 +1,16 @@
-# DeepSeek Harness for Bun · Privacy
+<div align="center">
+
+# <img src="whale-bun.svg" width="190" alt="dsh-bun"><br>DeepSeek Harness for Bun · Privacy
+
+*Unofficial Community Port*
+
+**[Download privacy builds](https://github.com/whit3rabbit/dsh-bun/releases?q=privacy)** · [Quickstart](#run) · [Benchmarks](#benchmarks) · [Docker](#docker) · [Desktop](#desktop) · [Developer notes](#run-from-source) · [License](#license)
+
+Use [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) to write code, run commands and review changes in your workspace.<br>Choose the CLI, Web UI or Tauri desktop app. Each includes the Bun runtime.
 
 English | [中文](README.zh.md)
 
-**[Download the privacy executables and desktop installers](https://github.com/whit3rabbit/dsh-bun/releases?q=privacy)** · [Docker](#docker) · [Desktop](#desktop)
-
-This community port runs [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) on Bun. The executable includes the runtime, Cordis plugins and Web UI. You can run it without installing Node.js, pnpm or Bun.
+</div>
 
 > **Want DeepSeek sign-in, models and search?** Use [master](https://github.com/whit3rabbit/dsh-bun/tree/master) and the [standard releases](https://github.com/whit3rabbit/dsh-bun/releases/latest). For privacy defaults, always choose a tag ending in `-privacy`. The Latest badge points to master.
 

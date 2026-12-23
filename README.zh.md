@@ -1,10 +1,16 @@
-# DeepSeek Harness Bun 隐私版
+<div align="center">
+
+# <img src="whale-bun.svg" width="190" alt="dsh-bun"><br>DeepSeek Harness Bun 隐私版
+
+*非官方社区移植版*
+
+**[下载隐私版](https://github.com/whit3rabbit/dsh-bun/releases?q=privacy)** · [快速开始](#run) · [基准测试](#benchmarks) · [Docker](#docker) · [桌面应用](#desktop) · [开发说明](#run-from-source) · [许可证](#license)
+
+使用 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 在工作区编写代码、运行命令和审查变更。<br>命令行、Web 界面和 Tauri 桌面应用均内含 Bun 运行时。
 
 [English](README.md) | 中文
 
-**[下载隐私版可执行文件和桌面安装包](https://github.com/whit3rabbit/dsh-bun/releases?q=privacy)** · [Docker](#docker) · [桌面应用](#desktop)
-
-这是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的社区移植版，基于 Bun 运行。可执行文件内含运行时、Cordis 插件和 Web 界面，无需安装 Node.js、pnpm 或 Bun。
+</div>
 
 > **想使用 DeepSeek 登录、模型和搜索？** 请选用 [master 分支](https://github.com/whit3rabbit/dsh-bun/tree/master)和[标准发行版](https://github.com/whit3rabbit/dsh-bun/releases/latest)。如需隐私版默认设置，请选以 `-privacy` 结尾的标签。Latest 标记指向 master。
 
@@ -30,6 +36,8 @@
 打开终端显示的网址，在**设置 > 模型**中添加提供商并选择模型，然后[打开工作区](docs/user/guide/index.zh.md)。
 
 运行预览版前请阅读[安全说明](SAFETY.zh.md)。命令和插件可以访问你的文件和凭据。请保护 `~/.dsh`（Windows 上为 `%USERPROFILE%\.dsh`）中的密钥和会话。
+
+<a id="benchmarks"></a>
 
 ## 基准测试
 
@@ -199,6 +207,8 @@ bun run benchmark:upstream
 编译后的可执行文件不支持 PTC 预设或工作流工具。
 
 </details>
+
+<a id="license"></a>
 
 ## 许可证
 
