@@ -1,5 +1,6 @@
 /** On-demand page planning with an English plugin catalog for duplicate checks. */
 import { readFile } from 'node:fs/promises'
+import { embeddedFile } from '@deepseek-ai/dsh-lazy-require'
 import { bundleCatalogEntry } from '@deepseek-ai/dsh-plugin-manager/catalog'
 import type { Context } from '@deepseek-ai/cordis'
 import { HIDDEN_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
@@ -16,7 +17,8 @@ export function registerCreationSkill(ctx: Context): void {
     invocation: { modelInvocable: true, userInvocable: false },
   }
   ctx.skills.registerProvider(ctx.actionCards.skillProvider(candidate, async (_candidate, options) => {
-    const instructions = await readFile(new URL('../skills/personalized-pages.md', import.meta.url), {
+    const instructions = await readFile(embeddedFile('packages/extensions/creation-recommendations/skills/personalized-pages.md')
+      ?? new URL('../skills/personalized-pages.md', import.meta.url), {
       encoding: 'utf8', signal: options.signal,
     })
     const bundles = await ctx.pluginManager.listBundles()

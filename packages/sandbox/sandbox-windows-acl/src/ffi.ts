@@ -1,10 +1,10 @@
 /** ACL/token bindings layered on the shared Win32 process owner. */
 
-import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
 import {
   ERROR_INSUFFICIENT_BUFFER,
   Win32Error,
   extendWin32ProcessBindings,
+  requireKoffi,
   isNullPtr,
   throwLastError,
 } from '@deepseek-ai/dsh-win32-process'
@@ -24,8 +24,6 @@ export type { NativePtr } from '@deepseek-ai/dsh-win32-process'
 
 type Koffi = typeof import('koffi')['default']
 type Ptr = ReturnType<Koffi['pointer']>
-
-const requireKoffi = createLazyRequire<Koffi>('koffi', import.meta.url)
 
 /** Return whether Koffi is loadable in the current runtime environment. */
 export function isKoffiAvailable(): boolean {

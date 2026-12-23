@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -374,6 +375,25 @@ describe('runner launch inputs', () => {
     })
     expect(launched.status).toBe(127)
     expect(launched.stderr).not.toContain('ERR_MODULE_NOT_FOUND')
+  })
+
+  it('starts the source runner under Bun with the target delimiter intact', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-runner-bun-'))
+    scratch.push(directory)
+    const launch = JSON.stringify(new URL('../src/runner-launch.ts', import.meta.url).href)
+    const resolved = spawnSync('bun', ['--eval', `
+      const { spawnRunnerInvocation, runnerInvocationAvailable } = await import(${launch})
+      const invocation = spawnRunnerInvocation()
+      console.log(JSON.stringify({ invocation, available: runnerInvocationAvailable(invocation) }))
+    `], { cwd: directory, encoding: 'utf8' })
+    const { invocation, available } = JSON.parse(resolved.stdout) as { invocation: [string, ...string[]]; available: boolean }
+    expect(available).toBe(true)
+
+    // The runner reports a missing request only after it has accepted the target behind the delimiter.
+    const env = runnerEnvironment(join(directory, 'launch-request.json'), invocation)
+    const launched = spawnSync(invocation[0], [...invocation.slice(1), '--', 'true'], { cwd: directory, env, encoding: 'utf8' })
+    expect(launched.status, launched.stderr).toBe(127)
+    expect(readFileSync(join(directory, 'startup-error.json'), 'utf8')).toContain('ENOENT')
   })
 
   it('serializes only the private protocol diagnostic fields', () => {

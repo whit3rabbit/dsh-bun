@@ -44,6 +44,7 @@
     },
     {
       "path": "../session-format-v3-to-v4"
-    }
+    },
+    { "path": "../../util/lazy-require" }
   ]
 }

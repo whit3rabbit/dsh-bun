@@ -36,6 +36,15 @@ const requireNative = createLazyRequire<NativeModule>('native-package', import.m
 
 Calling `requireNative()` loads the dependency once. A failed load is not cached.
 
+In a standalone Bun executable every package shares one module URL, so a path relative to `import.meta.url` finds no package file. `embeddedFile(path)` returns the embedded location of a path from the repository root, and `undefined` everywhere else. List the file or Worker entry in [`scripts/compile-binary.ts`](../../../scripts/compile-binary.ts):
+
+```ts
+import { embeddedFile } from '@deepseek-ai/dsh-lazy-require'
+
+const skill = embeddedFile('packages/skill/skill-office/assets/office/SKILL.md')
+  ?? new URL('../assets/office/SKILL.md', import.meta.url)
+```
+
 -----
 
 <a id="understand-the-implementation"></a>

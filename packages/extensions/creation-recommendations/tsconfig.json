@@ -21,7 +21,8 @@
     { "path": "../../skill/skill" },
     { "path": "../../sandbox/sandbox-policy" },
     { "path": "../../interaction/action-cards" },
-    { "path": "../../util/official-bundles" }
+    { "path": "../../util/official-bundles" },
+    { "path": "../../util/lazy-require" }
   ],
   "files": [
     "src/index.ts",

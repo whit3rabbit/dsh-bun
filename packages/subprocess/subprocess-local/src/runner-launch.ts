@@ -28,6 +28,11 @@ const RUNNER_CONTROL_ENV_PREFIXES = ['NODE_', 'TSX_'] as const
  */
 export function spawnRunnerInvocation(): RunnerInvocation {
   if ('pkg' in process) return [process.execPath]
+  if (process.versions.bun !== undefined) {
+    // Bun runs TypeScript itself and cannot preload tsx on Windows. It also drops a `--` that directly follows the
+    // script, so this one keeps the delimiter that callers add before the target.
+    return [process.execPath, fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-subprocess-local/runner')), '--']
+  }
   /* v8 ignore next -- built-artifact smoke imports the emitted JavaScript runner entry;
    * source-unit coverage cannot change import.meta.url. */
   if (extname(fileURLToPath(import.meta.url)) !== '.ts') {
@@ -49,10 +54,8 @@ export function spawnRunnerInvocation(): RunnerInvocation {
 export function runnerInvocationAvailable(invocation: RunnerInvocation = spawnRunnerInvocation()): boolean {
   try {
     if (isAbsolute(invocation[0])) accessSync(invocation[0], fsConstants.X_OK)
-    const entry = invocation.at(-1)
-    if (entry !== undefined && entry !== invocation[0] && isAbsolute(entry)) {
-      accessSync(entry, fsConstants.R_OK)
-    }
+    const entry = invocation.slice(1).findLast(argument => isAbsolute(argument))
+    if (entry !== undefined) accessSync(entry, fsConstants.R_OK)
     return true
   } catch {
     return false
@@ -69,7 +72,6 @@ export function runnerEnvironment(
   selection: string,
   invocation?: RunnerInvocation,
 ): NodeJS.ProcessEnv {
-  const entry = invocation?.at(-1)
   const env = childEnv()
   for (const name of Object.keys(env)) {
     const normalized = name.toUpperCase()
@@ -81,7 +83,7 @@ export function runnerEnvironment(
     ...env,
     [SUBPROCESS_RUNNER_ENV]: selection,
     SYSTEMD_LOG_TARGET: 'null',
-    ...entry?.endsWith('.ts') === true ? { TSX_TSCONFIG_PATH: SOURCE_TSCONFIG_PATH } : {},
+    ...invocation?.some(argument => argument.endsWith('.ts')) === true ? { TSX_TSCONFIG_PATH: SOURCE_TSCONFIG_PATH } : {},
   }
 }
 
