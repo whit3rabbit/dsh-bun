@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="478" viewBox="0 0 960 478" role="img" aria-labelledby="title desc">
+  <title id="title">Windows 11 启动时间与 HTTP 吞吐量</title>
+  <desc id="desc">与上游 Node.js 版本相比，两个 Bun 版本的启动时间更短，吞吐量更高。每组条形从零起算。</desc>
+  <rect width="960" height="478" rx="18" fill="#101c2c"/>
+  <g font-family="Arial, sans-serif" font-size="20" fill="#f3f7ff">
+    <g font-size="16" font-weight="bold" letter-spacing="1.5" fill="#abbdd1">
+      <text x="22" y="38">WINDOWS 11</text>
+      <text x="347" y="38">0</text>
+      <text x="928" y="38" text-anchor="end">与上游相比</text>
+    </g>
+    <path d="M353 50V452 M22 182H930 M22 321H930" stroke="#34465b"/>
+    <g transform="translate(0 60)">
+      <text x="22" y="40" font-size="22" font-weight="bold">命令行启动</text>
+      <text x="22" y="68" fill="#afc0d5" font-size="18">--help</text>
+      <g transform="translate(0 0)" fill="#acbbd2">
+        <text x="335" y="22" text-anchor="end" font-size="18">Node.js</text>
+        <rect x="353" y="6" width="325" height="18" rx="4"/>
+        <text x="691" y="22" fill="#f3f7ff">120 ms</text>
+      </g>
+      <g transform="translate(0 36)" fill="#55dec0">
+        <text x="335" y="22" text-anchor="end" font-size="18">Bun · master</text>
+        <rect x="353" y="6" width="94.79" height="18" rx="4"/>
+        <text x="460.79" y="22" fill="#f3f7ff">35 ms</text>
+        <text x="928" y="23" text-anchor="end" font-size="23" font-weight="bold">−71%</text>
+      </g>
+      <g transform="translate(0 72)" fill="#9eb5ff">
+        <text x="335" y="22" text-anchor="end" font-size="18">Bun · privacy</text>
+        <rect x="353" y="6" width="100.21" height="18" rx="4"/>
+        <text x="466.21" y="22" fill="#f3f7ff">37 ms</text>
+        <text x="928" y="23" text-anchor="end" font-size="23" font-weight="bold">−69%</text>
+      </g>
+    </g>
+    <g transform="translate(0 199)">
+      <text x="22" y="40" font-size="22" font-weight="bold">首次响应</text>
+      <text x="22" y="68" fill="#afc0d5" font-size="18">含身份验证</text>
+      <g transform="translate(0 0)" fill="#acbbd2">
+        <text x="335" y="22" text-anchor="end" font-size="18">Node.js</text>
+        <rect x="353" y="6" width="325" height="18" rx="4"/>
+        <text x="691" y="22" fill="#f3f7ff">2,490 ms</text>
+      </g>
+      <g transform="translate(0 36)" fill="#55dec0">
+        <text x="335" y="22" text-anchor="end" font-size="18">Bun · master</text>
+        <rect x="353" y="6" width="77.01" height="18" rx="4"/>
+        <text x="443.01" y="22" fill="#f3f7ff">590 ms</text>
+        <text x="928" y="23" text-anchor="end" font-size="23" font-weight="bold">−76%</text>
+      </g>
+      <g transform="translate(0 72)" fill="#9eb5ff">
+        <text x="335" y="22" text-anchor="end" font-size="18">Bun · privacy</text>
+        <rect x="353" y="6" width="71.13" height="18" rx="4"/>
+        <text x="437.13" y="22" fill="#f3f7ff">545 ms</text>
+        <text x="928" y="23" text-anchor="end" font-size="23" font-weight="bold">−78%</text>
+      </g>
+    </g>
+    <g transform="translate(0 338)">
+      <text x="22" y="40" font-size="22" font-weight="bold">HTTP 吞吐量</text>
+      <text x="22" y="68" fill="#afc0d5" font-size="18">100 个连接</text>
+      <g transform="translate(0 0)" fill="#acbbd2">
+        <text x="335" y="22" text-anchor="end" font-size="18">Node.js</text>
+        <rect x="353" y="6" width="257.86" height="18" rx="4"/>
+        <text x="623.86" y="22" fill="#f3f7ff">1,690 req/s</text>
+      </g>
+      <g transform="translate(0 36)" fill="#55dec0">
+        <text x="335" y="22" text-anchor="end" font-size="18">Bun · master</text>
+        <rect x="353" y="6" width="305.16" height="18" rx="4"/>
+        <text x="671.16" y="22" fill="#f3f7ff">2,000 req/s</text>
+        <text x="928" y="23" text-anchor="end" font-size="23" font-weight="bold">+18%</text>
+      </g>
+      <g transform="translate(0 72)" fill="#9eb5ff">
+        <text x="335" y="22" text-anchor="end" font-size="18">Bun · privacy</text>
+        <rect x="353" y="6" width="325" height="18" rx="4"/>
+        <text x="691" y="22" fill="#f3f7ff">2,130 req/s</text>
+        <text x="928" y="23" text-anchor="end" font-size="23" font-weight="bold">+26%</text>
+      </g>
+    </g>
+  </g>
+</svg>
