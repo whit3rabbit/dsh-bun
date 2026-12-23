@@ -1,0 +1,3 @@
+#!/bin/sh
+# The dsh executable contains Bun; this variable makes it act as the plain `bun` command.
+BUN_BE_BUN=1 exec /opt/dsh/dsh "$@"
