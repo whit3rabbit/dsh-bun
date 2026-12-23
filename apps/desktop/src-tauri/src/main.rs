@@ -166,6 +166,9 @@ fn main() {
                 cmd.env("MIMALLOC_PURGE_DELAY", "0");
                 // Start web profile in headless mode (no external browser spawn, port 0 for OS-assigned port)
                 cmd.args(["web", "--no-open", "--port", "0"]);
+                // The engine stops when this pipe closes, which also happens when the shell crashes or is killed.
+                cmd.env("DSH_EXIT_WITH_STDIN", "1");
+                cmd.stdin(std::process::Stdio::piped());
                 cmd.stdout(std::process::Stdio::piped());
                 cmd.stderr(std::process::Stdio::inherit());
 

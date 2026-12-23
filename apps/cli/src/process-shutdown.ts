@@ -3,6 +3,35 @@
 /** Maximum grace allowed for the application tree to dispose before process exit. */
 export const PROCESS_SHUTDOWN_TIMEOUT_MS = 5_000
 
+/**
+ * Read and remove `DSH_EXIT_WITH_STDIN=1`, which a launcher that holds the other end of stdin sets so that this process
+ * stops when the launcher does. Child processes must not inherit it, because their stdin is often closed from the start.
+ * @param env - Environment to read and change, before it is copied for plugins.
+ * @returns whether the launcher asked for it.
+ */
+export function takeExitWithStdin(env: NodeJS.ProcessEnv): boolean {
+  const requested = env.DSH_EXIT_WITH_STDIN === '1'
+  delete env.DSH_EXIT_WITH_STDIN
+  return requested
+}
+
+/**
+ * Call back once when stdin closes. The operating system closes it even when the launcher crashes or is killed.
+ * @param stdin - Stream whose other end the launcher holds; its data is discarded.
+ * @param onClosed - Called at most once.
+ */
+export function onStdinClosed(stdin: NodeJS.ReadableStream, onClosed: () => void): void {
+  let closed = false
+  const close = (): void => {
+    if (closed) return
+    closed = true
+    onClosed()
+  }
+  stdin.on('end', close)
+  stdin.on('error', close)
+  stdin.resume()
+}
+
 /** Process-exit controller shared by normal completion and Unix signal handlers. */
 export interface ProcessShutdown {
   /** Start or join graceful disposal before allowing natural completion with `code`. */
