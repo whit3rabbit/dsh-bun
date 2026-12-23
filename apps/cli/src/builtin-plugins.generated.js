@@ -1,5 +1,6 @@
 // Auto-generated builtin plugin registry for standalone Bun builds
-export const BUILTIN_PLUGINS: Record<string, () => Promise<unknown>> = {
+/* oxlint-disable typescript/no-unsafe-return -- The loaded modules are consumed as unknown. */
+export const BUILTIN_PLUGINS = {
   '@deepseek-ai/cordis-plugin-timer': () => import('@deepseek-ai/cordis-plugin-timer'),
   '@deepseek-ai/dsh-acp': () => import('@deepseek-ai/dsh-acp'),
   '@deepseek-ai/dsh-acp-app': () => import('@deepseek-ai/dsh-acp-app'),
@@ -95,6 +96,7 @@ export const BUILTIN_PLUGINS: Record<string, () => Promise<unknown>> = {
   '@deepseek-ai/dsh-client-ui-settings': () => import('@deepseek-ai/dsh-client-ui-settings'),
   '@deepseek-ai/dsh-client-ui-settings-account': () => import('@deepseek-ai/dsh-client-ui-settings-account'),
   '@deepseek-ai/dsh-client-ui-settings-agent-loop': () => import('@deepseek-ai/dsh-client-ui-settings-agent-loop'),
+  '@deepseek-ai/dsh-client-ui-settings-endpoints': () => import('@deepseek-ai/dsh-client-ui-settings-endpoints'),
   '@deepseek-ai/dsh-client-ui-settings-general': () => import('@deepseek-ai/dsh-client-ui-settings-general'),
   '@deepseek-ai/dsh-client-ui-settings-models': () => import('@deepseek-ai/dsh-client-ui-settings-models'),
   '@deepseek-ai/dsh-client-ui-settings-session-log': () => import('@deepseek-ai/dsh-client-ui-settings-session-log'),
@@ -289,7 +291,7 @@ export const BUILTIN_PLUGINS: Record<string, () => Promise<unknown>> = {
 }
 
 /* oxlint-disable typescript/no-require-imports -- Bun object loaders need synchronous exports for require() consumers. */
-export const BUILTIN_MODULES: Record<string, () => Record<string, unknown>> = {
+export const BUILTIN_MODULES = {
   '@deepseek-ai/cordis': () => require('../../../vendor/cordis/src/index.ts'),
   '@deepseek-ai/cordis-plugin-group': () => require('../../../vendor/group/src/index.ts'),
   '@deepseek-ai/cordis-plugin-include': () => require('../../../vendor/include/src/index.ts'),
@@ -443,6 +445,7 @@ export const BUILTIN_MODULES: Record<string, () => Record<string, unknown>> = {
   '@deepseek-ai/dsh-client-ui-settings': () => require('../../../packages/client/ui-settings/src/index.ts'),
   '@deepseek-ai/dsh-client-ui-settings-account': () => require('../../../packages/client/ui-settings-account/src/index.ts'),
   '@deepseek-ai/dsh-client-ui-settings-agent-loop': () => require('../../../packages/client/ui-settings-agent-loop/src/index.ts'),
+  '@deepseek-ai/dsh-client-ui-settings-endpoints': () => require('../../../packages/client/ui-settings-endpoints/src/index.ts'),
   '@deepseek-ai/dsh-client-ui-settings-general': () => require('../../../packages/client/ui-settings-general/src/index.ts'),
   '@deepseek-ai/dsh-client-ui-settings-models': () => require('../../../packages/client/ui-settings-models/src/index.ts'),
   '@deepseek-ai/dsh-client-ui-settings-session-log': () => require('../../../packages/client/ui-settings-session-log/src/index.ts'),
@@ -826,4 +829,4 @@ export const BUILTIN_MODULES: Record<string, () => Record<string, unknown>> = {
   '@deepseek-ai/schemastery': () => require('../../../vendor/schemastery/src/index.ts'),
 }
 
-/* oxlint-enable typescript/no-require-imports */
+/* oxlint-enable typescript/no-require-imports, typescript/no-unsafe-return */

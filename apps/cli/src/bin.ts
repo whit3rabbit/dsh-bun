@@ -9,6 +9,7 @@
 import { getDshRuntimeVersion, loadLayeredEnv, StartupError } from '@deepseek-ai/dsh-app-boot'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { parseDshArgs } from './args.ts'
+import { takeExitWithStdin } from './process-shutdown.ts'
 import { reportStartupFailure } from './startup-diagnostics.ts'
 import type { RunProfileOptions } from './profile-boot.ts'
 
@@ -43,6 +44,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<void> {
       process.exitCode = invocation.exitCode
       return
     case 'profile': {
+      const exitWithStdin = takeExitWithStdin(process.env)
       const { runProfile } = await import('./profile-boot.ts')
       try {
         await runProfile({
@@ -51,6 +53,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<void> {
           fromDefaultProfile: invocation.fromDefaultProfile,
           patchFiles: invocation.patches,
           args: invocation.args,
+          exitWithStdin,
           ...profileOptions,
         })
       } catch (error) {
@@ -92,7 +95,7 @@ if (import.meta.main) {
   const run = selection === undefined
     ? runCli()
     : import('@deepseek-ai/dsh-subprocess-local/runner').then(module => module.runSelectedSubprocessRunner(selection))
-  run.catch((err) => {
+  run.catch((err: unknown) => {
     console.error(err)
     process.exit(1)
   })

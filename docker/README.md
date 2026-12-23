@@ -1,0 +1,70 @@
+# Docker images
+
+Web UI images for `linux/amd64` and `linux/arm64`, published to [`followthewhit3rabbit/dsh-bun`](https://hub.docker.com/r/followthewhit3rabbit/dsh-bun).
+
+| Tag | Branch | Contents |
+|---|---|---|
+| `latest` | `master` | Web UI, bash, git, curl, OpenSSH client, ripgrep, `bun` and `bunx` |
+| `privacy` | `privacy` | The same, with DeepSeek telemetry off |
+| `latest-browser`, `privacy-browser` | as above | Adds headless Chromium and the Playwright MCP browser tools |
+
+Each release also has a fixed tag without the leading `v`, such as `0.3.0-rc.4-bun1.5.0-privacy` or `0.3.0-rc.4-bun1.5.0-privacy-browser`.
+
+## Run
+
+```sh
+docker run -d --name dsh -p 127.0.0.1:3080:3080 -v dsh-home:/home/dsh -v "$PWD:/workspace" followthewhit3rabbit/dsh-bun
+docker logs dsh
+```
+
+Open the `http://localhost:3080/?token=…` address from the log. The token changes at each start, and a browser stays signed in for 30 days. Anyone with the address can run commands in the container, so keep it private.
+
+`/home/dsh` holds sessions, credentials and settings; `/workspace` is the project the agent works in. The container runs as user 1000. On Linux, a mounted project must be writable by that user.
+
+The arguments select what runs:
+
+```sh
+docker run --rm -it followthewhit3rabbit/dsh-bun bash
+docker run --rm -e DEEPSEEK_API_KEY -v "$PWD:/workspace" followthewhit3rabbit/dsh-bun headless "run the tests"
+docker run -d -p 127.0.0.1:3080:3080 followthewhit3rabbit/dsh-bun --patch /workspace/extra.yml
+```
+
+## Reach it from another machine
+
+dsh answers only for `localhost` and the names you list. Put an HTTPS proxy in front, or mount a certificate and pass `--tls-cert` and `--tls-key`:
+
+```sh
+docker run -d -p 3080:3080 -v dsh-home:/home/dsh -v "$PWD/certs:/certs:ro" \
+  -e DSH_PUBLIC_URL=https://dsh.example:3080/ -e DSH_TRUSTED_HOSTS=dsh.example \
+  followthewhit3rabbit/dsh-bun --tls-cert /certs/chain.pem --tls-key /certs/key.pem
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DSH_PUBLIC_URL` | `http://localhost:3080/` | Address printed in the log. Set it when you publish another port. |
+| `DSH_TRUSTED_HOSTS` | none | Host names browsers may use, separated by spaces. |
+| `DSH_PERMISSION_MODE` | `workspace-write` | `read-only`, `workspace-write` or `danger-full-access`. |
+
+## Sandbox
+
+Shell commands are confined with Landlock, which needs Linux 5.13 or later on the host and no extra Docker privileges. Without it dsh refuses shell commands. On such a host, `DSH_PERMISSION_MODE=danger-full-access` leaves the container as the only boundary and also turns off approval prompts.
+
+Chromium runs without its own sandbox, because Docker's default seccomp profile blocks the namespaces it needs. A page that breaks out of Chromium could read the files of the container's user, including saved credentials. Use the plain tags when you do not need a browser. All sessions share one browser.
+
+## Limits
+
+- There is no Node.js or Python. For MCP servers documented with `npx`, use `bunx`. To add packages, build an image `FROM followthewhit3rabbit/dsh-bun` and switch to `USER root` for the installation.
+- The PTC preset and the workflow tool do not work in the compiled executable, inside or outside Docker.
+
+## Build
+
+```sh
+docker build --build-arg RELEASE_TAG=<release tag> --target slim -t dsh-bun docker
+docker/test/smoke.sh dsh-bun slim
+```
+
+This needs a release that contains `dsh-runtime-*.tar.gz`. To build from source, run `bun run build:linux-runtime`, unpack the bundle for your architecture from `dist/linux-runtime` into a directory, and add `--build-context bundle=<directory>` instead of the build argument.
+
+The sandbox check fails for amd64 images on Apple silicon, because the emulation does not provide Landlock.
+
+[`docker.yml`](../.github/workflows/docker.yml) publishes after each release. It needs the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`. Run it by hand with a release tag to rebuild that release on current Debian packages.

@@ -3,7 +3,7 @@
 #
 # Disables DeepSeek login/account UI, notification polling, Feishu contact form,
 # chat import, session-log UI, product telemetry, connector recommendations,
-# npm/npmmirror registry probing, and DeepSeek onboarding. Any row can be
+# npm/npmmirror registry probing, and the DeepSeek Models page and onboarding. Any row can be
 # re-enabled in a later patch layer or --patch overlay.
 
 - id: desktop-product-telemetry
@@ -34,6 +34,12 @@
   config:
     registryProbeEnabled: false
 
+# A vendor-neutral Models page takes the official one's place in Settings. The
+# two share a section id, so re-enabling the official page also needs
+# `ui-settings-endpoints` disabled.
 - id: ui-settings-models
-  config:
-    credentialOnboarding: false
+  disabled: true
+
+- insert:
+    - id: ui-settings-endpoints
+      name: '@deepseek-ai/dsh-client-ui-settings-endpoints'

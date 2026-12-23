@@ -4,7 +4,6 @@
   "description": "Default capability for DeepSeek Harness desktop",
   "windows": ["main"],
   "permissions": [
-    "core:default",
-    "shell:default"
+    "core:default"
   ]
 }

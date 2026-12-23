@@ -1,0 +1,190 @@
+name: Docker images
+
+# Builds the images from a release's runtime bundles, tests each on its own architecture and publishes them to Docker
+# Hub. Pull requests build the bundles from source and publish nothing.
+on:
+  workflow_call:
+    inputs:
+      tag_name:
+        description: "Release tag to package"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag to package again, for example to pick up Debian security updates"
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - docker/**
+      - scripts/package-linux-runtime.ts
+      - scripts/package-native-system.ts
+      - .github/workflows/docker.yml
+
+concurrency:
+  group: docker-${{ inputs.tag_name || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  DSH_TELEMETRY_DISABLED: '1'
+  # The Docker Hub account has a different name from the GitHub one. DOCKERHUB_USERNAME must be this account.
+  IMAGE: docker.io/followthewhit3rabbit/dsh-bun
+
+jobs:
+  bundle:
+    name: Bundles from source
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run build:linux-runtime
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-runtime
+          path: dist/linux-runtime
+          retention-days: 1
+          compression-level: 0
+
+  image:
+    name: ${{ matrix.variant }} (${{ matrix.arch }})
+    needs: bundle
+    if: ${{ !cancelled() && needs.bundle.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [slim, browser]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            os: ubuntu-24.04
+            triple: x86_64-unknown-linux-gnu
+          - arch: arm64
+            os: ubuntu-24.04-arm
+            triple: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    env:
+      # The `secrets` context is not available in `if`.
+      DOCKERHUB_USERNAME: ${{ github.event_name != 'pull_request' && secrets.DOCKERHUB_USERNAME || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Download the bundles built from source
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-runtime
+          path: linux-runtime
+
+      - name: Unpack the bundle for this architecture
+        if: github.event_name == 'pull_request'
+        run: mkdir bundle && tar -xzf "linux-runtime/dsh-runtime-${{ matrix.triple }}.tar.gz" -C bundle
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker
+          target: ${{ matrix.variant }}
+          build-args: RELEASE_TAG=${{ inputs.tag_name }}
+          build-contexts: ${{ github.event_name == 'pull_request' && 'bundle=bundle' || '' }}
+          load: true
+          tags: dsh-bun:test
+
+      - name: Test
+        run: docker/test/smoke.sh dsh-bun:test ${{ matrix.variant }}
+
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Uses the tested layers from the builder's cache. zstd makes the executable about 20% smaller than gzip.
+      - name: Push without a tag
+        id: push
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker
+          target: ${{ matrix.variant }}
+          build-args: RELEASE_TAG=${{ inputs.tag_name }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ inputs.tag_name }}
+            org.opencontainers.image.licenses=MIT
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,compression=zstd,compression-level=19,force-compression=true
+
+      - name: Record the digest
+        if: env.DOCKERHUB_USERNAME != ''
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: mkdir digests && touch "digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@v4
+        if: env.DOCKERHUB_USERNAME != ''
+        with:
+          name: digests-${{ matrix.variant }}-${{ matrix.arch }}
+          path: digests
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish tags
+    needs: image
+    if: ${{ !cancelled() && needs.image.result == 'success' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+    steps:
+      - name: Report missing credentials
+        if: env.DOCKERHUB_USERNAME == ''
+        run: echo "::warning::The images passed their tests but were not published. Add the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets, then run this workflow for the release tag."
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: env.DOCKERHUB_USERNAME != ''
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: env.DOCKERHUB_USERNAME != ''
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v4
+        if: env.DOCKERHUB_USERNAME != ''
+        with:
+          pattern: digests-*
+
+      # All four images passed, so a tag never offers an architecture or variant that failed.
+      - name: Tag
+        if: env.DOCKERHUB_USERNAME != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag_name }}
+        run: |
+          set -euo pipefail
+          case "$RELEASE_TAG" in
+            *-privacy) moving=privacy; track='endswith("-privacy")' ;;
+            *) moving=latest; track='endswith("-privacy") | not' ;;
+          esac
+          names=("${RELEASE_TAG#v}")
+          # Packaging an older release again must not move the tag back.
+          newest="$(gh release list -R "$GITHUB_REPOSITORY" -L 100 --json tagName,publishedAt --jq "map(select(.tagName | $track)) | max_by(.publishedAt).tagName")"
+          if [[ "$RELEASE_TAG" == "$newest" ]]; then names+=("$moving"); fi
+          for variant in slim browser; do
+            suffix=''
+            if [[ "$variant" == browser ]]; then suffix=-browser; fi
+            args=()
+            for name in "${names[@]}"; do args+=(-t "$IMAGE:$name$suffix"); done
+            for digest in digests-"$variant"-*/*; do args+=("$IMAGE@sha256:$(basename "$digest")"); done
+            docker buildx imagetools create "${args[@]}"
+          done

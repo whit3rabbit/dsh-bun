@@ -20,16 +20,16 @@ async function runVerification() {
   })
 
   const urlPromise = new Promise<string>((resolve) => {
-    proc.stdout.on('data', (chunk) => {
+    proc.stdout.on('data', (chunk: Buffer) => {
       const text = chunk.toString()
       output += text
       process.stdout.write(text)
       const match = /dsh web:\s*(http:\/\/127\.0\.0\.1:\d+\/\?token=[^\s]+)/.exec(text)
-      if (match) {
+      if (match?.[1]) {
         resolve(match[1])
       }
     })
-    proc.stderr.on('data', (chunk) => {
+    proc.stderr.on('data', (chunk: Buffer) => {
       process.stderr.write(chunk)
     })
   })
@@ -48,7 +48,7 @@ async function runVerification() {
     if (!cookie) {
       throw new Error('Failed to obtain authentication cookie from server')
     }
-    const cookieHeader = cookie.split(';')[0]
+    const cookieHeader = cookie.split(';', 1).join()
     console.log(`[+] Authenticated cookie: ${cookieHeader}`)
 
     // Helper to call RPC
@@ -107,7 +107,7 @@ async function runVerification() {
     // 5. Test pluginInventory/list
     console.log('\n[5] Testing RPC: pluginInventory/list...')
     const pluginsResult = await rpcCall('pluginInventory/list')
-    console.log('pluginInventory/list result count:', pluginsResult.ok ? pluginsResult.value?.length : 'error')
+    console.log('pluginInventory/list result count:', pluginsResult.ok ? (pluginsResult.value as unknown[]).length : 'error')
     if (!pluginsResult.ok) {
       throw new Error(`pluginInventory/list failed: ${JSON.stringify(pluginsResult.error)}`)
     }
@@ -125,13 +125,13 @@ async function runVerification() {
     // 7. Test directoryPicker/pick with abort
     console.log('\n[7] Testing RPC: directoryPicker/pick resolution...')
     const abortCtrl = new AbortController()
-    setTimeout(() => abortCtrl.abort(), 100)
+    setTimeout(() => { abortCtrl.abort() }, 100)
     try {
       const pickPromise = rpcCall('directoryPicker/pick', {})
       // Wait a short bit or let it resolve/reject
       const pickResult = await Promise.race([
         pickPromise,
-        new Promise(r => setTimeout(() => r({ ok: true, note: 'dialog opened' }), 500)),
+        new Promise(r => setTimeout(() => { r({ ok: true, note: 'dialog opened' }) }, 500)),
       ])
       console.log('directoryPicker/pick result:', JSON.stringify(pickResult))
       console.log('[+] directoryPicker/pick resolved successfully without gateway errors!')
@@ -151,7 +151,7 @@ async function runVerification() {
   }
 }
 
-runVerification().catch((err) => {
+runVerification().catch((err: unknown) => {
   console.error('\n[-] Verification failed:', err)
   process.exit(1)
 })

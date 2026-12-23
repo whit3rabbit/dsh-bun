@@ -36,8 +36,8 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
 import { DSH_LAUNCH_ENVIRONMENT_KEY, type LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { provideCmdline, type AppReady } from '@deepseek-ai/dsh-cmdline'
-import { createProcessShutdown, type ProcessShutdown } from './process-shutdown.ts'
-import { BUILTIN_MODULES, BUILTIN_PLUGINS } from './builtin-plugins.generated.ts'
+import { createProcessShutdown, onStdinClosed, type ProcessShutdown } from './process-shutdown.ts'
+import { BUILTIN_MODULES, BUILTIN_PLUGINS } from './builtin-plugins.generated.js'
 import { registerBuiltinModules } from './builtin-modules.ts'
 
 const isCompiled = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined' && !basename(process.execPath).toLowerCase().startsWith('bun')
@@ -97,7 +97,7 @@ function getInstallAnchor(): string {
     for (const candidate of candidates) {
       if (existsSync(candidate)) {
         try {
-          const pkg = JSON.parse(readFileSync(candidate, 'utf8'))
+          const pkg = JSON.parse(readFileSync(candidate, 'utf8')) as { name?: string }
           if (pkg.name?.startsWith('@deepseek-ai/')) return candidate
         } catch {}
       }
@@ -297,6 +297,8 @@ export interface RunProfileOptions {
   args: readonly string[]
   /** Application-owned package runtime, scoped to plugin package operations. */
   packageManager?: ProfileContext['packageManager']
+  /** Stop as on SIGTERM when stdin closes, for a launcher that holds its other end. */
+  exitWithStdin?: boolean
 }
 
 /**
@@ -370,6 +372,10 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     // complete; SIGINT is a user interrupt and reports 130.
     process.on('SIGTERM', () => { interrupt(0) })
     process.on('SIGINT', () => { interrupt(130) })
+    if (options.exitWithStdin === true) {
+      // A second interrupt would cut short the shutdown a signal to both processes already started.
+      onStdinClosed(process.stdin, () => { if (!signalShutdown.signal.aborted) interrupt(0) })
+    }
     installFailLoud(NAME, process, async () => {
       await app.current?.fiber.dispose()
     })
@@ -397,13 +403,15 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     ensurePackageRootIndices(join(resolveDshHome(), 'node_modules'))
     const ctx = await boot(NAME, rootConfig, readProfilePatches(NAME, profileContext, composed.profile), async (hostCtx) => {
       app.current = hostCtx
-      if (hostCtx.loader?.builtins) {
-        Object.assign(hostCtx.loader.builtins, BUILTIN_PLUGINS)
+      // A caller-provided context can have no Loader, or a partial one without `builtins`.
+      const builtins = hostCtx.get('loader')?.builtins
+      if (builtins) {
+        Object.assign(builtins, BUILTIN_PLUGINS)
         // The CLI package cannot resolve every manifest (dsh-file-reference is nested behind another plugin),
         // so BUILTIN_PLUGINS omits some; typert-loader needs them all because the executable has no package directories.
         if (isCompiled) {
           for (const [specifier, load] of Object.entries(BUILTIN_MODULES)) {
-            if (specifier.endsWith('/typert')) hostCtx.loader.builtins[specifier] ??= load
+            if (specifier.endsWith('/typert')) builtins[specifier] ??= load
           }
         }
       }

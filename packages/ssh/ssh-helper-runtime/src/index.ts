@@ -18,10 +18,11 @@ export async function runSshHelperRuntime(): Promise<void> {
   const nativeManifest = join(dirname(process.execPath), 'native', 'system', 'package.json')
   statSync(nativeManifest)
   const platformPackage = `@deepseek-ai/node-addon-system-${process.platform}-${process.arch}/package.json`
-  const registerFn = (nodeModule as any).registerHooks ?? (nodeModule as any).register
-  if (typeof registerFn === 'function') {
-    registerFn({
-      resolve(specifier: string, context: any, nextResolve: any) {
+  // Bun has no `registerHooks`, although Node's types declare it unconditionally.
+  const registerHooks = Reflect.get(nodeModule, 'registerHooks') as typeof nodeModule.registerHooks | undefined
+  if (registerHooks !== undefined) {
+    registerHooks({
+      resolve(specifier, context, nextResolve) {
         if (specifier === platformPackage) return { url: pathToFileURL(nativeManifest).href, shortCircuit: true }
         return nextResolve(specifier, context)
       },

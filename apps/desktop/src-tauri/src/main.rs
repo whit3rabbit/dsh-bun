@@ -5,7 +5,8 @@ use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::webview::NewWindowResponse;
+use tauri::{Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 fn target_triple() -> &'static str {
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "gnu"))]
@@ -79,15 +80,51 @@ fn find_sidecar_path() -> Result<PathBuf, String> {
     ))
 }
 
+/// Whether a link may leave the app. Other schemes can start local programs or open local files.
+fn opens_outside(url: &tauri::Url) -> bool {
+    matches!(url.scheme(), "http" | "https" | "mailto")
+}
+
 fn main() {
     let sidecar_child: Arc<Mutex<Option<std::process::Child>>> = Arc::new(Mutex::new(None));
     let sidecar_child_exit = sidecar_child.clone();
     let sidecar_child_window = sidecar_child.clone();
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_shell::init())
+        .on_page_load(|_webview, _payload| {
+            // WebKit treats the redirect after the token exchange as cross-site, because the splash
+            // page started it, and omits the SameSite=Strict login cookie: the sign-in page opens.
+            // One reload started by the engine's own page sends the cookie.
+            #[cfg(target_os = "macos")]
+            {
+                static RELOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if _payload.event() == tauri::webview::PageLoadEvent::Finished
+                    && _payload.url().scheme() == "http"
+                    && !RELOADED.swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
+                    let _ = _webview.eval("window.location.replace('/')");
+                }
+            }
+        })
         .setup(move |app| {
             let app_handle = app.handle().clone();
+
+            // The config sets `create: false`, because only a window built here can handle new-window requests. Without a
+            // handler, links do nothing on macOS. Do not register tauri-plugin-shell: its page script cancels clicks on
+            // `target="_blank"` links and then calls a command that the page has no permission for.
+            WebviewWindowBuilder::from_config(&app_handle, &app.config().app.windows[0])?
+                .on_new_window(move |url, _features| {
+                    if opens_outside(&url) {
+                        // The replacement, tauri-plugin-opener, would be another dependency for this one call.
+                        #[allow(deprecated)]
+                        if let Err(err) = tauri_plugin_shell::open::open(None, url.as_str(), None) {
+                            eprintln!("[Tauri Desktop] Could not open a link in the default browser: {}", err);
+                        }
+                    }
+                    NewWindowResponse::Deny
+                })
+                .build()?;
+
             let sidecar_child_setup = sidecar_child.clone();
 
             let show_error = |handle: &tauri::AppHandle, msg: String| {
@@ -125,10 +162,23 @@ fn main() {
                 } else if let Some(parent) = sidecar_path.parent() {
                     cmd.current_dir(parent);
                 }
+                // Linux packages install the sidecar in /usr/bin and its files in /usr/lib, where it cannot find them by
+                // itself: it reads ripgrep from the working directory and native modules through NODE_PATH.
+                if cfg!(target_os = "linux") {
+                    if let Ok(files) = app_handle.path().resource_dir().map(|dir| dir.join("binaries")) {
+                        if files.is_dir() {
+                            cmd.env("NODE_PATH", files.join("node_modules"));
+                            cmd.current_dir(&files);
+                        }
+                    }
+                }
                 cmd.env("DSH_DESKTOP", "1");
                 cmd.env("MIMALLOC_PURGE_DELAY", "0");
                 // Start web profile in headless mode (no external browser spawn, port 0 for OS-assigned port)
                 cmd.args(["web", "--no-open", "--port", "0"]);
+                // The engine stops when this pipe closes, which also happens when the shell crashes or is killed.
+                cmd.env("DSH_EXIT_WITH_STDIN", "1");
+                cmd.stdin(std::process::Stdio::piped());
                 cmd.stdout(std::process::Stdio::piped());
                 cmd.stderr(std::process::Stdio::inherit());
 
@@ -215,4 +265,24 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::opens_outside;
+
+    #[test]
+    fn only_web_and_mail_links_leave_the_app() {
+        for (url, expected) in [
+            ("https://example.com/a", true),
+            ("http://localhost:3000/", true),
+            ("mailto:someone@example.com", true),
+            ("about:blank", false),
+            ("file:///etc/hosts", false),
+            ("javascript:alert(1)", false),
+            ("vscode://file/etc/hosts", false),
+        ] {
+            assert_eq!(opens_outside(&url.parse().unwrap()), expected, "{url}");
+        }
+    }
 }

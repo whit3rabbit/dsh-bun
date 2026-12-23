@@ -604,6 +604,8 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     async execute(args: unknown, exec: ToolRunContext): Promise<JsonValue> {
       const violations = validate(args)
       if (violations.length > 0) throw new ToolArgsError(violations)
+      // Without the assertion, the TypeScript compiler that the TypeRT analyzer uses reports TS2321 (excessive stack depth).
+      // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- Bun's checker does not need it.
       return userExecute(args as InferArgs<S>, exec) as Promise<JsonValue>
     },
   }

@@ -561,7 +561,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
     child.stdout.on('end', () => { passthrough.push(null) })
     const stream = ndJsonStream(
       Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-      Readable.toWeb(passthrough) as ReadableStream<Uint8Array>,
+      Readable.toWeb(passthrough) as object as ReadableStream<Uint8Array>,
     )
     const updates: SessionNotification['update'][] = []
     const clientApp = createAcpClientApp({ name: 'dsh-built-acp-profile' })

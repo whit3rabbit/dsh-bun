@@ -9,7 +9,7 @@ import { expect, onTestFinished } from 'vitest'
 usePinnedBrowserLanguages('en-US')
 
 const it = createClientTest({
-  roster: webApp.without(['@deepseek-ai/dsh-client-ui-settings-models']),
+  roster: webApp.without(['@deepseek-ai/dsh-client-ui-settings-endpoints']),
 }, { mount: true })
 
 function Section() { return null }

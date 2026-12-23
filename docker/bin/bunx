@@ -1,0 +1,2 @@
+#!/bin/sh
+BUN_BE_BUN=1 exec /opt/dsh/dsh x "$@"

@@ -16,6 +16,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { auditStartupEntries } from '@deepseek-ai/dsh-app-boot'
@@ -125,6 +126,13 @@ try {
  * ships its own page and carries no dist) boots without one.
  */
 function resolveDistIndex(): string {
+  // A compiled executable embeds its own page beside this module. It comes first because the directories below include
+  // the working directory, which may hold a page from an unreviewed repository.
+  if (import.meta.url.startsWith('file:')) {
+    const embedded = fileURLToPath(new URL('./web-dist/index.html', import.meta.url))
+    if (existsSync(embedded)) return embedded
+  }
+
   const candidates: string[] = []
   try {
     const require = createRequire(import.meta.url)
@@ -141,6 +149,7 @@ function resolveDistIndex(): string {
     join(execDir, '..', 'binaries', 'web-dist', 'index.html'),
     join(execDir, '..', 'web-dist', 'index.html'),
     join(execDir, '..', 'Resources', 'web-dist', 'index.html'),
+    join(execDir, '..', 'Resources', 'binaries', 'web-dist', 'index.html'),
     join(execDir, 'apps', 'web', 'dist', 'index.html'),
     join(execDir, '..', 'apps', 'web', 'dist', 'index.html'),
     join(cwd, 'apps', 'web', 'dist', 'index.html'),
@@ -283,7 +292,7 @@ export function apply(ctx: Context, config: Config): void {
         for (const entry of entries) console.log(`${entry.label}: ${entry.url}`)
       }
       // Give the event loop 1 tick to settle, then purge initialization memory
-      setTimeout(async () => {
+      const trimMemory = async (): Promise<void> => {
         const globalBun = (globalThis as unknown as { Bun?: { gc?: (sync?: boolean) => void } }).Bun
         if (typeof globalBun !== 'undefined' && typeof globalBun.gc === 'function') {
           globalBun.gc(true) // Synchronous JSC GC + mimalloc heap sweep
@@ -299,7 +308,8 @@ export function apply(ctx: Context, config: Config): void {
             kernel32.close()
           } catch {}
         }
-      }, 1500)
+      }
+      setTimeout(() => { void trimMemory() }, 1500)
       const entry = entries.find(entry => entry.open)
       if (handoffBrowser && entry !== undefined) {
         console.log('dsh web: opening the default browser; pass --no-open to disable')

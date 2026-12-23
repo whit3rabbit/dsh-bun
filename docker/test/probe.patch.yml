@@ -1,0 +1,4 @@
+- insert:
+    - id: docker-probe
+      name: '@fixture/docker-probe'
+      required: true

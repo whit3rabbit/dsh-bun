@@ -1,9 +1,12 @@
-import { execSync } from 'node:child_process'
+import { execFileSync, execSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { compileBinary } from './compile-binary.ts'
 import { isExcludedPackage } from './excluded-assets.ts'
+import { pruneNativeModules } from './package-linux-runtime.ts'
+import { copyTargetRipgrep } from './target-ripgrep.ts'
 
 interface PkgJson {
   name?: string
@@ -52,46 +55,6 @@ function copyClientPlugins(targetDir: string, rootDir: string): number {
   return count
 }
 
-function findRipgrepBinary(rootDir: string, isWin: boolean): string | undefined {
-  const rgName = isWin ? 'rg.exe' : 'rg'
-
-  // 1. Search in node_modules for @vscode ripgrep prebuilts
-  try {
-    const bunModules = join(rootDir, 'node_modules', '.bun')
-    if (existsSync(bunModules)) {
-      for (const entry of readdirSync(bunModules)) {
-        if (entry.includes('ripgrep')) {
-          const checkBin = join(bunModules, entry, 'node_modules', '@vscode')
-          if (existsSync(checkBin)) {
-            for (const sub of readdirSync(checkBin)) {
-              const full = join(checkBin, sub, 'bin', rgName)
-              if (existsSync(full)) return full
-            }
-          }
-        }
-      }
-    }
-  } catch {}
-
-  const standardPaths = [
-    join(rootDir, 'node_modules', '@vscode', 'ripgrep', 'bin', rgName),
-    join(rootDir, 'node_modules', '@vscode', isWin ? 'ripgrep-win32-x64' : 'ripgrep-linux-x64', 'bin', rgName),
-  ]
-  for (const p of standardPaths) {
-    if (existsSync(p)) return p
-  }
-
-  // 2. Check system PATH
-  const pathDirs = (process.env.PATH ?? '').split(isWin ? ';' : ':')
-  for (const dir of pathDirs) {
-    if (!dir) continue
-    const candidate = join(dir, rgName)
-    if (existsSync(candidate)) return candidate
-  }
-
-  return undefined
-}
-
 function getTargetTriple(): string {
   if (process.env.TARGET_TRIPLE) {
     return process.env.TARGET_TRIPLE.trim()
@@ -135,20 +98,16 @@ function main(): void {
   const scriptDir = dirname(fileURLToPath(import.meta.url))
   const root = resolve(scriptDir, '..')
 
-  // 1. Generate Typert manifests so host builtins resolve companion manifests
-  console.log('[1/6] Generating Typert manifests...')
-  execSync('bun scripts/generate-typert.ts', { cwd: root, stdio: 'inherit' })
-
-  // 2. Build client plugin packages
-  console.log('[2/6] Building client packages (78 plugins)...')
+  // 1. Generate Typert manifests, which host builtins also resolve, and build client plugin packages
+  console.log('[1/5] Generating Typert manifests and building client packages...')
   execSync('bun scripts/build-client-packages.ts', { cwd: root, stdio: 'inherit' })
 
-  console.log('[2.5/6] Regenerating builtin plugins registry...')
+  console.log('[1.5/5] Regenerating builtin plugins registry...')
   execSync('bun scripts/generate-builtin-registry.ts', { cwd: root, stdio: 'inherit' })
 
   // 2. Build apps/web
   console.log('[2/5] Building Web UI frontend (apps/web)...')
-  execSync('bun run --cwd apps/web build', { cwd: root, stdio: 'inherit' })
+  execSync('bun run --bun --cwd apps/web build', { cwd: root, stdio: 'inherit' })
 
   // 3. Resolve target triple
   const triple = getTargetTriple()
@@ -163,14 +122,9 @@ function main(): void {
   mkdirSync(binariesDir, { recursive: true })
   const sidecarPath = join(binariesDir, sidecarName)
 
-  // 4. Compile standalone sidecar binary (supports optional Ahead-Of-Time bytecode via BUN_AOT=1)
-  const targetFlag = process.env.BUN_TARGET ? `--target=${process.env.BUN_TARGET}` : ''
-  const aotFlag = process.env.BUN_AOT === '1' ? '--bytecode --format=esm' : ''
-  console.log(`[4/5] Compiling Bun standalone sidecar binary to ${sidecarPath} ${aotFlag} ${targetFlag}...`)
-  execSync(`bun build apps/cli/src/bin.ts --compile ${aotFlag} ${targetFlag} --outfile "${sidecarPath}"`, {
-    cwd: root,
-    stdio: 'inherit',
-  })
+  // 4. Compile standalone sidecar binary
+  console.log(`[4/5] Compiling Bun standalone sidecar binary to ${sidecarPath}...`)
+  compileBinary(sidecarPath, process.env.BUN_TARGET)
 
   // 4b. Optional Executable Compression (Release Only)
   if (process.env.COMPRESS_BINARY === '1') {
@@ -221,23 +175,27 @@ function main(): void {
   }
 
   // Bundle single ripgrep executable adjacent to binaries so glob/grep search works 100% out of the box
-  const rgSource = findRipgrepBinary(root, isWindows)
   const rgName = isWindows ? 'rg.exe' : 'rg'
-  if (rgSource) {
-    console.log(`[+] Bundling ripgrep from: ${rgSource}`)
-    safeCp(rgSource, join(binariesDir, rgName))
-    safeCp(rgSource, join(distDir, rgName))
-    if (isWindows) {
-      const installedDir = join(homedir(), 'AppData', 'Local', 'DeepSeek Harness (Bun Edition)')
-      if (existsSync(installedDir)) {
-        try {
-          safeCp(rgSource, join(installedDir, rgName))
-          console.log(`[+] Updated installed ripgrep binary in ${installedDir}`)
-        } catch {}
-      }
+  const rgPath = join(binariesDir, rgName)
+  console.log(`[+] Bundling ripgrep for ${triple}`)
+  copyTargetRipgrep(root, triple, [rgPath, join(distDir, rgName)])
+  if (isWindows) {
+    const installedDir = join(homedir(), 'AppData', 'Local', 'DeepSeek Harness (Bun Edition)')
+    if (existsSync(installedDir)) {
+      try {
+        safeCp(rgPath, join(installedDir, rgName))
+        console.log(`[+] Updated installed ripgrep binary in ${installedDir}`)
+      } catch {}
     }
-  } else {
-    console.warn('[!] Ripgrep binary not found; glob/grep tools will search system PATH')
+  }
+
+  // The executable loads these packages from disk; without them no message can be sent. Start empty: an earlier build for
+  // another platform would otherwise ship too.
+  console.log('[+] Installing native modules beside the sidecar...')
+  rmSync(join(binariesDir, 'node_modules'), { recursive: true, force: true })
+  execFileSync('bun', ['scripts/package-native-system.ts', binariesDir, distDir], { cwd: root, stdio: 'inherit' })
+  if (triple.includes('linux')) {
+    pruneNativeModules(join(binariesDir, 'node_modules'), triple.startsWith('aarch64') ? 'linux-arm64' : 'linux-x64')
   }
 
   // 5. Copy web-dist adjacent to binaries so the sidecar is 100% self-contained

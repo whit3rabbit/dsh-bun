@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "binaries/web-dist/": "binaries/web-dist/",
+      "binaries/rg.exe": "binaries/rg.exe",
+      "binaries/node_modules/": "node_modules/"
+    }
+  }
+}

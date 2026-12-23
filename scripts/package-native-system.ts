@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { ensurePackageRootIndices } from '../packages/boot/app-boot/src/package-indices.ts'
 
-const [, platform = process.platform, targetArch = process.arch] = (process.env.BUN_TARGET ?? '').split('-')
+const [, targetPlatform = process.platform, targetArch = process.arch] = (process.env.BUN_TARGET ?? '').split('-')
+// Bun names the same system `windows` in a compile target and `win32` in an install filter.
+const platform = targetPlatform === 'windows' ? 'win32' : targetPlatform
 const arch = targetArch === 'aarch64' ? 'arm64' : targetArch
 const dependencies: Record<string, string> = {}
 for (const [file, names] of [
@@ -12,11 +14,15 @@ for (const [file, names] of [
   ['packages/api/terminal-controller/package.json', ['@xterm/headless', '@xterm/addon-serialize']],
   ['packages/attachment/attachment-local/package.json', ['sharp']],
 ] as const) {
-  const manifest = JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'))
-  for (const name of names) dependencies[name] = manifest.dependencies[name]
+  const manifest = JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')) as { dependencies: Record<string, string> }
+  for (const name of names) {
+    const version = manifest.dependencies[name]
+    if (version === undefined) throw new Error(`${file} does not declare ${name}`)
+    dependencies[name] = version
+  }
 }
-if (platform !== 'win32' && platform !== 'windows') {
-  const manifest = JSON.parse(readFileSync(new URL(`../native/system/packages/${platform}-${arch}/package.json`, import.meta.url), 'utf8'))
+if (platform !== 'win32') {
+  const manifest = JSON.parse(readFileSync(new URL(`../native/system/packages/${platform}-${arch}/package.json`, import.meta.url), 'utf8')) as { name: string; version: string }
   dependencies[manifest.name] = manifest.version
 }
 {

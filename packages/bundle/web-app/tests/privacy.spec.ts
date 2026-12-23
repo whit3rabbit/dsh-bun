@@ -2,17 +2,12 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
-import { applyEntryPatches, parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
+import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { expect, it } from 'vitest'
 
 /** Read a bundle patch file the way the loader parses it. */
 function patches(file: string) {
-  return parseEntryYaml(readFileSync(resolve(fileURLToPath(new URL('..', import.meta.url)), file), 'utf8')) as Array<{
-    id?: string
-    disabled?: unknown
-    config?: Record<string, unknown>
-    insert?: Array<{ id?: string; config?: Record<string, unknown> }>
-  }>
+  return parseEntryYaml(readFileSync(resolve(fileURLToPath(new URL('..', import.meta.url)), file), 'utf8')) as PatchOptions[]
 }
 
 /** All rows inserted by the shipped `web-app` bundle. */
@@ -32,12 +27,12 @@ it('disables DeepSeek, telemetry, notification, recommendation, and probing rows
     { id: 'plugin-recommendations', disabled: true },
     { id: 'client-ui-plugin-recommendations', disabled: true },
     { id: 'ui-plugin-manager', config: { registryProbeEnabled: false } },
-    { id: 'ui-settings-models', config: { credentialOnboarding: false } },
+    { id: 'ui-settings-models', disabled: true },
+    { insert: [{ id: 'ui-settings-endpoints', name: '@deepseek-ai/dsh-client-ui-settings-endpoints' }] },
   ])
 
   const rows = webAppRows()
-  const rowIds = new Set(rows.map(row => row.id))
-  for (const entry of privacy) expect(rowIds.has(entry.id)).toBe(true)
+  for (const { id } of privacy) if (id !== undefined) expect(rows.some(row => row.id === id)).toBe(true)
 
   const configured = applyEntryPatches(rows, privacy, (message) => { throw new Error(message) }).data
   for (const id of [
@@ -49,11 +44,12 @@ it('disables DeepSeek, telemetry, notification, recommendation, and probing rows
     'ui-settings-session-log',
     'plugin-recommendations',
     'client-ui-plugin-recommendations',
+    'ui-settings-models',
   ]) {
     expect(configured.find(row => row.id === id)?.disabled).toBe(true)
   }
   expect(configured.find(row => row.id === 'ui-plugin-manager')?.config).toEqual({ registryProbeEnabled: false })
-  expect(configured.find(row => row.id === 'ui-settings-models')?.config).toEqual({ credentialOnboarding: false })
+  expect(configured.find(row => row.id === 'ui-settings-endpoints')?.disabled).toBeUndefined()
 })
 
 it('lets a later patch layer turn rows back on', () => {

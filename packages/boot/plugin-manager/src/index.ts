@@ -30,7 +30,7 @@ import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS } from 
 import type {} from '@deepseek-ai/dsh-hmr'
 import type { ProfileContext, ProfileManifest, RuntimeResolution } from '@deepseek-ai/dsh-app-boot'
 import type { PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
-import { bundleManifest, defaultPackageManager, readProfileRegistry, registryArguments, runProfilePnpm, saveManifest, viewProfilePackage } from './operations.ts'
+import { bundleManifest, defaultPackageManager, readProfileRegistry, registryArguments, removalRegistryArguments, runProfilePnpm, saveManifest, viewProfilePackage } from './operations.ts'
 import { classifyInstallFailure } from './install-failure.ts'
 import { officialBundleInstallTarget } from './official-install-target.ts'
 import { dependencySpec, InvalidInstallSpecError, parseInstallSpec, pinnedGitOrigin, type ParsedInstallSpec } from './install-spec.ts'
@@ -252,6 +252,8 @@ function printedError(printed: string): string {
   try { parsed = JSON.parse(printed || 'null') }
   catch { return '' /* not JSON: nothing pnpm printed as a refusal */ }
   const error = typeof parsed === 'object' && parsed !== null ? (parsed as { error?: unknown }).error : undefined
+  // `bun info` prints `{ error: message }`, naming no code.
+  if (typeof error === 'string') return error
   if (typeof error !== 'object' || error === null) return ''
   const { code, message } = error as { code?: unknown; message?: unknown }
   return [code, message].filter((part): part is string => typeof part === 'string').join('  ')
@@ -1271,10 +1273,9 @@ export class PluginManager extends TypertRemoteService {
         return bundle.installed
       })
       if (!installed) return
-      // `pnpm remove` takes no `--registry` option; the generic configuration flag sets the same setting. A package
-      // installed before this process started is removed with the registry an installation asks first.
-      const registry = this.installedFrom.has(name) ? this.installedFrom.get(name) : this.configuredRegistries.registry
-      result.packageResult = await this.runPnpm(['remove', name, ...typeof registry === 'string' ? [`--config.registry=${registry}`] : []])
+      // A package installed before this process started is removed with the registry an installation asks first.
+      const registry = this.installedFrom.has(name) ? this.installedFrom.get(name) ?? null : this.configuredRegistries.registry
+      result.packageResult = await this.runPnpm(['remove', name, ...removalRegistryArguments(this.profile.packageManager ?? { command: this.pnpmCommand }, registry)])
       if (result.packageResult.exitCode !== 0 || result.packageResult.timedOut === true) {
         throw new Error(result.packageResult.output)
       }

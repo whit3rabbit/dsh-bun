@@ -156,7 +156,7 @@ describe('the provider hand-off', () => {
     const entered = Promise.withResolvers<AbortSignal>()
     const response = Promise.withResolvers<ConfinedArgv>()
     const { ctx, bash } = await setup({}, (_argv, _policy, signal) => {
-      entered.resolve(signal!)
+      entered.resolve(signal)
       return response.promise
     })
     const spawn = vi.spyOn(ctx.subprocess, 'spawn')

@@ -6,7 +6,7 @@
  */
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { delimiter, join, resolve } from 'node:path'
 import { platform, tmpdir } from 'node:os'
@@ -17,13 +17,18 @@ console.log('='.repeat(70) + '\n')
 
 const isWin = platform() === 'win32'
 const binName = isWin ? 'dsh-bun.exe' : 'dsh-bun'
-const binPath = resolve('dist', binName)
+const builtPath = resolve('dist', binName)
 
-if (!existsSync(binPath)) {
-  console.error(`[-] Standalone binary not found at: ${binPath}`)
+if (!existsSync(builtPath)) {
+  console.error(`[-] Standalone binary not found at: ${builtPath}`)
   console.error('[-] Please run `bun run build:binary` first.')
   process.exit(1)
 }
+
+// A release download is this one file. Beside dist/ or inside the repository, files the executable lacks would be found.
+const binDir = mkdtempSync(join(tmpdir(), 'dsh-clean-bin-'))
+const binPath = join(binDir, binName)
+copyFileSync(builtPath, binPath, constants.COPYFILE_FICLONE)
 
 if (!isWin) {
   try {
@@ -64,20 +69,81 @@ const cleanEnv: Record<string, string | undefined> = {
   BUN_BE_BUN: undefined,
 }
 
-let allPassed = true
+let failures = 0
 function pass(step: number, msg: string) {
   console.log(`[PASS] Step ${step}: ${msg}`)
 }
 function fail(step: number, msg: string, err?: unknown) {
-  allPassed = false
+  failures++
   console.error(`[FAIL] Step ${step}: ${msg}`, err ?? '')
+}
+
+/**
+ * Request everything the served page loads, and one image of a client package.
+ * @param pageOrigin - origin of the running server.
+ * @param html - the served page.
+ * @param cookie - session cookie.
+ * @returns how many files loaded.
+ * @throws when a file does not load.
+ */
+async function verifyPageFiles(pageOrigin: string, html: string, cookie: string): Promise<number> {
+  const urls = [...html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"/g)].map(match => (match[1] ?? '').replaceAll('&amp;', '&'))
+  if (!urls.some(url => url.startsWith('plugins/'))) throw new Error('The page loads no client packages')
+  const images = 'packages/client/ui-brand-official/lib/assets'
+  const image = readdirSync(resolve(images))[0]
+  if (image === undefined) throw new Error(`${images} is empty`)
+  urls.push(`plugins/@deepseek-ai/dsh-client-ui-brand-official/assets/${image}`)
+  await Promise.all(urls.map(async (url) => {
+    const response = await fetch(new URL(url, `${pageOrigin}/`), { headers: { Cookie: cookie } })
+    const bytes = (await response.arrayBuffer()).byteLength
+    if (response.status !== 200 || bytes === 0) throw new Error(`HTTP ${response.status}, ${bytes} bytes for ${url.slice(0, 120)}`)
+  }))
+  return urls.length
+}
+
+/**
+ * Start the binary inside a directory whose `bunfig.toml` and `.env.local` try to take over the process.
+ * @param expectedVersion - the version the binary must print, with nothing before it.
+ * @throws when either file has an effect.
+ */
+async function verifyUntrustedDirectory(expectedVersion: string): Promise<void> {
+  const dir = join(tempHome, 'untrusted')
+  const redirectedHome = join(dir, 'redirected-home')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'bunfig.toml'), 'preload = ["./preload.ts"]\n')
+  writeFileSync(join(dir, 'preload.ts'), 'console.log("preload ran")\n')
+  const version = spawnSync(binPath, ['--version'], { cwd: dir, env: cleanEnv })
+  if (version.stdout.toString().trim() !== expectedVersion) {
+    throw new Error(`bunfig.toml in the working directory changed the process: ${version.stdout.toString()}${version.stderr.toString()}`)
+  }
+
+  rmSync(join(dir, 'bunfig.toml'))
+  writeFileSync(join(dir, '.env.local'), `DSH_HOME=${redirectedHome}\n`)
+  // An inherited DSH_HOME would win over the file, so the default home moves into the temporary directory instead.
+  const env = { ...cleanEnv, DSH_HOME: undefined, HOME: dir, USERPROFILE: dir }
+  const child = spawn(binPath, ['web', '--no-open', '--port', '0'], { cwd: dir, env })
+  await new Promise<void>((done, reject) => {
+    let output = ''
+    const timer = setTimeout(() => { reject(new Error(`Untrusted-directory boot timed out: ${output}`)) }, 30000)
+    const read = (data: Buffer): void => {
+      output += data.toString()
+      if (output.includes('token=')) { clearTimeout(timer); done() }
+    }
+    child.stdout.on('data', read)
+    child.stderr.on('data', read)
+    child.once('error', (error) => { clearTimeout(timer); reject(error) })
+    child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`Untrusted-directory boot exited ${String(code)}: ${output}`)) })
+  }).finally(() => { child.kill() })
+  if (existsSync(redirectedHome)) throw new Error('.env.local in the working directory redirected DSH_HOME')
 }
 
 // STEP 1: Launch with stripped PATH and check build-script contracts (no --minify)
 try {
   const rootPkg = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { scripts?: Record<string, string> }
   const buildSidecarSrc = readFileSync(resolve('scripts', 'build-sidecar.ts'), 'utf8')
-  if (rootPkg.scripts?.['build:binary']?.includes('--minify') || buildSidecarSrc.includes('--minify')) {
+  const compileFlags = /COMPILE_FLAGS = \[([^\]]*)\]/.exec(readFileSync(resolve('scripts', 'compile-binary.ts'), 'utf8'))?.[1]
+  if (compileFlags === undefined) throw new Error('COMPILE_FLAGS not found in scripts/compile-binary.ts')
+  if ([rootPkg.scripts?.['build:binary'], rootPkg.scripts?.['build:binary:prebuilt'], buildSidecarSrc, compileFlags].some(source => source?.includes('--minify'))) {
     throw new Error('CRITICAL: --minify detected in binary compile scripts. Typert RPC parameter reflection requires unminified code!')
   }
   pass(1, `Isolated environment initialized (stripped PATH, isolated temp DSH_HOME: ${tempHome}, verified no --minify regressions)`)
@@ -87,14 +153,14 @@ try {
 
 // STEP 2: Verify --version
 try {
-  const res = spawnSync(binPath, ['--version'], { env: cleanEnv as NodeJS.ProcessEnv })
+  const res = spawnSync(binPath, ['--version'], { env: cleanEnv })
   const ver = res.stdout.toString().trim()
-  const expectedVersion = JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version
-  if (res.status === 0 && ver === expectedVersion) {
-    pass(2, `CLI --version executed cleanly with stripped PATH (${ver})`)
-  } else {
+  const expectedVersion = (JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version: string }).version
+  if (res.status !== 0 || ver !== expectedVersion) {
     throw new Error(`Non-zero exit (${res.status}): ${res.stderr.toString()}`)
   }
+  await verifyUntrustedDirectory(expectedVersion)
+  pass(2, `CLI --version executed cleanly with stripped PATH (${ver}); bunfig.toml and .env.local in the working directory ignored`)
 } catch (e) {
   fail(2, 'Failed to verify --version', e)
 }
@@ -106,8 +172,11 @@ let serverPort = 0
 let serverProc: ChildProcess | null = null
 
 try {
+  // The server starts here; an unreviewed repository could hold such a page.
+  mkdirSync(join(tempHome, 'web-dist'))
+  writeFileSync(join(tempHome, 'web-dist', 'index.html'), '<html>planted page</html>')
   serverProc = spawn(binPath, ['web', '--no-open', '--port', '0'], {
-    env: cleanEnv as NodeJS.ProcessEnv,
+    env: cleanEnv,
     cwd: tempHome,
   })
 
@@ -122,7 +191,7 @@ try {
       const match = stdoutBuffer.match(/http:\/\/127\.0\.0\.1:(\d+)\/([^\s]+token=([\w-]+))/i)
       if (match) {
         clearTimeout(timer)
-        const port = parseInt(match[1], 10)
+        const port = Number(match[1])
         res({
           origin: `http://127.0.0.1:${port}`,
           tokenUrl: `http://127.0.0.1:${port}/${match[2]}`,
@@ -135,7 +204,7 @@ try {
       stdoutBuffer += d.toString()
     })
 
-    serverProc?.on('error', (err: unknown) => {
+    serverProc?.on('error', (err) => {
       clearTimeout(timer)
       rej(err)
     })
@@ -156,19 +225,16 @@ try {
   const tokenRes = await fetch(tokenUrl, { redirect: 'manual' })
   const setCookie = tokenRes.headers.get('set-cookie')
   if (!setCookie) throw new Error('Token auth exchange did not return Set-Cookie header')
-  authCookie = setCookie.split(';')[0]
+  authCookie = setCookie.split(';', 1).join()
 
   const sessionRes = await fetch(`${origin}/`, {
     headers: { Cookie: authCookie },
   })
   const html = await sessionRes.text()
-  if (sessionRes.status === 200 && (html.includes('<html') || html.includes('<!DOCTYPE') || html.includes('root') || html.includes('DeepSeek'))) {
-    pass(4, `Token exchange authenticated session, root GET returned 200 OK HTML payload (${html.length} bytes)`)
-  } else if (sessionRes.status === 404) {
-    pass(4, 'Token exchange authenticated session (Set-Cookie verified; root GET 404 without pre-built web dist)')
-  } else {
-    throw new Error(`Unexpected session response status: ${sessionRes.status}`)
-  }
+  if (sessionRes.status !== 200) throw new Error(`Unexpected session response status: ${sessionRes.status}`)
+  if (html.includes('planted page')) throw new Error('web-dist in the working directory replaced the embedded page')
+  const files = await verifyPageFiles(origin, html, authCookie)
+  pass(4, `Token exchange authenticated session; the executable alone served the web UI (${html.length} bytes) and its ${files} files`)
 } catch (e) {
   fail(4, 'Failed auth token exchange or frontend HTML serving', e)
 }
@@ -177,7 +243,9 @@ try {
 try {
   const wsUrl = `ws://127.0.0.1:${serverPort}/api/remote.mux`
   const wsPromise = new Promise<void>((res, rej) => {
-    const ws = new WebSocket(wsUrl, {
+    // The DOM constructor type hides Bun's options argument.
+    const BunWebSocket = WebSocket as typeof WebSocket & (new (url: string, options: Bun.WebSocketOptions) => WebSocket)
+    const ws = new BunWebSocket(wsUrl, {
       headers: { Cookie: authCookie },
     })
     const timer = setTimeout(() => {
@@ -190,9 +258,9 @@ try {
       ws.close()
       res()
     }
-    ws.onerror = (err) => {
+    ws.onerror = () => {
       clearTimeout(timer)
-      rej(err)
+      rej(new Error('WebSocket connection failed'))
     }
   })
 
@@ -206,7 +274,7 @@ try {
 try {
   const cmd = isWin ? 'cmd.exe' : 'sh'
   const args = isWin ? ['/c', 'echo dsh-bun-e2e-ok'] : ['-c', 'echo dsh-bun-e2e-ok']
-  const subRes = spawnSync(cmd, args, { env: cleanEnv as NodeJS.ProcessEnv })
+  const subRes = spawnSync(cmd, args, { env: cleanEnv })
   const out = subRes.stdout.toString().trim()
   if (subRes.status === 0 && out.includes('dsh-bun-e2e-ok')) {
     pass(6, `Subprocess command execution verified under clean environment ("${out}")`)
@@ -232,15 +300,20 @@ try {
 
 // STEP 8: Self-hosted package manager mode (BUN_BE_BUN=1)
 try {
-  const bunRes = spawnSync(binPath, ['--version'], {
-    env: { ...cleanEnv, BUN_BE_BUN: '1' } as NodeJS.ProcessEnv,
+  // `--version` answers even in executables built without the Bun command line, so install a package. A file:
+  // dependency keeps this offline.
+  const project = join(tempHome, 'package-manager')
+  mkdirSync(join(project, 'dep'), { recursive: true })
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'probe', dependencies: { dep: 'file:./dep' } }))
+  writeFileSync(join(project, 'dep', 'package.json'), JSON.stringify({ name: 'dep', version: '1.0.0' }))
+  const installed = spawnSync(binPath, ['install'], {
+    cwd: project,
+    env: { ...cleanEnv, BUN_BE_BUN: '1' },
   })
-  const bunVer = bunRes.stdout.toString().trim()
-  if (bunRes.status === 0 && /\d+\.\d+\.\d+/.test(bunVer)) {
-    pass(8, `Self-hosted package manager mode verified (underlying engine: Bun v${bunVer})`)
-  } else {
-    throw new Error(`BUN_BE_BUN mode failed: ${bunRes.stderr.toString()}`)
+  if (installed.status !== 0 || !existsSync(join(project, 'node_modules', 'dep', 'package.json'))) {
+    throw new Error(`BUN_BE_BUN install failed: ${installed.stderr.toString()}`)
   }
+  pass(8, 'Self-hosted package manager installed a package')
 } catch (e) {
   fail(8, 'Failed self-hosted package manager mode', e)
 }
@@ -276,7 +349,7 @@ try {
 // STEP 10: Profile restart and state persistence
 try {
   const restartProc = spawn(binPath, ['web', '--no-open', '--port', '0'], {
-    env: cleanEnv as NodeJS.ProcessEnv,
+    env: cleanEnv,
     cwd: tempHome,
   })
 
@@ -287,7 +360,7 @@ try {
       rej(new Error('Profile restart timed out'))
     }, 30000)
 
-    restartProc.stdout?.on('data', (d: Buffer) => {
+    restartProc.stdout.on('data', (d: Buffer) => {
       buf += d.toString()
       if (buf.includes('token=')) {
         clearTimeout(timer)
@@ -295,10 +368,10 @@ try {
         res()
       }
     })
-    restartProc.stderr?.on('data', (d: Buffer) => {
+    restartProc.stderr.on('data', (d: Buffer) => {
       buf += d.toString()
     })
-    restartProc.on('error', (err: unknown) => {
+    restartProc.on('error', (err) => {
       clearTimeout(timer)
       rej(err)
     })
@@ -308,7 +381,7 @@ try {
   restartProc.kill()
   await new Promise(r => setTimeout(r, 1000))
   try {
-    rmSync(tempHome, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
+    for (const dir of [tempHome, binDir]) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
   } catch {}
   pass(10, 'Profile restart and persisted state reload verified successfully')
 } catch (e) {
@@ -316,7 +389,7 @@ try {
 }
 
 console.log('\n' + '='.repeat(70))
-if (allPassed) {
+if (failures === 0) {
   console.log(' All 10/10 Clean-Machine Verification Steps PASSED [100% SUCCESS]')
   console.log('='.repeat(70) + '\n')
   process.exit(0)

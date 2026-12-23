@@ -235,7 +235,7 @@ describe('SandboxPwshExecutor asynchronous confinement', () => {
       spawn(): never { spawned(); throw new Error('unexpected process allocation') }
     }
     const { executor } = await setup((_argv, _policy, signal) => {
-      entered.resolve(signal!)
+      entered.resolve(signal)
       return response.promise
     }, Subprocess)
     const controller = new AbortController()
