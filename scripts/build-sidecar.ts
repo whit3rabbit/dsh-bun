@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { compileBinary } from './compile-binary.ts'
 import { isExcludedPackage } from './excluded-assets.ts'
+import { copyTargetRipgrep } from './target-ripgrep.ts'
 
 interface PkgJson {
   name?: string
@@ -51,46 +52,6 @@ function copyClientPlugins(targetDir: string, rootDir: string): number {
     } catch {}
   }
   return count
-}
-
-function findRipgrepBinary(rootDir: string, isWin: boolean): string | undefined {
-  const rgName = isWin ? 'rg.exe' : 'rg'
-
-  // 1. Search in node_modules for @vscode ripgrep prebuilts
-  try {
-    const bunModules = join(rootDir, 'node_modules', '.bun')
-    if (existsSync(bunModules)) {
-      for (const entry of readdirSync(bunModules)) {
-        if (entry.includes('ripgrep')) {
-          const checkBin = join(bunModules, entry, 'node_modules', '@vscode')
-          if (existsSync(checkBin)) {
-            for (const sub of readdirSync(checkBin)) {
-              const full = join(checkBin, sub, 'bin', rgName)
-              if (existsSync(full)) return full
-            }
-          }
-        }
-      }
-    }
-  } catch {}
-
-  const standardPaths = [
-    join(rootDir, 'node_modules', '@vscode', 'ripgrep', 'bin', rgName),
-    join(rootDir, 'node_modules', '@vscode', isWin ? 'ripgrep-win32-x64' : 'ripgrep-linux-x64', 'bin', rgName),
-  ]
-  for (const p of standardPaths) {
-    if (existsSync(p)) return p
-  }
-
-  // 2. Check system PATH
-  const pathDirs = (process.env.PATH ?? '').split(isWin ? ';' : ':')
-  for (const dir of pathDirs) {
-    if (!dir) continue
-    const candidate = join(dir, rgName)
-    if (existsSync(candidate)) return candidate
-  }
-
-  return undefined
 }
 
 function getTargetTriple(): string {
@@ -213,23 +174,18 @@ function main(): void {
   }
 
   // Bundle single ripgrep executable adjacent to binaries so glob/grep search works 100% out of the box
-  const rgSource = findRipgrepBinary(root, isWindows)
   const rgName = isWindows ? 'rg.exe' : 'rg'
-  if (rgSource) {
-    console.log(`[+] Bundling ripgrep from: ${rgSource}`)
-    safeCp(rgSource, join(binariesDir, rgName))
-    safeCp(rgSource, join(distDir, rgName))
-    if (isWindows) {
-      const installedDir = join(homedir(), 'AppData', 'Local', 'DeepSeek Harness (Bun Edition)')
-      if (existsSync(installedDir)) {
-        try {
-          safeCp(rgSource, join(installedDir, rgName))
-          console.log(`[+] Updated installed ripgrep binary in ${installedDir}`)
-        } catch {}
-      }
+  const rgPath = join(binariesDir, rgName)
+  console.log(`[+] Bundling ripgrep for ${triple}`)
+  copyTargetRipgrep(root, triple, [rgPath, join(distDir, rgName)])
+  if (isWindows) {
+    const installedDir = join(homedir(), 'AppData', 'Local', 'DeepSeek Harness (Bun Edition)')
+    if (existsSync(installedDir)) {
+      try {
+        safeCp(rgPath, join(installedDir, rgName))
+        console.log(`[+] Updated installed ripgrep binary in ${installedDir}`)
+      } catch {}
     }
-  } else {
-    console.warn('[!] Ripgrep binary not found; glob/grep tools will search system PATH')
   }
 
   // 5. Copy web-dist adjacent to binaries so the sidecar is 100% self-contained
