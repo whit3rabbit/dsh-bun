@@ -45,7 +45,19 @@
 | macOS, Intel | `dsh-bun-x86_64-apple-darwin` | `chmod +x dsh-bun && ./dsh-bun web` |
 | Linux x64 | `dsh-bun-x86_64-unknown-linux-gnu` | `chmod +x dsh-bun && ./dsh-bun web` |
 
-**需要终端、图片附件，或在 Linux 上以沙箱运行命令？** 单独的可执行文件缺少这些功能所需的原生模块，并会拒绝无法放入沙箱的命令。请使用桌面应用、Docker 或发行版提供的 Linux 运行时压缩包。解压 x64 或 ARM64 对应的 `dsh-runtime-<target>.tar.gz`，将 `dsh`、`rg` 和 `node_modules` 保留在同一目录，运行 `./dsh web`。
+**按所需功能选择。** 上面的单个可执行文件上手最快，但缺少部分原生模块：
+
+| 功能 | 单个可执行文件 | [桌面应用](#desktop) | [Docker](#docker) 或 Linux 运行时压缩包 |
+| --- | --- | --- | --- |
+| 终端和图片附件 | 不支持 | 支持 | 支持 |
+| 在 Windows 和 macOS 上以沙箱运行命令 | 支持 | 支持 | 不适用 |
+| 在 Linux 上以沙箱运行命令 | 仅在已安装 `bwrap` 时支持 | 需要 `bwrap` 或 Landlock | 需要 Landlock；压缩包也可使用 `bwrap` |
+
+DSH 会拒绝无法放入沙箱的命令。使用压缩包时，解压 x64 或 ARM64 对应的 `dsh-runtime-<target>.tar.gz`，将 `dsh`、`rg` 和 `node_modules` 保留在同一目录，运行 `./dsh web`。
+
+> **正在使用旧版 Windows `.exe`？请更新。** 在 `v0.3.0-rc.5-bun1.5.0-r2-privacy` 之前，即使选择了沙箱，单个可执行文件也会在没有沙箱的情况下运行命令。
+
+Windows 版 `.exe` 内含沙箱所需的 `koffi` 库，运行时会将其解压到临时文件夹。如果安全软件拦截该文件，以沙箱运行的命令会被拒绝。请允许该文件，将 `BUN_TMPDIR` 设为工作区之外的可用文件夹，或改用桌面应用。
 
 打开终端显示的网址，在**设置 > 模型**中添加提供商并选择模型，然后[打开工作区](docs/user/guide/index.zh.md)。
 
