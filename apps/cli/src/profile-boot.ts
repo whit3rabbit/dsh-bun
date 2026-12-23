@@ -36,7 +36,7 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
 import { DSH_LAUNCH_ENVIRONMENT_KEY, type LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { provideCmdline, type AppReady } from '@deepseek-ai/dsh-cmdline'
-import { createProcessShutdown, type ProcessShutdown } from './process-shutdown.ts'
+import { createProcessShutdown, onStdinClosed, type ProcessShutdown } from './process-shutdown.ts'
 import { BUILTIN_MODULES, BUILTIN_PLUGINS } from './builtin-plugins.generated.js'
 import { registerBuiltinModules } from './builtin-modules.ts'
 
@@ -297,6 +297,8 @@ export interface RunProfileOptions {
   args: readonly string[]
   /** Application-owned package runtime, scoped to plugin package operations. */
   packageManager?: ProfileContext['packageManager']
+  /** Stop as on SIGTERM when stdin closes, for a launcher that holds its other end. */
+  exitWithStdin?: boolean
 }
 
 /**
@@ -372,6 +374,10 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     // complete; SIGINT is a user interrupt and reports 130.
     process.on('SIGTERM', () => { interrupt(0) })
     process.on('SIGINT', () => { interrupt(130) })
+    if (options.exitWithStdin === true) {
+      // A second interrupt would cut short the shutdown a signal to both processes already started.
+      onStdinClosed(process.stdin, () => { if (!signalShutdown.signal.aborted) interrupt(0) })
+    }
     installFailLoud(NAME, process, async () => {
       await app.current?.fiber.dispose()
     })

@@ -10,6 +10,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "DeepSeek Harness",
         "width": 1280,
         "height": 860,
@@ -40,10 +41,5 @@
       "binaries/web-dist/**/*",
       "binaries/rg*"
     ]
-  },
-  "plugins": {
-    "shell": {
-      "open": true
-    }
   }
 }
