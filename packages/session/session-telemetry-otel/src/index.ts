@@ -9,7 +9,6 @@
  * @module @deepseek-ai/dsh-session-telemetry-otel
  */
 
-import { createRequire } from 'node:module'
 import z from '@deepseek-ai/schemastery'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-command-feedback'
@@ -26,6 +25,7 @@ import {
 import { APP_IDENTITY } from '@deepseek-ai/dsh-llm'
 import { collectEnvironment, environmentTelemetryFields } from '@deepseek-ai/dsh-host-environment'
 
+import manifest from '../package.json' with { type: 'json' }
 import { shellEnvironmentAttributes } from './environment.ts'
 import { getOrCreateAnonymousUserId } from '@deepseek-ai/dsh-anonymous-user-id'
 import type { LogExporterOptions, SessionLogProcessorOptions, SessionLogReporter } from '@deepseek-ai/dsh-otel'
@@ -340,12 +340,8 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
       )
     }
     const batchOptions = resolveBatchOptions(config)
-    let version = '0.3.0-rc.4'
-    try {
-      version = (createRequire(import.meta.url)('../package.json') as { version: string }).version
-    } catch {}
     const reporter = ctx.otel.createSessionLogReporter({
-      scope: { name: '@deepseek-ai/dsh-session-telemetry-otel', version },
+      scope: { name: '@deepseek-ai/dsh-session-telemetry-otel', version: manifest.version },
       exporter: { ...config.exporter, url },
       ...(config.processor === undefined ? {} : { processor: config.processor }),
       ...(config.maxRequestBytes === undefined ? {} : { maxRequestBytes: config.maxRequestBytes }),

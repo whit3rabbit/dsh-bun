@@ -63,6 +63,14 @@ describe('ShellEnvRegistry', () => {
     expect(new ShellEnvRegistry(new Context()).collect(execution())).not.toHaveProperty('DSH_NODE_EXECUTABLE')
   })
 
+  it('omits the Node executable inside a standalone Bun executable, which has no node:sea', () => {
+    vi.spyOn(process, 'getBuiltinModule').mockReturnValue(undefined)
+    vi.stubGlobal('Bun', { isStandaloneExecutable: true })
+    try {
+      expect(new ShellEnvRegistry(new Context()).collect(execution())).not.toHaveProperty('DSH_NODE_EXECUTABLE')
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('keeps the Node executable where the runtime answers no single-executable module', () => {
     vi.spyOn(process, 'getBuiltinModule').mockReturnValue(undefined)
     expect(new ShellEnvRegistry(new Context()).collect(execution()).DSH_NODE_EXECUTABLE).toBe(process.execPath)

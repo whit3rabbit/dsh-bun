@@ -49,6 +49,7 @@
     "@deepseek-ai/dsh-session-data-persisted": "workspace:*"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-lazy-require": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "yaml": "^2.4.2"
   }

@@ -4,7 +4,7 @@
  * Usage: `bun scripts/compile-binary.ts <outfile>`
  */
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { stageEmbeddedWeb } from './embedded-web.ts'
@@ -21,8 +21,23 @@ import { stageEmbeddedWeb } from './embedded-web.ts'
  */
 const COMPILE_FLAGS = ['--bytecode', '--format=esm', '--no-compile-autoload-dotenv', '--no-compile-autoload-bunfig']
 
+/** Worker Thread entries. They need their own entry points: a Worker cannot start from a module inside the CLI bundle. */
+const EMBEDDED_WORKERS = [
+  'packages/boot/plugin-market/src/worker.ts',
+  'packages/session/session-persistence-jsonl/src/worker.ts',
+]
+
+/** Files that packages read at run time through `embeddedFile()`. */
+const EMBEDDED_FILES = [
+  'packages/extensions/creation-recommendations/skills',
+  'packages/extensions/plugin-recommendations/skills',
+  'packages/sandbox/sandbox-windows-acl/assets',
+  'packages/skill/skill-office/assets',
+]
+
 /**
- * Compile `apps/cli/src/bin.ts` and embed the built web UI, so the executable serves it with no files beside it.
+ * Compile `apps/cli/src/bin.ts` with its Worker entries and package files, and embed the built web UI, so the
+ * executable serves it with no files beside it.
  * @param outfile - executable path, relative to the repository root or absolute.
  * @param target - Bun cross-compilation target such as `bun-darwin-x64`; the host platform when omitted.
  * @throws when the web UI has not been built or `bun build` fails.
@@ -34,7 +49,11 @@ export function compileBinary(outfile: string, target?: string): void {
     // --asset keeps the directory name, which the Host looks up beside its own module.
     const web = join(staging, 'web-dist')
     stageEmbeddedWeb(root, web)
-    const args = ['build', 'apps/cli/src/bin.ts', '--compile', ...COMPILE_FLAGS, '--asset', web, '--outfile', outfile]
+    for (const path of EMBEDDED_FILES) cpSync(join(root, path), join(staging, path), { recursive: true })
+    const args = [
+      'build', 'apps/cli/src/bin.ts', ...EMBEDDED_WORKERS, '--compile', ...COMPILE_FLAGS,
+      '--asset', web, '--asset', join(staging, 'packages'), '--outfile', outfile,
+    ]
     if (target) args.push(`--target=${target}`)
     const { status, error } = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' })
     if (error) throw error

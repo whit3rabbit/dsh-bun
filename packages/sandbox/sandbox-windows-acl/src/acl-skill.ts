@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
+import { embeddedFile } from '@deepseek-ai/dsh-lazy-require'
 import { BUNDLED_SKILL_RANK, type SkillCandidate, type SkillProvider } from '@deepseek-ai/dsh-skill'
 import { parse as parseYaml } from 'yaml'
 
@@ -42,7 +43,8 @@ function parseSkill(raw: string, path: string): { description: string; content: 
  * @param ctx - Context carrying the skill registry.
  */
 export function registerAclDiagnosisSkill(ctx: Context): void {
-  const packaged = fileURLToPath(new URL(`../assets/${ACL_DIAGNOSIS_SKILL}/`, import.meta.url))
+  const packaged = fileURLToPath(embeddedFile(`packages/sandbox/sandbox-windows-acl/assets/${ACL_DIAGNOSIS_SKILL}/`)
+    ?? new URL(`../assets/${ACL_DIAGNOSIS_SKILL}/`, import.meta.url))
   ctx.effect(function* () {
     const directory = mkdtempSync(join(tmpdir(), 'dsh-acl-skill-'))
     yield async () => { await rm(directory, { recursive: true, force: true }) }

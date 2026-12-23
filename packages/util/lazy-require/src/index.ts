@@ -2,6 +2,7 @@
 
 import { createRequire } from 'node:module'
 import { basename } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 /**
  * Create a successful-result cache around Node's caller-relative `require`.
@@ -23,4 +24,15 @@ export function createLazyRequire<T>(specifier: string, parentURL: string | URL)
     }
     return value
   }
+}
+
+/**
+ * Locate a package file inside a standalone Bun executable. All packages share one module URL there, so a path relative
+ * to `import.meta.url` finds nothing. `scripts/compile-binary.ts` lists the embedded files.
+ * @param path - file or directory path from the repository root.
+ * @returns the embedded location, or `undefined` when packages are ordinary files on disk.
+ */
+export function embeddedFile(path: string): URL | undefined {
+  const { Bun: bun } = globalThis as { Bun?: { isStandaloneExecutable?: boolean; main: string } }
+  return bun?.isStandaloneExecutable === true ? new URL(path, pathToFileURL(bun.main)) : undefined
 }

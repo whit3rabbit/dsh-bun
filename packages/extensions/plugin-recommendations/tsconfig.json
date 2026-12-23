@@ -46,7 +46,8 @@
     },
     {
       "path": "../../interaction/action-cards"
-    }
+    },
+    { "path": "../../util/lazy-require" }
   ],
   "files": [
     "src/index.ts",

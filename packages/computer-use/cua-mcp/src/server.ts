@@ -1,6 +1,5 @@
 /** One MCP connection projected onto one DSH Agent that runs Computer Use programs. @module */
 import { randomUUID } from 'node:crypto'
-import { createRequire } from 'node:module'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
@@ -13,6 +12,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { Server, specTypeSchemas, type CallToolResult, type Tool } from '@modelcontextprotocol/server'
+import manifest from '../package.json' with { type: 'json' }
 import { createConsentAnswerer, type ConsentMode, type ElicitationClient } from './consent.ts'
 import { projectToolResult } from './projection.ts'
 
@@ -152,10 +152,6 @@ function projectProgramTool(definition: ToolDefinition): Tool {
  * @throws Error when the Agent cannot be created; nothing is served then.
  */
 export async function createCuaMcpServer(ctx: Context, options: CuaMcpServerOptions): Promise<CuaMcpServer> {
-  let manifest = { version: '0.3.0-rc.4' }
-  try {
-    manifest = createRequire(import.meta.url)('../package.json') as { version: string }
-  } catch {}
   const { id: agentPreset } = await ctx.agentPresets.resolve()
   const handle = await ctx.agents.create({
     sessionId: brandString<SessionId>(`cua-mcp-${randomUUID()}`),

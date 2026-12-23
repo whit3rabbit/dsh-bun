@@ -34,6 +34,7 @@ import { join } from 'node:path'
 import { tryLockExclusive } from '@deepseek-ai/node-addon-system/flock'
 import { SessionAlreadyOwnedError } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import { tryLockExclusiveBun } from './bun-flock.ts'
 import { acquireLockHandleWin32, releaseLockHandleWin32 } from './win32.ts'
 
 /** Base name of the kernel lock file inside a session's directory. */
@@ -49,6 +50,17 @@ function isLockContention(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException | null)?.code
   // flock(2) reports EAGAIN; some libcs spell it EWOULDBLOCK.
   return code === 'EAGAIN' || code === 'EWOULDBLOCK'
+}
+
+/** Lock through the native addon, or through `bun:ffi` when a standalone executable has no addon beside it. */
+async function lockExclusive(fd: number): Promise<void> {
+  try {
+    await tryLockExclusive(fd)
+  } catch (error: unknown) {
+    const { Bun: bun } = globalThis as { Bun?: { isStandaloneExecutable?: boolean } }
+    if (bun?.isStandaloneExecutable !== true || (error as NodeJS.ErrnoException | null)?.code !== 'MODULE_NOT_FOUND') throw error
+    await tryLockExclusiveBun(fd)
+  }
 }
 
 /**
@@ -91,7 +103,7 @@ export class SessionWriteLease {
       const handle = await open(path, 'w')
       try {
         try {
-          await tryLockExclusive(handle.fd)
+          await lockExclusive(handle.fd)
         } catch (error: unknown) {
           if (isLockContention(error)) throw new SessionAlreadyOwnedError(id)
           throw error

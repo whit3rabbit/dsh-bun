@@ -13,9 +13,9 @@ import { takeExitWithStdin } from './process-shutdown.ts'
 import { reportStartupFailure } from './startup-diagnostics.ts'
 import type { RunProfileOptions } from './profile-boot.ts'
 
-// Ensure packaged / standalone runtime detection works across all packages
+// Packages re-run a packaged executable as their worker. `bun bin.ts` is not one: its executable is Bun itself.
 const proc = process as unknown as { pkg?: unknown }
-if (typeof proc.pkg === 'undefined') {
+if (typeof proc.pkg === 'undefined' && Bun.isStandaloneExecutable) {
   proc.pkg = {}
 }
 
@@ -91,6 +91,13 @@ export async function runCli(options: RunCliOptions = {}): Promise<void> {
 
 /** Run the private process entry this executable was started for, or the public CLI. */
 async function runEntry(): Promise<void> {
+  // dsh-sandbox-local passes this argument. It comes first, because the environment may still hold the selectors of the
+  // command that the runner starts.
+  if (process.platform === 'win32' && process.argv[2] === '--internal-windows-acl-runner') {
+    process.argv.splice(2, 1)
+    await import('@deepseek-ai/dsh-sandbox-windows-acl/runner')
+    return
+  }
   const selection = process.env.DSH_SUBPROCESS_RUNNER
   Reflect.deleteProperty(process.env, 'DSH_SUBPROCESS_RUNNER')
   // The PTC host starts this same executable as its worker and marks it only in the environment, so no argument selects it.

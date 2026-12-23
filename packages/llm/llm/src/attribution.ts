@@ -7,15 +7,11 @@
  * @module @deepseek-ai/dsh-llm/attribution
  */
 
-import { createRequire } from 'node:module'
+import manifest from '../package.json' with { type: 'json' }
 
-// The package's own manifest is the single source of the version so the
-// User-Agent cannot drift from what is published (`./package.json` is an
-// export of this package; the relative path resolves from both `src/` and
-let version = '0.2.1-rc.2'
-try {
-  version = (createRequire(import.meta.url)('../package.json') as { version: string }).version
-} catch {}
+// The package's own manifest is the single source of the version, so the User-Agent cannot drift from what is
+// published. A static import also reaches the standalone executable, which has no manifest file to read.
+const { version } = manifest
 
 /**
  * Static public application identity sent to LLM providers.

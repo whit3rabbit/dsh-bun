@@ -8,10 +8,10 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { LAUNCHER_FAILURE_EXIT } from '@deepseek-ai/node-addon-system/landlock-run'
 import { SANDBOX_UNAVAILABLE, SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
@@ -511,6 +511,18 @@ describe('the windows-acl probe (runner invocation contract)', () => {
     const { sandbox } = await setup({}, { chain: ['windows-acl', 'bwrap'], probeBwrap: () => true, windowsAclRunnerArgs: [] })
     const confined = await sandbox.confine(['true'], RO)
     expect(confined.argv[0]).toBe('bwrap')
+  })
+
+  it('re-runs a standalone Bun executable with the argument its entry reserves for the runner', async () => {
+    const { sandbox } = await setup({}, { chain: ['windows-acl', 'bwrap'], probeWindowsAcl: () => true })
+    vi.stubGlobal('Bun', { isStandaloneExecutable: true })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const { argv } = await sandbox.confine(['cmd', '--', 'x'], RO)
+    expect(argv.slice(0, 3)).toEqual([process.execPath, '--internal-windows-acl-runner', '--workspace'])
+    expect(argv.slice(-4)).toEqual(['--', 'cmd', '--', 'x'])
+    // The entry spells the argument itself: importing it from here would load this package on every start.
+    const entry = readFileSync(new URL('../../../../apps/cli/src/bin.ts', import.meta.url), 'utf8')
+    expect(entry).toContain(`process.argv[2] === '${String(argv[1])}'`)
   })
 
   it('prefers the built lib/runner.js entry when the resolved file exists', async () => {
