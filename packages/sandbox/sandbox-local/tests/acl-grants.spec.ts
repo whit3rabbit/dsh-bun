@@ -54,6 +54,7 @@ vi.mock('@deepseek-ai/dsh-sandbox-windows-acl', () => {
   }
   return {
     registerAclDiagnosisSkill: vi.fn(),
+    isKoffiAvailable: () => true,
     AclWriteGrant: MockAclWriteGrant,
     isTempRootInsideWorkspace: (workspaceRoot: string, tempRoot: string) => {
       const workspace = realpathSync.native(workspaceRoot)
