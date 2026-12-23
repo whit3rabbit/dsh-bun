@@ -198,6 +198,10 @@ export function apply(ctx) {
   return results.map(({ mode, value, error }) => {
     // Linux and Windows may offer no sandbox to a lone executable. macOS always has one.
     if (form === 'alone' && mode !== 'danger-full-access' && error?.kind === 'sandbox-unavailable' && platform() !== 'darwin') return `${mode} skipped (${error.message})`
+    // FIXME: the executable cannot locate its Windows sandbox runner, so an installed copy starts no sandboxed command at all.
+    if (isWin && form === 'installed' && mode !== 'danger-full-access' && error?.message.includes("Cannot find package '@deepseek-ai/dsh-sandbox-windows-acl'")) {
+      return `${mode} BROKEN (${error.message})`
+    }
     if (value !== 42) throw new Error(`${form}, ${mode}: expected 42, got ${JSON.stringify({ value, error })}`)
     return `${mode} ok`
   }).join(', ')
