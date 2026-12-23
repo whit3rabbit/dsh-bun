@@ -97,6 +97,9 @@ export class RemoteStreamMuxServer {
    */
   handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, peer: PeerScope): void {
     this.server.handleUpgrade(req, socket, head, (websocket) => {
+      // `ws` throws an unhandled 'error' as an uncaught exception, also from a socket refused below, which stays open
+      // until its closing handshake ends.
+      websocket.on('error', () => { websocket.terminate() })
       const release = bindPeer(websocket, peer)
       if (release === undefined) return
       const alive = (): void => { this.missedHeartbeats.set(websocket, 0) }
@@ -195,7 +198,6 @@ class RemoteStreamMuxConnection {
   async run(): Promise<void> {
     const closed = new Promise<void>((resolve) => {
       this.socket.once('close', resolve)
-      this.socket.once('error', () => { this.socket.terminate() })
       this.socket.on('pong', this.alive)
       this.socket.on('message', (data, isBinary) => {
         this.alive()

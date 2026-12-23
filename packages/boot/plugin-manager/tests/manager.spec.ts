@@ -1243,7 +1243,7 @@ it('removes a package with the registry it was installed from, so pnpm verifies 
   onTestFinished(() => { pnpm.mockRestore() })
   expect(await manager.installBundle('mirrored', { enabled: false, registry: corp })).toMatchObject({ application: 'applied' })
   expect(await manager.removeBundle('mirrored')).toMatchObject({ application: 'applied' })
-  expect(pnpm.mock.calls.at(-1)?.[1]).toEqual(['remove', 'mirrored', `--config.registry=${corp}`])
+  expect(pnpm.mock.calls.at(-1)?.[1]).toEqual(['remove', 'mirrored', `--registry=${corp}`])
   // A failed installation records no registry, and a failed removal keeps the recorded one for the retry.
   pnpm.mockResolvedValueOnce({ exitCode: 1, output: 'failed', truncated: false, logPath: join(dir, 'pnpm.log') })
   expect(await manager.installBundle('failing', { enabled: false, registry: corp })).toMatchObject({ application: 'failed' })
@@ -1251,7 +1251,7 @@ it('removes a package with the registry it was installed from, so pnpm verifies 
   pnpm.mockResolvedValueOnce({ exitCode: 1, output: 'remove failed', truncated: false, logPath: join(dir, 'pnpm.log') })
   expect(await manager.removeBundle('mirrored')).toMatchObject({ application: 'failed' })
   expect(await manager.removeBundle('mirrored')).toMatchObject({ application: 'applied' })
-  expect(pnpm.mock.calls.at(-1)?.[1]).toEqual(['remove', 'mirrored', `--config.registry=${corp}`])
+  expect(pnpm.mock.calls.at(-1)?.[1]).toEqual(['remove', 'mirrored', `--registry=${corp}`])
   // A package this manager did not install is removed with the registry an installation asks first.
   bundle('mirrored', [])
   const manifest = readProfileManifest('test', dir)
@@ -1604,8 +1604,8 @@ it('asks the registries in turn while one is unreachable or stale, and names the
   answers(manifest)
   expect(await manager.inspect('dsh-x')).toEqual({ status: 'accepted', kind: 'registry', name: 'dsh-x', version: '1.0.0', bundle: true, registry: MIRROR })
   expect(asked(0)).toEqual([null, MIRROR])
-  expect(read).toHaveBeenCalledWith(dir, { command: 'pnpm', timeoutMs: 1000 })
-  expect(view).toHaveBeenLastCalledWith(expect.any(String), 'dsh-x', { command: 'pnpm', fields: ['name', 'version', 'description', 'dsh'], timeoutMs: 1000, registry: MIRROR })
+  expect(read).toHaveBeenCalledWith(dir, { command: 'bun', timeoutMs: 1000 })
+  expect(view).toHaveBeenLastCalledWith(expect.any(String), 'dsh-x', { command: 'bun', fields: ['name', 'version', 'description', 'dsh'], timeoutMs: 1000, registry: MIRROR })
   // pnpm prints a refusal as JSON on stdout with nothing on stderr: it is read the same way, and the reason is its message.
   view.mockResolvedValueOnce({ exitCode: 1, stdout: '{\n  "error": {\n    "code": "ERR_PNPM_META_FETCH_FAIL",\n    "message": "GET https://registry.npmjs.org/dsh-x: fetch failed"\n  }\n}\n', stderr: '', timedOut: false })
   answers(manifest)
@@ -1637,10 +1637,15 @@ it('asks the registries in turn while one is unreachable or stale, and names the
   view.mockImplementationOnce(async () => { controller.abort(); return { exitCode: 1, stdout: '', stderr: 'ECONNRESET\n', timedOut: false } })
   expect(await manager.inspect('dsh-x', {}, controller.signal)).toMatchObject({ status: 'refused', problem: 'network', registries: [null] })
   expect(asked(10)).toEqual([null])
+  // Bun prints a refusal's message without a code; a mirror without the version is passed over the same way.
+  view.mockResolvedValueOnce({ exitCode: 1, stdout: '{ "error": "No matching version found", "version": "dsh-x@^1" }\n', stderr: '', timedOut: false })
+  answers(manifest)
+  expect(await manager.inspect('dsh-x@^1')).toMatchObject({ status: 'accepted', registry: MIRROR })
+  expect(asked(11)).toEqual([null, MIRROR])
   // The other forms ask no registry and carry the one the install starts with.
   expect(await manager.inspect('github:acme/dsh-remote', { registry: MIRROR })).toEqual({ status: 'accepted', kind: 'git', bundle: null, registry: MIRROR, host: 'github.com' })
   expect(await manager.inspect('github:acme/dsh-remote')).toEqual({ status: 'accepted', kind: 'git', bundle: null, registry: null, host: 'github.com' })
-  expect(view).toHaveBeenCalledTimes(11)
+  expect(view).toHaveBeenCalledTimes(13)
 })
 
 it('keeps pnpm\'s own registry alone when it names a private one, or cannot be read', async () => {
@@ -1692,7 +1697,7 @@ it('installs from the next registry after one is unreachable, restoring the file
   ])
   // Each attempt streams as its own run, the command line naming the registry it asked.
   expect(new Set(chunks.map(chunk => chunk.jobId)).size).toBe(2)
-  expect(chunks.at(-1)).toMatchObject({ requestId, argv: ['pnpm', 'add', 'fallen', `--registry=${MIRROR}`], exitCode: 0 })
+  expect(chunks.at(-1)).toMatchObject({ requestId, argv: ['bun', 'add', 'fallen', `--registry=${MIRROR}`], exitCode: 0 })
 })
 
 it('does not ask the next registry after the manager terminated a silent run', async () => {
@@ -2234,7 +2239,7 @@ it('installs the removed version again when the target fails to install', async 
   expect(pnpm.mock.calls.map(call => call[1])).toEqual([
     // The update starts at the registry the package came from; a 404 there may be a mirror not yet synced, so pnpm's
     // own registry is asked too before the installation gives up.
-    ['remove', 'extra', `--config.registry=${MIRROR}`], ['add', 'extra@1.2.0', '--save-exact', `--registry=${MIRROR}`], ['add', 'extra@1.2.0', '--save-exact'],
+    ['remove', 'extra', `--registry=${MIRROR}`], ['add', 'extra@1.2.0', '--save-exact', `--registry=${MIRROR}`], ['add', 'extra@1.2.0', '--save-exact'],
     ['add', 'extra@1.1.0', '--save-exact', `--registry=${MIRROR}`],
   ])
   expect(readProfileManifest('test', dir).dependencies?.extra).toBe('1.1.0')

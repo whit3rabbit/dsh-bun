@@ -553,6 +553,25 @@ describe('Remote stream mux server Peer binding', () => {
     expect(opened).not.toHaveBeenCalled()
   })
 
+  it('contains a protocol error on a socket refused because its Peer scope is disposed', async () => {
+    const peer = await fixturePeer()
+    await peer.dispose()
+    const closing = vi.spyOn(WebSocket.prototype, 'close')
+    try {
+      const open: RemoteStreamOpener = async (_endpoint, _payload, _uplink, _peer, control) => waitForAbort(control.signal)
+      const entry = await startMux(open, 2_000, 262_144, true, peer)
+      const client = new WebSocket(entry.url)
+      await once(client, 'close')
+      expect(closing.mock.calls[0]).toEqual([1001, 'peer left'])
+      const refused = closing.mock.contexts[0] as WebSocket
+      expect(refused).not.toBe(client)
+      // An EventEmitter throws an 'error' event nobody listens to, which would end the Host process.
+      expect(() => refused.emit('error', new Error('fixture malformed frame'))).not.toThrow()
+    } finally {
+      closing.mockRestore()
+    }
+  })
+
   it('hands the admitted Peer to every opener and closes the socket when its scope is disposed', async () => {
     const peer = await fixturePeer()
     const seen: PeerScope[] = []
