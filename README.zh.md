@@ -27,7 +27,7 @@
 | macOS, Intel | `dsh-bun-x86_64-apple-darwin` | `chmod +x dsh-bun && ./dsh-bun web` |
 | Linux x64 | `dsh-bun-x86_64-unknown-linux-gnu` | `chmod +x dsh-bun && ./dsh-bun web` |
 
-**需要终端、图片附件，或在 Linux、Windows 上以沙箱运行命令？** 单独的可执行文件缺少这些功能所需的原生模块，并会拒绝无法放入沙箱的命令。请使用桌面应用、Docker 或发行版提供的 Linux 运行时压缩包。解压 x64 或 ARM64 对应的 `dsh-runtime-<target>.tar.gz`，将 `dsh`、`rg` 和 `node_modules` 保留在同一目录，运行 `./dsh web`。
+**需要终端、图片附件，或在 Linux 上以沙箱运行命令？** 单独的可执行文件缺少这些功能所需的原生模块，并会拒绝无法放入沙箱的命令。请使用桌面应用、Docker 或发行版提供的 Linux 运行时压缩包。解压 x64 或 ARM64 对应的 `dsh-runtime-<target>.tar.gz`，将 `dsh`、`rg` 和 `node_modules` 保留在同一目录，运行 `./dsh web`。
 
 打开终端显示的网址，在**设置 > 模型**中添加提供商并选择模型，然后[打开工作区](docs/user/guide/index.zh.md)。
 
