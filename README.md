@@ -170,6 +170,17 @@ The server maintains the standard socket upgrade lifecycle contract (`server.emi
 
 ---
 
+## 🐳 Docker
+
+```bash
+docker run -d --name dsh -p 127.0.0.1:3080:3080 -v dsh-home:/home/dsh -v "$PWD:/workspace" whit3rabbit/dsh-bun
+docker logs dsh   # prints the login address
+```
+
+Images for x64 and ARM64, with `privacy` and `-browser` (headless Chromium) variants: see [docker/README.md](./docker/README.md).
+
+---
+
 ## 📦 Quickstart
 
 ### Prerequisites

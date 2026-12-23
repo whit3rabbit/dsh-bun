@@ -1,0 +1,5 @@
+#!/bin/sh
+# Print the container's first address.
+set -eu
+addresses=$(hostname -i)
+echo "${addresses%% *}"
