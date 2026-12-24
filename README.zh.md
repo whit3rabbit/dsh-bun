@@ -28,7 +28,7 @@
 | 可选插件包 | 将可选连接器、IM 集成、侧边栏浏览器及会发起外发请求的实验性插件包移至按需安装，并从打包产物中排除（仍可通过后续补丁层重新启用或手动安装）。 |
 | 桌面页面策略（CSP） | 在 Tauri 桌面应用中，页面仅允许从自身和环回地址加载脚本、样式、图片、字体、框架和数据，防止模型回复中的远程图片泄露你的 IP 或通过提示词注入外传内容。详见[桌面应用](PRIVACY.md#desktop-app)。 |
 | 请求头与身份标识 | 移除 `x-deepseek-harness-user-id`、`-session-id`、`-compact` 及 OpenRouter 归属头；外发 `User-Agent` 设为 `agent-client/1.0`，MCP OAuth 以 `Agent Client` 注册，默认系统提示词使用中立表述。 |
-| 网页搜索 | 用免密钥的 DuckDuckGo 及四个轮换备用服务（Parallel、Exa、Firecrawl、Keenable）替代 DeepSeek 搜索。可在 `web-search-keyless` 上设置 `fallbacks: []` 以仅使用 DuckDuckGo。 |
+| 网页搜索 | 用免密钥的 DuckDuckGo 及五个轮换备用服务（Parallel、Exa、Firecrawl、Keenable、Tavily）替代 DeepSeek 搜索。可在 `web-search-keyless` 上设置 `fallbacks: []` 以仅使用 DuckDuckGo，或设置 `searxngBaseURL` 以使用自己的 SearXNG 服务器。 |
 
 **主动使用功能时仍会访问网络的部分：**提示词会发送给你配置的模型提供商，网页搜索会将查询发往 DuckDuckGo 或其[备用服务](PRIVACY.md#web-search)，网页抓取会访问指定网址（在普通浏览器中运行 `dsh web` 时，回复中的远程图片仍会加载）。完整的插件和文件变更清单见 [PRIVACY.md](PRIVACY.md)。
 

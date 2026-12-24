@@ -3,29 +3,35 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/web/web-search-keyless/README.md
 /:
-  en: 7c302191d1fb5b73
-  zh: fe06c5a1b1af4a20
+  en: 55cf9e4515a449cc
+  zh: 717c03d8737f2259
 /deepseek-ai-dsh-web-search-keyless:
   en: 98fd47a779a3992a
   zh: 520ea6a5fbbf4eee
 /deepseek-ai-dsh-web-search-keyless/summary:
-  en: 4622b3b902a335f6
-  zh: 0a3f5de2d9cc56f9
+  en: fde59ebc873d7f00
+  zh: 0c3cbac0f51743e8
 /deepseek-ai-dsh-web-search-keyless/table-of-contents:
   en: f3eaa8e9b418b43a
   zh: ba57da9c8ce12858
 /deepseek-ai-dsh-web-search-keyless/use-this-package:
-  en: e75dcfce05811eae
-  zh: 5c203233d6d9bce1
+  en: 30485ea869bdc617
+  zh: 3f876bf118627540
+/deepseek-ai-dsh-web-search-keyless/use-this-package/your-own-searxng-server:
+  en: 14c58274b78c8fda
+  zh: f4fa6d270c1885dd
 /deepseek-ai-dsh-web-search-keyless/use-this-package/pacing:
-  en: 6bb07bb0ccd7e919
-  zh: 989e2fd075bcfd35
+  en: 8742c5653e7cc85c
+  zh: ad7ec95074678e24
+/deepseek-ai-dsh-web-search-keyless/use-this-package/repeated-searches:
+  en: d7c3ac4267c15311
+  zh: f25ab2d6f1ecfa5e
 /deepseek-ai-dsh-web-search-keyless/use-this-package/what-a-search-returns:
-  en: f593d6bc8c889181
-  zh: 2b9631c783ea742f
+  en: aaedbae6f96ab868
+  zh: 24c741ec1b4dc8b5
 /deepseek-ai-dsh-web-search-keyless/use-this-package/failures:
-  en: 6b53fb6161ffafab
-  zh: 666399792794adc3
+  en: a767b1253b739df0
+  zh: 780714da6e80a319
 /deepseek-ai-dsh-web-search-keyless/further-exploration:
   en: e16d0ae8e2a07c11
   zh: e7dad605999cf34f

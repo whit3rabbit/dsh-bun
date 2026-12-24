@@ -1,5 +1,5 @@
 /**
- * Keyless search through the free anonymous tiers of Parallel, Exa, Firecrawl, and Keenable.
+ * Keyless search through the free anonymous tiers of Parallel, Exa, Firecrawl, Keenable, and Tavily.
  * @module @deepseek-ai/dsh-web-search-keyless/services
  */
 
@@ -7,22 +7,39 @@ import { WebError } from '@deepseek-ai/dsh-web'
 import type { WebSearchProvider, WebSearchSource } from '@deepseek-ai/dsh-web'
 import { PacedSearchProvider, SearchRefusedError, USER_AGENT, retryAfterMs } from './paced.ts'
 
-/** Statuses with which these services turn away anonymous clients. */
-const REFUSED = new Set([401, 402, 403, 429])
+/** Statuses with which these services turn away anonymous clients; Tavily adds 432 and 433 for spent allowances. */
+const REFUSED = new Set([401, 402, 403, 429, 432, 433])
 
-/** Read one property of parsed JSON; undefined when the value is not an object. */
-function field(value: unknown, key: string | number): unknown {
+/**
+ * Read one property of parsed JSON.
+ * @param value - the parsed value.
+ * @param key - property name or array index.
+ * @returns the property; undefined when the value is not an object.
+ */
+export function field(value: unknown, key: string | number): unknown {
   return typeof value === 'object' && value !== null ? Reflect.get(value, key) as unknown : undefined
 }
 
-/** Non-empty text of one property. */
-function textField(value: unknown, key: string): string | undefined {
+/**
+ * Read the text of one property.
+ * @param value - the parsed value.
+ * @param key - property name.
+ * @returns the trimmed text; undefined when it is empty or not a string.
+ */
+export function textField(value: unknown, key: string): string | undefined {
   const text = field(value, key)
   return typeof text === 'string' && text.trim() !== '' ? text.trim() : undefined
 }
 
-/** Build a source from service output, dropping what is unusable. */
-function toSource(
+/**
+ * Build a source from service output, dropping what is unusable.
+ * @param url - address of the page.
+ * @param title - its title.
+ * @param summary - excerpt for the model.
+ * @param published - publication date.
+ * @returns the source; an empty list when the address is not an HTTP(S) one.
+ */
+export function toSource(
   url: string | undefined, title: string | undefined, summary: string | undefined, published: string | undefined,
 ): WebSearchSource[] {
   const parsed = url === undefined ? null : URL.parse(url)
@@ -36,8 +53,13 @@ function toSource(
   }]
 }
 
-/** Read a result list; undefined when the response has none. */
-function sourcesOf(results: unknown, read: (result: unknown) => WebSearchSource[]): WebSearchSource[] | undefined {
+/**
+ * Read a result list.
+ * @param results - the list as the service sent it.
+ * @param read - reads one result.
+ * @returns the sources; undefined when the response has no list.
+ */
+export function sourcesOf(results: unknown, read: (result: unknown) => WebSearchSource[]): WebSearchSource[] | undefined {
   return Array.isArray(results) ? results.flatMap(read) : undefined
 }
 
@@ -198,5 +220,28 @@ export class KeenableSearchProvider extends JsonSearchProvider {
   protected read(_response: Response, text: string): WebSearchSource[] | undefined {
     return sourcesOf(field(JSON.parse(text), 'results'), result =>
       toSource(textField(result, 'url'), textField(result, 'title'), textField(result, 'snippet'), textField(result, 'published_at')))
+  }
+}
+
+/** Searches Tavily. */
+export class TavilySearchProvider extends JsonSearchProvider {
+  readonly id = 'tavily'
+  readonly title = 'Tavily'
+  readonly description = freeTier(this.title)
+  protected readonly endpoint = 'https://api.tavily.com/search'
+  /** Without this header Tavily asks for an API key. */
+  protected override readonly headers = { 'x-tavily-access-mode': 'keyless' }
+
+  protected body(query: string): object {
+    return { query, max_results: 10, include_published_date: true }
+  }
+
+  protected read(_response: Response, text: string): WebSearchSource[] | undefined {
+    return sourcesOf(field(JSON.parse(text), 'results'), (result) => {
+      // Tavily writes HTTP dates; sources carry ISO 8601.
+      const published = Date.parse(textField(result, 'published_date') ?? '')
+      return toSource(textField(result, 'url'), textField(result, 'title'), textField(result, 'content'),
+        Number.isNaN(published) ? undefined : new Date(published).toISOString())
+    })
   }
 }

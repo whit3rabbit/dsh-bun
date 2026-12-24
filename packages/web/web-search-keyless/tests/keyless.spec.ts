@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import WebService from '@deepseek-ai/dsh-web'
+import type { WebSearchProvider } from '@deepseek-ai/dsh-web'
 import * as plugin from '@deepseek-ai/dsh-web-search-keyless'
+import { CachedSearchProvider } from '../src/cached.ts'
 import { DuckDuckGoSearchProvider, parseResults } from '../src/duckduckgo.ts'
 import { FallbackSearchProvider } from '../src/fallback.ts'
+import { SearxngSearchProvider, searchEndpoint } from '../src/searxng.ts'
 import {
-  ExaSearchProvider, FirecrawlSearchProvider, KeenableSearchProvider, ParallelSearchProvider, parseExa, parseParallel,
+  ExaSearchProvider, FirecrawlSearchProvider, KeenableSearchProvider, ParallelSearchProvider, TavilySearchProvider, parseExa, parseParallel,
 } from '../src/services.ts'
 
 const pace = { timeoutMs: 1000, minIntervalMs: 0, cooldownMs: 0 } as const
@@ -122,7 +125,7 @@ describe('pacing', () => {
   })
 })
 
-const SERVICES = ['duckduckgo', 'parallel', 'exa', 'firecrawl', 'keenable'] as const
+const SERVICES = ['duckduckgo', 'parallel', 'exa', 'firecrawl', 'keenable', 'tavily'] as const
 
 /** Answer by service, recording which one each request went to. */
 function serve(answers: Partial<Record<typeof SERVICES[number], () => Response>>): string[] {
@@ -198,6 +201,142 @@ describe('Firecrawl and Keenable', () => {
     ])
     expect(vi.mocked(fetch).mock.calls[1]![1]!.headers).toMatchObject({ 'x-keenable-title': 'agent-client' })
     expect(vi.mocked(fetch).mock.calls[0]![1]!.headers).not.toHaveProperty('authorization')
+  })
+})
+
+describe('Tavily', () => {
+  it('asks for keyless access and reads its result format', async () => {
+    serve({ tavily: () => new Response(JSON.stringify({ results: [
+      { url: 'https://tav.test/', title: 'T', content: 'about t', published_date: 'Sat, 07 Nov 2026 00:00:00 GMT' },
+      { url: 'https://undated.test/', title: 'U', content: '', published_date: null },
+    ] })) })
+    expect((await new TavilySearchProvider(pace).search({ query: 'q' })).sources).toEqual([
+      { url: 'https://tav.test/', title: 'T', summary: 'about t', publishedAt: '2026-11-07T00:00:00.000Z' },
+      { url: 'https://undated.test/', title: 'U' },
+    ])
+    const { headers } = vi.mocked(fetch).mock.calls[0]![1]!
+    expect(headers).toMatchObject({ 'x-tavily-access-mode': 'keyless', 'user-agent': 'agent-client/1.0' })
+    expect(headers).not.toHaveProperty('authorization')
+  })
+
+  it('treats a spent allowance as a refusal', async () => {
+    const refused = vi.fn()
+    serve({ tavily: () => new Response('{}', { status: 432 }) })
+    await expect(new TavilySearchProvider({ ...pace, cooldownMs: 7 }, refused).search({ query: 'q' })).rejects.toThrow('HTTP 432')
+    expect(refused).toHaveBeenCalledExactlyOnceWith('Tavily', 7)
+  })
+})
+
+describe('SearXNG', () => {
+  const json = (value: object): Response => Response.json(value)
+  const answer = (response: () => Response) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => response())
+    vi.stubGlobal('fetch', fetch)
+    return fetch
+  }
+  const provider = (refused?: (title: string, waitMs: number) => void) => new SearxngSearchProvider('http://127.0.0.1:8888', pace, refused)
+
+  it('finds the search address, keeping a path, and rejects unusable addresses', () => {
+    expect(searchEndpoint('http://127.0.0.1:8888').href).toBe('http://127.0.0.1:8888/search')
+    expect(searchEndpoint('https://home.test/searxng').href).toBe('https://home.test/searxng/search')
+    expect(searchEndpoint('https://home.test/searxng/?x=1#y').href).toBe('https://home.test/searxng/search')
+    for (const unusable of ['home.test', 'ftp://home.test', '/searxng']) expect(() => searchEndpoint(unusable)).toThrow('http or https')
+    expect(() => searchEndpoint('https://me:hunter2@home.test')).toThrow(/^(?!.*hunter2).*user name or password/u)
+  })
+
+  it('sends the query in the body and reads the result format', async () => {
+    const fetch = answer(() => json({
+      results: [
+        { url: 'https://a.test/', title: 'A', content: 'about a', publishedDate: '2026-12-18T00:00:00' },
+        { url: 'https://b.test/', title: 'B', content: '', publishedDate: null },
+        { url: 'magnet:?xt=1', title: 'C' },
+      ],
+      unresponsive_engines: [['brave', 'timeout']],
+    }))
+    expect(await provider().search({ query: 'a & b' })).toEqual({ sources: [
+      { url: 'https://a.test/', title: 'A', summary: 'about a', publishedAt: '2026-12-18T00:00:00' },
+      { url: 'https://b.test/', title: 'B' },
+    ], truncated: false })
+    const [url, init] = fetch.mock.calls[0]!
+    expect(url).toEqual(new URL('http://127.0.0.1:8888/search'))
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error', body: 'q=a+%26+b&format=json' })
+  })
+
+  it('tells no matches from engines that did not answer', async () => {
+    answer(() => json({ results: [], unresponsive_engines: [] }))
+    expect(await provider().search({ query: 'q' })).toEqual({ sources: [], truncated: false })
+    answer(() => json({ results: [], unresponsive_engines: [['google', 'CAPTCHA'], ['brave', 'timeout']] }))
+    await expect(provider().search({ query: 'q' })).rejects.toThrow('google: CAPTCHA, brave: timeout')
+    answer(() => json({ results: [] }))
+    expect(await provider().search({ query: 'q' })).toEqual({ sources: [], truncated: false })
+  })
+
+  it('says what to change on the server, and leaves it alone only after a limit', async () => {
+    const refused = vi.fn()
+    answer(() => new Response('', { status: 403 }))
+    await expect(provider(refused).search({ query: 'q' })).rejects.toThrow('add json to search.formats')
+    answer(() => new Response('<html>', { headers: { 'content-type': 'text/html' } }))
+    await expect(provider(refused).search({ query: 'q' })).rejects.toThrow('check searxngBaseURL')
+    answer(() => new Response('', { status: 502 }))
+    await expect(provider(refused).search({ query: 'q' })).rejects.toThrow('HTTP 502')
+    answer(() => json({ error: 'No query' }))
+    await expect(provider(refused).search({ query: 'q' })).rejects.toThrow('without a result list')
+    expect(refused).not.toHaveBeenCalled()
+    answer(() => new Response('', { status: 429, headers: { 'retry-after': '5' } }))
+    await expect(provider(refused).search({ query: 'q' })).rejects.toThrow('limiter')
+    expect(refused).toHaveBeenCalledExactlyOnceWith('SearXNG', 5000)
+  })
+})
+
+describe('CachedSearchProvider', () => {
+  const limits = { ttlMs: 60_000, maxEntries: 2 }
+  const cached = (search: WebSearchProvider['search'], options = limits) => {
+    const spy = vi.fn(search)
+    return { spy, provider: new CachedSearchProvider({ id: 'x', title: 'X', description: { en: 'd' }, available: () => true, search: spy }, options) }
+  }
+  const found = async ({ query }: { query: string }) => ({ sources: [{ url: `https://${query}.test/` }], truncated: false })
+
+  it('repeats an answer until it expires', async () => {
+    vi.useFakeTimers()
+    try {
+      const { spy, provider } = cached(found)
+      expect(provider).toMatchObject({ id: 'x', title: 'X', description: { en: 'd' } })
+      const first = await provider.search({ query: 'a' })
+      expect(await provider.search({ query: 'a' })).toEqual(first)
+      expect(spy).toHaveBeenCalledTimes(1)
+      // Reading an answer does not extend its life.
+      vi.advanceTimersByTime(60_000)
+      await provider.search({ query: 'a' })
+      expect(spy).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('drops the answer unused for longest', async () => {
+    const { spy, provider } = cached(found)
+    for (const query of ['a', 'b', 'a', 'c', 'a', 'b']) await provider.search({ query })
+    expect(spy.mock.calls.map(([request]) => request.query)).toEqual(['a', 'b', 'c', 'b'])
+  })
+
+  it('keeps neither failures nor empty results, and nothing without a lifetime', async () => {
+    const failing = cached(async () => { throw new Error('down') })
+    const empty = cached(async () => ({ sources: [], truncated: false }))
+    const off = cached(found, { ttlMs: 0, maxEntries: 2 })
+    for (let round = 0; round < 2; round++) {
+      await expect(failing.provider.search({ query: 'a' })).rejects.toThrow('down')
+      await empty.provider.search({ query: 'a' })
+      await off.provider.search({ query: 'a' })
+    }
+    for (const { spy } of [failing, empty, off]) expect(spy).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports a cancellation instead of a remembered answer', async () => {
+    serve({ parallel })
+    const provider = new CachedSearchProvider(new ParallelSearchProvider(pace), limits)
+    await provider.search({ query: 'a' })
+    await expect(provider.search({ query: 'a' }, AbortSignal.abort())).rejects.toMatchObject({ code: 'WEB_ABORTED' })
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -285,8 +424,26 @@ describe('plugin', () => {
       await fiber.await()
       expect(ctx.web.listProviders().search.map(provider => provider.id)).toEqual([...SERVICES])
       expect(await ctx.web.search({ query: 'q', maxResults: 1 })).toEqual({ sources: [{ url: 'https://a.test/', title: 'A' }], truncated: true })
+      // The remembered answer is the whole one, not the one cut for the first request.
+      expect(urls(await ctx.web.search({ query: 'q', maxResults: 5 }))).toEqual(['https://a.test/', 'https://b.test/'])
+      expect(fetch).toHaveBeenCalledTimes(1)
       await fiber.dispose()
       await expect(ctx.web.search({ query: 'q' })).rejects.toMatchObject({ code: 'WEB_PROVIDER_CONFIGURED_MISSING' })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('adds SearXNG only when it has an address, and asks nobody else when it fails', async () => {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL) => { asked.push(new URL(url).host); return new Response('', { status: 500 }) }))
+    const ctx = new Context()
+    try {
+      await ctx.plugin(WebService, { searchProvider: 'searxng' }).await()
+      await ctx.plugin(plugin, { searxngBaseURL: 'http://127.0.0.1:8888' }).await()
+      expect(ctx.web.listProviders().search.map(provider => provider.id)).toEqual([...SERVICES, 'searxng'])
+      await expect(ctx.web.search({ query: 'q' })).rejects.toThrow('SearXNG answered HTTP 500')
+      expect(asked).toEqual(['127.0.0.1:8888'])
     } finally {
       await ctx.fiber.dispose()
     }
@@ -296,5 +453,8 @@ describe('plugin', () => {
     expect(plugin.Config['~standard'].validate({ safeSearch: 'none' })).toHaveProperty('issues')
     expect(plugin.Config['~standard'].validate({ timeoutMs: 0 })).toHaveProperty('issues')
     expect(plugin.Config['~standard'].validate({ fallbacks: ['bing'] })).toHaveProperty('issues')
+    // SearXNG is chosen to keep queries on one server, so it does not mix with the others.
+    expect(plugin.Config['~standard'].validate({ fallbacks: ['searxng'] })).toHaveProperty('issues')
+    expect(plugin.Config['~standard'].validate({ cacheMaxEntries: 0 })).toHaveProperty('issues')
   })
 })

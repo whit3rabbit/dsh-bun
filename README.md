@@ -28,7 +28,7 @@ This branch follows `master` and strips default outbound callouts through additi
 | Optional bundles | Moves optional connectors, IM integrations, the sidebar browser, and external-calling experimental bundles to on-demand and excludes them from packaged assets (you can still install or re-enable them with a later patch layer). |
 | Desktop page policy (CSP) | In the Tauri desktop app, the page loads scripts, styles, images, fonts, frames, and data only from itself and loopback addresses, stopping remote images in model replies from leaking your IP or prompt-injected URLs. See [Desktop app](PRIVACY.md#desktop-app). |
 | Headers & identity | Strips `x-deepseek-harness-user-id`, `-session-id`, `-compact`, and OpenRouter attribution headers; sets `User-Agent` to `agent-client/1.0`, registers MCP OAuth as `Agent Client`, and uses a neutral default system prompt. |
-| Web search | Replaces DeepSeek search with keyless DuckDuckGo and four rotating fallbacks (Parallel, Exa, Firecrawl, Keenable). Set `fallbacks: []` on `web-search-keyless` to use DuckDuckGo only. |
+| Web search | Replaces DeepSeek search with keyless DuckDuckGo and five rotating fallbacks (Parallel, Exa, Firecrawl, Keenable, Tavily). Set `fallbacks: []` on `web-search-keyless` to use DuckDuckGo only, or `searxngBaseURL` to use your own SearXNG server. |
 
 **What still uses the network when you invoke a feature:** prompts go to the model provider you configure, web search sends queries to DuckDuckGo or its [fallbacks](PRIVACY.md#web-search), and web fetch contacts the requested URLs (in a regular browser via `dsh web`, remote images in replies still load). See [PRIVACY.md](PRIVACY.md) for the complete plugin-by-plugin and file-by-file record.
 

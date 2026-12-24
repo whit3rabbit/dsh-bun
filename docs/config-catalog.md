@@ -6575,6 +6575,8 @@ export interface Config {
 export interface Config {
   /** Services that take turns when DuckDuckGo refuses, fails, or has a long queue. Empty uses DuckDuckGo alone. */
   fallbacks?: FallbackId[]
+  /** Address of a SearXNG server, which adds the `searxng` provider. Empty adds none. */
+  searxngBaseURL?: string
   /** DuckDuckGo region code such as `us-en`. Empty lets DuckDuckGo choose. */
   region?: string
   /** DuckDuckGo's adult-content filter. */
@@ -6583,14 +6585,18 @@ export interface Config {
   timeoutMs?: number
   /** Shortest time between the starts of two DuckDuckGo requests, in milliseconds. */
   minIntervalMs?: number
-  /** Shortest time between the starts of two requests to the same fallback, in milliseconds. */
+  /** Shortest time between the starts of two requests to the same fallback or to SearXNG, in milliseconds. */
   fallbackIntervalMs?: number
   /** Longest wait for a service's turn before the next one is asked, in milliseconds. */
   maxWaitMs?: number
   /** How long DuckDuckGo is left alone after refusing, in milliseconds, unless it names a time itself. */
   cooldownMs?: number
-  /** The same for a fallback. */
+  /** The same for a fallback and for SearXNG. */
   fallbackCooldownMs?: number
+  /** How long a provider's answer to a query is repeated from memory, in milliseconds. 0 asks every time. */
+  cacheTtlMs?: number
+  /** Answers each provider keeps in memory. */
+  cacheMaxEntries?: number
 }
 
 /** Service that can stand in for DuckDuckGo. */

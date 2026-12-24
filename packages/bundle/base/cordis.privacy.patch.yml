@@ -81,7 +81,7 @@
     candidates: []
 
 # Search without DeepSeek: a query goes to DuckDuckGo when a search runs, or to
-# Parallel, Exa, Firecrawl, or Keenable when DuckDuckGo refuses or is busy.
+# Parallel, Exa, Firecrawl, Keenable, or Tavily when DuckDuckGo refuses or is busy.
 # The pin keeps search working when another provider is installed. A patch replaces
 # the whole config, so the base row's fetchProvider is repeated.
 - id: web

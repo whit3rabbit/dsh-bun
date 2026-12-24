@@ -174,11 +174,13 @@ It has no web tools, so no search provider applies.
 
 ## Web search
 
-DuckDuckGo is the default search provider in the `web`, `headless`, `acp`, `sdk`, and `sdk-preset` profiles, with Parallel, Exa, Firecrawl, and Keenable as fallbacks. [`dsh-web-search-keyless`](packages/web/web-search-keyless/README.md) needs no account or key. Both DeepSeek search providers are disabled.
+DuckDuckGo is the default search provider in the `web`, `headless`, `acp`, `sdk`, and `sdk-preset` profiles, with Parallel, Exa, Firecrawl, Keenable, and Tavily as fallbacks. [`dsh-web-search-keyless`](packages/web/web-search-keyless/README.md) needs no account or key. Both DeepSeek search providers are disabled.
 
-- **Who receives a query:** `html.duckduckgo.com` first. When DuckDuckGo refuses, fails, or has a long queue, the query goes to one of `mcp.parallel.ai`, `mcp.exa.ai`, `api.firecrawl.dev`, and `api.keenable.ai`, in rotation, and to the next one if that fails too. Nothing is sent until a search runs.
+- **Who receives a query:** `html.duckduckgo.com` first. When DuckDuckGo refuses, fails, or has a long queue, the query goes to one of `mcp.parallel.ai`, `mcp.exa.ai`, `api.firecrawl.dev`, `api.keenable.ai`, and `api.tavily.com`, in rotation, and to the next one if that fails too. Nothing is sent until a search runs.
 - **What is sent:** the query, your IP address, and the `User-Agent` `agent-client/1.0`. No session, model, or user identifier is added. Each company's own policy decides how long it keeps queries; Keenable's documentation says it logs every keyless search.
 - **DuckDuckGo only:** set `fallbacks: []` on the `web-search-keyless` row, or list only the services you accept. Searches then fail while DuckDuckGo refuses.
+- **None of these companies:** set `searxngBaseURL` on the `web-search-keyless` row to your own SearXNG server and select `searxng`. Queries then go to that server only, which asks the search engines you set up there.
+- **What is kept:** answers stay in memory for 5 minutes, so a repeated search sends nothing. They are not written to disk by the search plugin; `cacheTtlMs: 0` turns this off. Search results also appear in the conversation, which is saved with the session.
 - **Pacing:** DuckDuckGo searches start at least 3 seconds apart, and it is left alone for 10 minutes after a refusal.
 - **Changing it:** choose another provider under Plugins > Web search and fetch, or set `searchProvider` on the `web` row in a patch. A provider you already saved there takes precedence. The fallbacks apply only while DuckDuckGo is selected.
 
@@ -303,6 +305,16 @@ Create a YAML patch overlay (for example `opt-in.patch.yml`) and pass it via `--
 - id: web-search-keyless
   config:
     fallbacks: []
+
+# Or search only through your own SearXNG server
+- id: web-search-keyless
+  config:
+    searxngBaseURL: http://127.0.0.1:8888
+
+- id: web
+  config:
+    searchProvider: searxng
+    fetchProvider: http
 
 - id: ui-plugin-manager
   config:
