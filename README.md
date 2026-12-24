@@ -45,6 +45,8 @@ Open the URL printed in the terminal. In **Settings > Models**, add a provider a
 
 The official DeepSeek API receives session logs by default. To disable uploads, open **Settings > General > Data management**. Feedback uploads have a [separate setting](packages/session/session-log-deepseek/README.md#configuration).
 
+Since DSH 0.4.0, the Web UI and desktop app also send [usage analytics](packages/client/product-analytics/README.md#use-this-package) to DeepSeek by default. Set `DSH_TELEMETRY_DISABLED=1` before starting DSH to turn off analytics and feedback uploads.
+
 Read [Safety](SAFETY.md) before running this preview. Commands and plugins can access your files and credentials. Protect the keys and sessions stored in `~/.dsh` (`%USERPROFILE%\.dsh` on Windows).
 
 ## Benchmarks
@@ -195,7 +197,7 @@ bun run benchmark:upstream
 
 [CI](.github/workflows/ci.yml) builds the client and Web UI once, then reuses them with `build:binary:prebuilt`. The [sync workflow](.github/workflows/upstream-sync.yml) checks upstream releases and proposes merges from master into privacy.
 
-The compiled executable runs PTC programs. The workflow tool uses the same runtime but has not been tested in the executable.
+The compiled executable runs PTC programs.
 
 </details>
 

@@ -5,6 +5,8 @@ on:
     branches: [main, master, privacy]
   pull_request:
   workflow_dispatch:
+  # ci-master.yml, inherited from upstream, names this file in `uses:`; GitHub rejects that whole workflow without this trigger.
+  workflow_call:
 
 permissions:
   contents: read

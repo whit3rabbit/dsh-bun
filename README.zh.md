@@ -45,6 +45,8 @@ Windows 版 `.exe` 内含沙箱所需的 `koffi` 库，运行时会将其解压�
 
 默认情况下，DeepSeek 官方 API 会接收会话日志。可在**设置 > 通用 > 数据管理**中关闭上传。反馈上传有[独立设置](packages/session/session-log-deepseek/README.zh.md#configuration)。
 
+从 DSH 0.4.0 起，Web 界面和桌面应用默认还会向 DeepSeek 发送[使用情况分析](packages/client/product-analytics/README.zh.md#use-this-package)。启动 DSH 前设置 `DSH_TELEMETRY_DISABLED=1`，可关闭分析和反馈上传。
+
 运行预览版前请阅读[安全说明](SAFETY.zh.md)。命令和插件可以访问你的文件和凭据。请保护 `~/.dsh`（Windows 上为 `%USERPROFILE%\.dsh`）中的密钥和会话。
 
 <a id="benchmarks"></a>
@@ -197,7 +199,7 @@ bun run benchmark:upstream
 
 [CI](.github/workflows/ci.yml) 构建一次客户端和 Web 界面，随后由 `build:binary:prebuilt` 复用。[同步工作流](.github/workflows/upstream-sync.yml) 检查上游发行版并发起从 master 到 privacy 的合并请求。
 
-编译后的可执行文件可以运行 PTC 程序。工作流工具使用同一运行时，但尚未在可执行文件中测试。
+编译后的可执行文件可以运行 PTC 程序。
 
 </details>
 
