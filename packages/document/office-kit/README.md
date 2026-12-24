@@ -54,6 +54,7 @@ Browsers request PDFs through the `officeKit.render` Remote method with a Sessio
 |---|---|---|
 | `maxConcurrentConversions` | `2` | Maximum active converters; queued calls remain cancellable. |
 | `timeoutMs` | `60000` | Conversion deadline after a converter is acquired; for Poppler, the deadline of all processes of one rendering. |
+| `workbookStallMs` | `15000` | On macOS, milliseconds after which an `.xlsx` conversion starts over and an `.xlsx` document gets a second opening attempt. |
 | `maxInputBytes` | `52428800` | Maximum source bytes. |
 | `maxOutputBytes` | `104857600` | Maximum complete PDF, converted, or recalculated file bytes. |
 | `outputDirectory` | `$DSH_HOME/office-kit/outputs` | Absolute directory for converted and recalculated files. |
@@ -124,6 +125,7 @@ None; this service does not construct or modify model requests.
 
 - Conversion fidelity and installed native/WASM assets belong to `@deepseek-ai/libreoffice-kit`; this provider neither searches for system LibreOffice nor downloads an engine at runtime.
 - Queue waiting time is not bounded by `timeoutMs`, which starts only when kit conversion begins.
+- On macOS, the 0.2.4 engine can stop making progress while it reads an `.xlsx` workbook, and its process then sleeps until the deadline. After `workbookStallMs`, a conversion stops that process and starts over with the full `timeoutMs`; `openDocument()` starts a second process beside the first, returns the document that opens first, and stops the other. A workbook that needs longer than `workbookStallMs` therefore converts later, and briefly uses two engine processes while opening.
 - `openDocument()` gives the engine a rebuilt archive in which every external relationship target is `about:blank`, because the engine starts the operating system's media player for a linked video as soon as it draws the slide. An archive or relationship part outside the plain subset that Office programs write fails with `invalid-document`. PDF conversion receives the original file: on macOS, converting documents with linked images, media, templates, workbooks, and web queries sent no request.
 - The provider locates only the Kit installation it resolves itself; it does not search other locations or install Kit or engines.
 - Rendered images are returned as bytes. Converted and recalculated files are stored in the provider's output directory, not in the workspace; the caller copies each file to its destination.

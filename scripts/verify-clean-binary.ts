@@ -197,7 +197,7 @@ function installProbe(home: string, name: string, source: string): void {
 }
 
 /** Start the web profile with an installed fixture plugin and return the JSON it prints after `<name>:`. */
-async function runProbe(executable: string, home: string, name: string, rows = ''): Promise<string> {
+async function runProbe(executable: string, home: string, name: string, rows = '', limitMs = 90000): Promise<string> {
   const overlay = join(home, 'probe.patch.yml')
   writeFileSync(overlay, `- insert:\n  - id: ${name}\n    name: "@fixture/${name}"\n    required: true\n${rows}`)
   const child = spawn(executable, ['--profile', 'web', '--patch', overlay, '--no-open', '--port', '0'], {
@@ -205,7 +205,7 @@ async function runProbe(executable: string, home: string, name: string, rows = '
   })
   return await new Promise<string>((done, reject) => {
     let output = ''
-    const timer = setTimeout(() => { reject(new Error(`${name} timed out: ${output}`)) }, 90000)
+    const timer = setTimeout(() => { reject(new Error(`${name} timed out: ${output}`)) }, limitMs)
     const read = (data: Buffer): void => {
       output += data.toString()
       const match = new RegExp(`^${name}:(.*)\\n`, 'm').exec(output)?.[1]
@@ -374,7 +374,11 @@ export function apply(ctx) {
     const results = [['availability', [local, delivery]]]
     for (const path of ${JSON.stringify([...formats.map(format => `plain.${format}`), 'linked.pptx'])}) {
       for (const [name, check] of Object.entries({ ...(local ? { draw } : {}), convert })) {
-        results.push([name + ' ' + path, await check(path).catch(String)])
+        const began = Date.now()
+        const result = await check(path).catch(String)
+        results.push([name + ' ' + path, result])
+        // Shown only when the probe fails or times out.
+        console.log('office-probe step: ' + name + ' ' + path + ' ' + result + ' ' + (Date.now() - began) + 'ms')
       }
     }
     console.log('office-probe:' + JSON.stringify(results))
@@ -386,7 +390,8 @@ export function apply(ctx) {
     dsh: { profile: { bundles: [...PROFILE_TEMPLATES.web.bundles, '@deepseek-ai/dsh-office-frame-forwarding-bundle'] } },
   }))
   try {
-    const [availability, ...results] = JSON.parse(await runProbe(executable, home, 'office-probe')) as [string, unknown][]
+    // A hosted Intel runner needs about 60 seconds without a stuck engine, and more when a workbook needs a second attempt.
+    const [availability, ...results] = JSON.parse(await runProbe(executable, home, 'office-probe', '', 180000)) as [string, unknown][]
     // The Linux engine converts documents and has no interactive renderer.
     const expected = JSON.stringify([platform() !== 'linux', 'pixels'])
     const problems = results.filter(([, result]) => result !== true).map(([name, result]) => `${name}: ${String(result)}`)

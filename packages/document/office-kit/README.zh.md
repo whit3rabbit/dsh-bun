@@ -54,6 +54,7 @@ Kit 缺失时提供方照常注册，例如未下载 Office sidecar 就启动的
 |---|---|---|
 | `maxConcurrentConversions` | `2` | 最大活跃转换器数量；排队调用仍可取消。 |
 | `timeoutMs` | `60000` | 获取转换器后的转换期限；对 Poppler 是一次渲染全部进程的期限。 |
+| `workbookStallMs` | `15000` | 仅用于 macOS：超过该毫秒数后，`.xlsx` 转换会重新开始，打开 `.xlsx` 文档时会启动第二次尝试。 |
 | `maxInputBytes` | `52428800` | 最大源字节数。 |
 | `maxOutputBytes` | `104857600` | 最大完整 PDF、转换或重算文件字节数。 |
 | `outputDirectory` | `$DSH_HOME/office-kit/outputs` | 转换和重算文件的绝对目录。 |
@@ -124,6 +125,7 @@ Poppler 进程通过 `subprocess` 服务以 argv 启动，从不经过 shell 命
 
 - 转换保真度和已安装的原生/WASM 资产由 `@deepseek-ai/libreoffice-kit` 负责；此提供方不查找系统 LibreOffice，也不在运行时下载引擎。
 - `timeoutMs` 仅在 kit 开始转换时计时，不限制队列等待时间。
+- 在 macOS 上，0.2.4 版引擎读取 `.xlsx` 工作簿时可能停止推进，其进程随后会一直休眠到截止时间。超过 `workbookStallMs` 后，转换会停止该进程，并以完整的 `timeoutMs` 重新开始；`openDocument()` 会在第一个进程之外启动第二个进程，返回先打开的文档，并停止另一个进程。因此，耗时超过 `workbookStallMs` 的工作簿会更晚完成转换，打开时也会短暂占用两个引擎进程。
 - `openDocument()` 会把重建后的归档交给引擎，其中所有外部关系目标均为 `about:blank`；否则引擎一绘制幻灯片，就会为链接的视频启动操作系统的媒体播放器。超出 Office 程序常规写法的归档或关系部件会以 `invalid-document` 失败。PDF 转换接收原始文件：在 macOS 上转换含链接图片、媒体、模板、工作簿和 Web 查询的文档时，没有发出任何请求。
 - 提供方只定位自身解析到的 Kit 安装；不搜索其他位置，也不安装 Kit 或引擎。
 - 渲染的图片以字节返回。转换和重算后的文件存放在提供方的输出目录中，不写入工作区；由调用方把每个文件复制到目标位置。

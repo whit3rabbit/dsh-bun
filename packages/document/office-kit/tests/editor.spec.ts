@@ -82,6 +82,14 @@ function fakeDocument(): EditorDocument {
   return partial as EditorDocument
 }
 
+/** Report another operating system until the test ends. */
+function onPlatform(name: NodeJS.Platform): void {
+  const own = Object.getOwnPropertyDescriptor(process, 'platform')
+  if (own === undefined) throw new Error('process.platform is not an own property')
+  Object.defineProperty(process, 'platform', { ...own, value: name })
+  onTestFinished(() => { Object.defineProperty(process, 'platform', own) })
+}
+
 function resolutionAt(index: number): Extract<KitModuleResolution, { kind: 'available' }> {
   const result = vi.mocked(resolveKitModule).mock.results[index]
   if (result?.type !== 'return' || result.value.kind !== 'available') throw new Error(`Expected available resolution at ${index}`)
@@ -209,4 +217,63 @@ it('gives the interactive engine a document without its external targets', async
   expect(kit.openDocument.mock.calls[0]![0].bytes).toEqual(withoutExternalLinks(bytes))
   await expect(provider.openDocument({ bytes: Uint8Array.of(1), format: 'pptx' })).rejects.toMatchObject({ code: 'invalid-document' })
   expect(kit.openDocument).toHaveBeenCalledOnce()
+})
+
+/** An engine that sleeps until its attempt is stopped. */
+const stuck = ({ signal }: OpenDocumentOptions): Promise<EditorDocument> => new Promise((_resolve, reject) => {
+  signal?.addEventListener('abort', () => { reject(signal.reason instanceof Error ? signal.reason : new Error('stopped')) }, { once: true })
+})
+const workbook = { bytes: archive([]), format: 'xlsx' } as const
+
+it('opens a stuck workbook with a second attempt on macOS and stops the first', async () => {
+  onPlatform('darwin')
+  const provider = await mount({ workbookStallMs: 20 })
+  const document = fakeDocument()
+  kit.openDocument.mockImplementationOnce(stuck).mockResolvedValueOnce(document)
+  const onProgress = vi.fn()
+  const controller = new AbortController()
+  expect(await provider.openDocument({ ...workbook, onProgress, signal: controller.signal })).toBe(document)
+  const [first, second] = kit.openDocument.mock.calls.map(([options]) => options)
+  expect(first?.signal?.aborted).toBe(true)
+  expect(first?.onProgress).toBe(onProgress)
+  expect(second).not.toHaveProperty('onProgress')
+  // The document stays open until its caller cancels.
+  expect(second?.signal?.aborted).toBe(false)
+  controller.abort()
+  expect(second?.signal?.aborted).toBe(true)
+})
+
+it('keeps a slow first attempt and closes a second document that opens too late', async () => {
+  onPlatform('darwin')
+  const provider = await mount({ workbookStallMs: 10 })
+  const closeDocument = vi.fn(async () => {}), closeLate = vi.fn(async () => {})
+  const document = { ...fakeDocument(), close: closeDocument }, late = { ...fakeDocument(), close: closeLate }
+  const second = Promise.withResolvers<EditorDocument>()
+  const first = Promise.withResolvers<EditorDocument>()
+  kit.openDocument.mockReturnValueOnce(first.promise).mockImplementationOnce(({ signal }) => {
+    signal?.addEventListener('abort', () => { second.resolve(late) }, { once: true })
+    first.resolve(document)
+    return second.promise
+  })
+  expect(await provider.openDocument(workbook)).toBe(document)
+  expect(closeLate).toHaveBeenCalledOnce()
+  expect(closeDocument).not.toHaveBeenCalled()
+  expect(kit.openDocument.mock.calls[0]?.[0].signal?.aborted).toBe(false)
+})
+
+it('reports the first error of a workbook that no attempt opens, and does not repeat a quick failure', async () => {
+  onPlatform('darwin')
+  const provider = await mount({ workbookStallMs: 10 })
+  const quick = new Error('quick')
+  kit.openDocument.mockRejectedValueOnce(quick)
+  await expect(provider.openDocument(workbook)).rejects.toBe(quick)
+  expect(kit.openDocument).toHaveBeenCalledOnce()
+
+  const controller = new AbortController()
+  kit.openDocument.mockImplementationOnce(stuck).mockImplementationOnce((options) => {
+    queueMicrotask(() => { controller.abort(new Error('closed')) })
+    return stuck(options)
+  })
+  await expect(provider.openDocument({ ...workbook, signal: controller.signal })).rejects.toThrow('closed')
+  expect(kit.openDocument).toHaveBeenCalledTimes(3)
 })

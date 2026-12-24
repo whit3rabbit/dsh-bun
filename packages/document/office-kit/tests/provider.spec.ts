@@ -71,6 +71,14 @@ async function mount(config: Partial<Config> = {}): Promise<OfficeKit> {
   return ctx.officeKit
 }
 
+/** Report another operating system until the test ends. */
+function onPlatform(name: NodeJS.Platform): void {
+  const own = Object.getOwnPropertyDescriptor(process, 'platform')
+  if (own === undefined) throw new Error('process.platform is not an own property')
+  Object.defineProperty(process, 'platform', { ...own, value: name })
+  onTestFinished(() => { Object.defineProperty(process, 'platform', own) })
+}
+
 function resolvedKit(): Extract<KitModuleResolution, { kind: 'available' }> {
   const resolution = vi.mocked(resolveKitModule).mock.results[0]
   if (resolution?.type !== 'return' || resolution.value.kind !== 'available') throw new Error('Expected an available Kit')
@@ -182,7 +190,7 @@ it('passes configured limits to the kit, reuses the converter, and removes all s
   const { maxConcurrentConversions: _count, maxQueuedJobs: _queued, maxReaders: _readers, maxSourceBytes: _source,
     maxBackgroundConversions: _background, maxCachedEntries: _entries, maxCachedBytes: _cached,
     maxSourceEntries: _aliases, outputDirectory: _outputs, outputRetentionMs: _retention, maxOutputStoreBytes: _stored,
-    renderers: _renderers, poppler: _poppler, ...options } = config
+    renderers: _renderers, poppler: _poppler, workbookStallMs: _stall, ...options } = config
   expect(kit.create).toHaveBeenCalledExactlyOnceWith({ ...options, resolveEnginePackage: resolvedKit().resolveEnginePackage })
   await ctx.fiber.dispose()
   expect(dispose).toHaveBeenCalledOnce()
@@ -365,4 +373,54 @@ it('joins every converter disposal before reporting an engine cleanup failure', 
     await cleanupEntered.promise
     expect(disposed).toBe(false)
   } finally { cleanupRelease.resolve(undefined); await closing }
+})
+
+const workbook: OfficeKitRequest = { ...request, extension: 'xlsx' }
+
+/** A conversion whose engine sleeps until it is stopped. */
+const stuck: Converter['render'] = (_request, signal) => new Promise((_resolve, reject) => {
+  signal?.addEventListener('abort', () => { reject(signal.reason instanceof Error ? signal.reason : new Error('stopped')) }, { once: true })
+})
+
+it('starts a stuck workbook conversion again on macOS', async () => {
+  onPlatform('darwin')
+  const provider = await mount({ workbookStallMs: 20 })
+  render.mockImplementationOnce(stuck)
+  expect(Buffer.from((await provider.convert(workbook)).pdf)).toEqual(pdf)
+  expect(render).toHaveBeenCalledTimes(2)
+  expect(render.mock.calls[0]?.[1]?.aborted).toBe(true)
+  expect(render.mock.calls[1]?.[1]?.aborted).toBe(false)
+})
+
+it('does not start a workbook conversion again after a failure or a cancellation', async () => {
+  onPlatform('darwin')
+  const provider = await mount({ workbookStallMs: 20 })
+  render.mockRejectedValueOnce(new Error('broken'))
+  await expect(provider.convert(workbook)).rejects.toMatchObject({ code: 'failed' })
+  expect(render).toHaveBeenCalledOnce()
+
+  await ctx.fiber.dispose()
+  ctx = new Context()
+  const slow = await mount({ workbookStallMs: 60_000 })
+  const entered = Promise.withResolvers<undefined>()
+  render.mockImplementationOnce((options, signal) => { entered.resolve(undefined); return stuck(options, signal) })
+  const controller = new AbortController()
+  const cancelled = expect(slow.convert(workbook, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+  await entered.promise
+  controller.abort()
+  await cancelled
+  expect(render).toHaveBeenCalledTimes(2)
+})
+
+it.each([['linux', 'xlsx'], ['darwin', 'docx']] as const)('waits for a slow conversion on %s of %s', async (system, extension) => {
+  onPlatform(system)
+  const provider = await mount({ workbookStallMs: 1 })
+  render.mockImplementationOnce(async ({ outputPath }, signal) => {
+    await new Promise((done) => { setTimeout(done, 30) })
+    expect(signal?.aborted).toBe(false)
+    await writeFile(outputPath, pdf)
+    return { backend: 'native', missingFonts: [] }
+  })
+  await provider.convert({ ...request, extension })
+  expect(render).toHaveBeenCalledOnce()
 })

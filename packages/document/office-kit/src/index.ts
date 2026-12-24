@@ -30,6 +30,7 @@ import { readOutput, readPdf, readPng } from './output.ts'
 import { OutputStore } from './outputs.ts'
 import { locatePoppler, renderPdf } from './poppler.ts'
 import { ConversionQueue, type OfficeOperation, type OfficeOperationOutput, type QueueRequest } from './queue.ts'
+import { convertWorkbook, openWorkbook } from './stalled-workbook.ts'
 
 export * from './errors.ts'
 export * from './identity.ts'
@@ -78,6 +79,11 @@ export interface Config {
   maxOutputStoreBytes: number
   /** Deadline in milliseconds of one conversion, or of all Poppler processes of one rendering; excludes the DSH queue. */
   timeoutMs: number
+  /**
+   * Milliseconds after which an `.xlsx` conversion on macOS starts over, and opening one starts a second attempt,
+   * because the engine can stop making progress there. Other formats and systems ignore it.
+   */
+  workbookStallMs: number
   /** Maximum authorized source bytes. */
   maxInputBytes: number
   /** Maximum complete PDF, converted, or recalculated file bytes. */
@@ -133,6 +139,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   outputRetentionMs: z.natural().min(1).max(2_147_483_647).default(24 * 60 * 60 * 1000),
   maxOutputStoreBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(512 * 1024 * 1024),
   timeoutMs: z.natural().min(1).max(2_147_483_647).default(60_000),
+  workbookStallMs: z.natural().min(1).max(2_147_483_647).default(15_000),
   maxInputBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER - 1).default(50 * 1024 * 1024),
   maxOutputBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER - 1).default(100 * 1024 * 1024),
   maxImageResolution: z.natural().min(1).max(2_147_483_647).default(192),
@@ -152,6 +159,11 @@ export const Config: z<Partial<Config>, Config> = z.object({
     pdfinfo: z.string().min(1).default('pdfinfo'),
   }),
 })
+
+/** Whether the engine can stop making progress on this format here; `stalled-workbook.ts` describes the cause. */
+function canStall(extension: string): boolean {
+  return process.platform === 'darwin' && extension === 'xlsx'
+}
 
 /** Kit operations loaded from the provider's Kit entry. */
 type KitModule = Pick<typeof import('@deepseek-ai/libreoffice-kit'), 'ConversionError' | 'createConverter' | 'discoverRuntime'>
@@ -392,11 +404,16 @@ export class OfficeKit extends TypertRemoteService {
     checkActive()
     const { openDocument } = await this.loadEditor()
     checkActive()
-    return openDocument({
+    const prepared = {
       ...request,
       bytes: withoutExternalLinks(request.bytes),
       options: { ...this.options, ...request.options, resolveEnginePackage },
-    })
+    }
+    if (!canStall(request.format)) return openDocument(prepared)
+    const { onProgress, ...silent } = prepared
+    return openWorkbook(this.config.workbookStallMs, request.signal, (signal, attempt) =>
+      // Loading stages of the second attempt would move the reported progress backwards.
+      openDocument({ ...silent, signal, ...(attempt > 0 || onProgress === undefined ? {} : { onProgress }) }))
   }
 
   /**
@@ -568,7 +585,10 @@ export class OfficeKit extends TypertRemoteService {
       const inputPath = join(directory, `source.${request.extension}`)
       await writeFile(inputPath, bytes, { flag: 'wx', mode: 0o600, signal })
       signal.throwIfAborted()
-      const output = await this.runEngine(converter, inputPath, directory, request.operation, signal)
+      const scratch = directory
+      const run = (attempt: AbortSignal): Promise<OfficeOperationOutput> =>
+        this.runEngine(converter, inputPath, scratch, request.operation, attempt)
+      const output = canStall(request.extension) ? await convertWorkbook(this.config.workbookStallMs, signal, run) : await run(signal)
       signal.throwIfAborted()
       return output
     } catch (cause) {

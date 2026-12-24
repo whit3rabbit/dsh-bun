@@ -3835,6 +3835,11 @@ export interface Config {
   maxOutputStoreBytes: number
   /** Deadline in milliseconds of one conversion, or of all Poppler processes of one rendering; excludes the DSH queue. */
   timeoutMs: number
+  /**
+   * Milliseconds after which an `.xlsx` conversion on macOS starts over, and opening one starts a second attempt,
+   * because the engine can stop making progress there. Other formats and systems ignore it.
+   */
+  workbookStallMs: number
   /** Maximum authorized source bytes. */
   maxInputBytes: number
   /** Maximum complete PDF, converted, or recalculated file bytes. */
