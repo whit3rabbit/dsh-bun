@@ -12,50 +12,20 @@ import baseManifest from '../../../../packages/bundle/base/package.json' with { 
 import webAppManifest from '../../../../packages/bundle/web-app/package.json' with { type: 'json' }
 import headlessManifest from '../../../../packages/bundle/headless/package.json' with { type: 'json' }
 import headlessPatchYml from '../../../../packages/bundle/headless/cordis.patch.yml' with { type: 'text' }
-import pluginMarketManifest from '../../../../packages/experimental/plugin-market-bundle/package.json' with { type: 'json' }
-import pluginMarketPatchYml from '../../../../packages/experimental/plugin-market-bundle/cordis.patch.yml' with { type: 'text' }
-import pluginMarketPrivacyPatchYml from '../../../../packages/experimental/plugin-market-bundle/cordis.privacy.patch.yml' with { type: 'text' }
-import pluginMarketDe from '../../../../packages/experimental/plugin-market-bundle/locale/de.json' with { type: 'json' }
-import pluginMarketEn from '../../../../packages/experimental/plugin-market-bundle/locale/en.json' with { type: 'json' }
-import pluginMarketEs from '../../../../packages/experimental/plugin-market-bundle/locale/es.json' with { type: 'json' }
-import pluginMarketFr from '../../../../packages/experimental/plugin-market-bundle/locale/fr.json' with { type: 'json' }
-import pluginMarketJa from '../../../../packages/experimental/plugin-market-bundle/locale/ja.json' with { type: 'json' }
-import pluginMarketPt from '../../../../packages/experimental/plugin-market-bundle/locale/pt.json' with { type: 'json' }
-import pluginMarketRu from '../../../../packages/experimental/plugin-market-bundle/locale/ru.json' with { type: 'json' }
-import pluginMarketZh from '../../../../packages/experimental/plugin-market-bundle/locale/zh.json' with { type: 'json' }
-import type { PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
+import type { DshBundleManifest, PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
+import { EMBEDDED_OPTIONAL_BUNDLES } from './optional-bundles.generated.ts'
 
 export interface BuiltinBundleDef {
   manifest: {
     name: string
     version: string
     dsh?: {
-      bundle?: {
-        patch: string | string[]
-      }
+      bundle?: DshBundleManifest
     }
   }
   patches: { file: string; content: string }[]
   /** Display text for a bundle the plugin list offers: its locale files are not beside the executable. */
   meta?: PluginLocalizedMeta
-}
-
-const pluginMarketLocales = {
-  de: pluginMarketDe.meta,
-  en: pluginMarketEn.meta,
-  es: pluginMarketEs.meta,
-  fr: pluginMarketFr.meta,
-  ja: pluginMarketJa.meta,
-  pt: pluginMarketPt.meta,
-  ru: pluginMarketRu.meta,
-  zh: pluginMarketZh.meta,
-}
-
-/** One display field of the plugin index bundle in every language it is translated to. */
-function pluginMarketText(field: 'title' | 'description'): { en: string } {
-  const text = { en: pluginMarketEn.meta[field] }
-  for (const [locale, meta] of Object.entries(pluginMarketLocales)) Object.assign(text, { [locale]: meta[field] })
-  return text
 }
 
 export const BUILTIN_BUNDLES: Record<string, BuiltinBundleDef> = {
@@ -121,25 +91,7 @@ export const BUILTIN_BUNDLES: Record<string, BuiltinBundleDef> = {
       { file: 'packages/bundle/headless/cordis.patch.yml', content: headlessPatchYml },
     ],
   },
-  // Optional and off until someone enables it. Embedding it lets a person use their own plugin index without
-  // first downloading that feature from the public registry.
-  '@deepseek-ai/dsh-experimental-plugin-market-bundle': {
-    manifest: {
-      name: '@deepseek-ai/dsh-experimental-plugin-market-bundle',
-      version: pluginMarketManifest.version,
-      dsh: {
-        bundle: {
-          patch: [
-            './cordis.patch.yml',
-            './cordis.privacy.patch.yml',
-          ],
-        },
-      },
-    },
-    patches: [
-      { file: 'packages/experimental/plugin-market-bundle/cordis.patch.yml', content: pluginMarketPatchYml },
-      { file: 'packages/experimental/plugin-market-bundle/cordis.privacy.patch.yml', content: pluginMarketPrivacyPatchYml },
-    ],
-    meta: { title: pluginMarketText('title'), description: pluginMarketText('description') },
-  },
+  // Off until someone enables them. The executable has no other source for these packages, so it embeds them.
+  ...Object.fromEntries(Object.entries(EMBEDDED_OPTIONAL_BUNDLES).map(([name, { bundle, patches, meta }]) =>
+    [name, { manifest: { name, version: baseManifest.version, dsh: { bundle } }, patches, meta }])),
 }

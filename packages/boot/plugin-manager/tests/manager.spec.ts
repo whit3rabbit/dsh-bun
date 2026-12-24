@@ -1,10 +1,10 @@
 /** Persistent manager behavior through a real profile Include and Loader. */
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { Socket } from 'node:net'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execa } from 'execa'
@@ -110,7 +110,7 @@ async function fixture(reload: 'live' | 'startup' = 'live', overlay = false, pre
 
 /** The listed bundles that come from the fixture: neither offered for download nor embedded in the executable. */
 function profileOwn(bundles: BundleInfo[]): BundleInfo[] {
-  return bundles.filter(bundle => bundle.installTarget === undefined && bundle.name !== '@deepseek-ai/dsh-experimental-plugin-market-bundle')
+  return bundles.filter(bundle => bundle.installTarget === undefined && !OPTIONAL_BUNDLES.some(name => name === bundle.name))
 }
 
 it.each(['live', 'startup'] as const)('refuses an unsupported bundle before saving or applying it with %s reload', async (reload) => {
@@ -2697,6 +2697,25 @@ it('lists an embedded bundle as part of the installation and never offers to rem
   expect(bundle).not.toHaveProperty('error')
   expect(bundle!.rows.length).toBeGreaterThan(0)
   expect(await manager.readBundleDetail(name, 'en')).toEqual({ status: 'none' })
+})
+
+it.each([false, true])('offers every optional bundle with its title and icon (another copy on the search path: %s)', async (copy) => {
+  const { manager, dir } = await fixture()
+  if (copy) {
+    const timeline = join(dir, 'node_modules/@deepseek-ai/dsh-timeline')
+    mkdirSync(dirname(timeline), { recursive: true })
+    cpSync(fileURLToPath(new URL('../../../experimental/timeline/', import.meta.url)), timeline, {
+      recursive: true, filter: path => !path.includes('node_modules', timeline.length),
+    })
+  }
+  const offered = (await manager.listBundles()).filter(bundle => bundle.optional)
+  expect(offered.map(bundle => bundle.name)).toEqual([...OPTIONAL_BUNDLES])
+  for (const bundle of offered) {
+    expect(bundle).toMatchObject({ availability: 'installation', enabled: false, removable: false })
+    expect(bundle.meta?.title).toHaveProperty('en')
+    expect(bundle.meta?.icon).toMatch(/^data:image/u)
+    expect(bundle).not.toHaveProperty('error')
+  }
 })
 
 it('offers an optional bundle embedded in the executable, switched off, under its display name', async () => {

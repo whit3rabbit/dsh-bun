@@ -14,8 +14,9 @@ import { writeFileSync, existsSync, globSync, readdirSync, readFileSync } from '
 import { dirname, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { createRequire } from 'node:module'
-import { loadBundlePatches, loadProfile, readProfilePatches, resolveBundleDir } from '@deepseek-ai/dsh-app-boot'
-import { BUILTIN_BUNDLES } from '../packages/boot/app-boot/src/builtin-bundles.ts'
+import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
+import { loadProfile, parsePatchList, readProfilePatches } from '@deepseek-ai/dsh-app-boot'
+import { writeEmbeddedBundles } from './embedded-bundles.ts'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { INSTALL_ANCHOR } from '../apps/cli/src/profile-boot.ts'
 
@@ -56,10 +57,14 @@ for (const profileName of Object.keys(PROFILE_TEMPLATES)) {
 }
 
 // Embedded bundles no template selects are switched on later, when nothing but the executable can supply their plugins.
-for (const [name, { manifest }] of Object.entries(BUILTIN_BUNDLES)) {
-  for (const patch of loadBundlePatches('dsh', resolveBundleDir('dsh', name, INSTALL_ANCHOR, root), manifest.dsh?.bundle ?? { patch: [] })) {
-    for (const row of patch.insert ?? []) if (row.name && !row.name.startsWith('cordis:')) allPlugins.add(row.name)
+function addRows(rows: readonly EntryOptions[]): void {
+  for (const row of rows) {
+    if (row.name && !row.name.startsWith('cordis:')) allPlugins.add(row.name)
+    if (row.group && Array.isArray(row.config)) addRows(row.config as EntryOptions[])
   }
+}
+for (const { patches } of Object.values(writeEmbeddedBundles(root))) {
+  for (const { file, content } of patches) for (const patch of parsePatchList('dsh', file, content, 'overlay')) addRows(patch.insert ?? [])
 }
 
 // 2. Scan preset patch files in packages/bundle/web-app/presets/

@@ -163,30 +163,33 @@ describe('default product isolation', () => {
     },
   )
 
-  it('lets the executable embed only the data files of an optional bundle, from one source', () => {
-    const embedding = 'packages/boot/app-boot/src/builtin-bundles.ts'
-    const refused = 'default product must not include experimental packages'
-    const embed = (source: string, file: string, listed: boolean): string => {
+  it('lets only the executable registry name what an optional bundle needs', () => {
+    const plugin = '@deepseek-ai/dsh-experimental-plugin'
+    const failuresFor = (file: string, name: string, bundled: boolean): string => {
       const root = fixture()
+      write(root, 'packages/experimental/plugin/package.json', { name: plugin })
+      write(root, 'packages/experimental/plugin/src/index.ts', 'export {}')
+      write(root, 'packages/experimental/other/package.json', { name: `${plugin}-other` })
+      write(root, 'packages/experimental/other/src/index.ts', 'export {}')
       write(root, 'packages/experimental/prototype/package.json', {
         name: experimental, icon: './icon.svg', exports: { './locale/*.json': './locale/*.json' },
-        dsh: { bundle: { patch: './cordis.patch.yml' } },
+        dependencies: { [plugin]: 'workspace:*' }, dsh: { bundle: { patch: './cordis.patch.yml' } },
       })
       write(root, 'packages/experimental/prototype/cordis.patch.yml', [])
-      write(root, 'packages/experimental/prototype/src/index.ts', 'export {}')
-      write(root, 'packages/boot/app-boot/package.json', { name: '@deepseek-ai/dsh-app-boot' })
-      write(root, source, `import data from '../../../experimental/prototype/${file}'\nexport { data }\n`)
-      manifest(root, 'apps/cli/package.json', {
-        dependencies: { '@deepseek-ai/dsh-app-boot': 'workspace:*', ...listed ? { [experimental]: 'workspace:*' } : {} },
-      })
-      if (listed) write(root, profile, `${readFileSync(join(root, profile), 'utf8')}export const OPTIONAL_BUNDLES = ['${experimental}']\n`)
+      if (bundled) {
+        manifest(root, 'apps/cli/package.json', { dependencies: { [experimental]: 'workspace:*' } })
+        write(root, profile, `${readFileSync(join(root, profile), 'utf8')}export const OPTIONAL_BUNDLES = ['${experimental}']\n`)
+      }
+      const directory = name === plugin ? 'plugin' : 'other'
+      write(root, file, `export const a = () => import('${name}')\nexport const b = () => import('../../../packages/experimental/${directory}/src/index.ts')\n`)
       return verifyDefaultProductIsolation(root).failures.join('\n')
     }
-    expect(embed(embedding, 'package.json', true)).toBe('')
-    expect(embed(embedding, 'cordis.patch.yml', true)).toBe('')
-    expect(embed(embedding, 'src/index.ts', true)).toContain(refused)
-    expect(embed(embedding, 'package.json', false)).toContain(refused)
-    expect(embed('packages/boot/app-boot/src/other.ts', 'package.json', true)).toContain(refused)
+    const registry = 'apps/cli/src/builtin-plugins.generated.js'
+    const refused = 'default product must not include experimental packages'
+    expect(failuresFor(registry, plugin, true)).toBe('')
+    expect(failuresFor(registry, plugin, false)).toContain(refused)
+    expect(failuresFor(registry, `${plugin}-other`, true)).toContain(refused)
+    expect(failuresFor('apps/cli/src/bin.ts', plugin, true)).toContain(refused)
   })
 
   it('requires each optional bundle to be a runtime dependency that declares a bundle patch, an icon, and locale metadata', () => {

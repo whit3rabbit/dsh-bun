@@ -260,7 +260,6 @@
         "@deepseek-ai/dsh-mcp-client": "workspace:*",
         "@deepseek-ai/dsh-mcp-resources": "workspace:*",
         "@deepseek-ai/dsh-message-feedback": "workspace:*",
-        "@deepseek-ai/dsh-office-frame-forwarding-bundle": "workspace:*",
         "@deepseek-ai/dsh-official-bundles": "workspace:*",
         "@deepseek-ai/dsh-otel": "workspace:*",
         "@deepseek-ai/dsh-permission-presets": "workspace:*",
@@ -7927,6 +7926,9 @@
     "packages/experimental/skill-badge": {
       "name": "@deepseek-ai/dsh-skill-badge",
       "version": "0.4.0-alpha.1",
+      "dependencies": {
+        "@deepseek-ai/dsh-lazy-require": "workspace:*",
+      },
       "devDependencies": {
         "@deepseek-ai/cordis": "workspace:~",
         "@deepseek-ai/dsh-skill": "workspace:*",

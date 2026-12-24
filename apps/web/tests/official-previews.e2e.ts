@@ -91,7 +91,7 @@ describe('web e2e: official feature previews', () => {
   it('checks every bilingual asset and explicitly separates bundles with no Plugin Manager page', async () => {
     expect(packages.length).toBeGreaterThan(0)
     expect(new Set(packages.map(pkg => pkg.name)).size).toBe(packages.length)
-    expect(excludedPackages.map(pkg => pkg.name)).toEqual(['@deepseek-ai/dsh-experimental-tool-worktree'])
+    expect(excludedPackages.map(pkg => pkg.name)).toEqual([])
     const xml = new JSDOM('')
     try {
       const parser = new xml.window.DOMParser()

@@ -219,6 +219,20 @@ Updated `packages/util/official-bundles/src/bundles.ts`, removed dependencies fr
 | `@deepseek-ai/dsh-experimental-liveshare` | External liveshare relay/session sharing |
 | `@deepseek-ai/dsh-experimental-forge-bundle` | External forge integration endpoints |
 
+### Shipped, switched off
+
+The compiled app carries the ten bundles in `OPTIONAL_BUNDLES` and lists them under **Plugins → Experimental**. All are off until you switch them on, and enabling them needs no download. None contacts a service of its own; these are worth knowing before you enable one:
+
+| Add-on | What it does with your data |
+| --- | --- |
+| Auto authorization review, Conversation-following titles | Send parts of the conversation to the model you configured |
+| Timeline | Sends the conversation to the model you configured to write timed progress reports |
+| Session auto-resume | Starts new model calls after a restart for sessions that were still working |
+| DSH badge skill | Tells the agent to add a badge to pull requests that links to the DeepSeek repository and loads an image from `img.shields.io` |
+| Custom plugin indexes | Reads only the index addresses you add |
+
+Developer tools comes without its NodeJS inspector, which does not work on Bun and would record requests unredacted. Office read-only preview is not shipped, because it needs Electron.
+
 (Existing on-demand bundles `@deepseek-ai/dsh-subagent-claude-code` and `@deepseek-ai/dsh-subagent-codex` remain in `ON_DEMAND_BUNDLES`.)
 
 ### Excluded from Packaged Binary Assets (`scripts/package-builtin-assets.ts`)
@@ -359,7 +373,7 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 | Bundle manifests & embedding | `packages/bundle/sdk-minimal/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
 | Bundle manifests & embedding | `packages/bundle/{acp-app,sdk-app}/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
 | Bundle manifests & embedding | `apps/desktop-host/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
-| Bundle manifests & embedding | `packages/boot/app-boot/src/builtin-bundles.ts` | Embeds the `base` and `web-app` privacy overlays and the plugin index bundle in the compiled binary |
+| Bundle manifests & embedding | `packages/boot/app-boot/src/builtin-bundles.ts` | Embeds the `base` and `web-app` privacy overlays and the optional bundles, switched off, in the compiled binary |
 | Bundle manifests & embedding | `packages/experimental/plugin-market-bundle/cordis.privacy.patch.yml` | Turns off npm file CDN lookups for index entries |
 | New package | `packages/client/ui-settings-endpoints` | Vendor-neutral Models page |
 | New package | `packages/client/ui-settings-plugin-registry` | Plugin registry page |

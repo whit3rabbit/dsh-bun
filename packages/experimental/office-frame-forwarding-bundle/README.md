@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Office read-only preview is preinstalled and disabled by default. Enabling or disabling it in Plugins applies live, like other optional bundles. Its plugins render only when the Host runs inside Desktop, which owns the native frame transport; in Web the existing PDF and spreadsheet preview remains.
+This edition does not ship Office read-only preview: it needs the shared textures of the Electron Desktop, which Tauri does not provide. Where it is installed, enabling or disabling it in Plugins applies live, like other optional bundles. Its plugins render only when the Host runs inside Desktop, which owns the native frame transport; in Web the existing PDF and spreadsheet preview remains.
 
 ## Table of Contents
 

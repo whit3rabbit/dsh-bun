@@ -1,0 +1,7 @@
+# Bun does not implement the debugger methods the NodeJS inspector calls: every evaluation
+# fails. It would still record each request unredacted, so it stays off, together with the
+# Slots tab, which only that inspector's panel can show.
+- id: experimental-inspector
+  disabled: true
+- id: slot-inspector
+  disabled: true

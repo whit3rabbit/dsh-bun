@@ -11,6 +11,7 @@ import { readPluginMeta } from '../packages/boot/app-boot/src/package-meta.ts'
 import { bundlePatchPaths, composeEntries, initProfile, readProfileManifest } from '../packages/boot/app-boot/src/profile.ts'
 import { OPTIONAL_BUNDLES, PROFILE_TEMPLATES } from '../packages/util/official-bundles/src/bundles.ts'
 import type { DshBundleManifest } from '../packages/util/package-manifest/src/types.ts'
+import { readEmbeddedBundles, renderEmbeddedBundles } from './embedded-bundles.ts'
 import { createPluginProfile } from '../apps/desktop/src/project-manager.ts'
 
 const root = resolve(import.meta.dirname, '..')
@@ -317,5 +318,17 @@ describe('Desktop remote configuration delivery', () => {
     expect(visited.has('@deepseek-ai/dsh-remote-config')).toBe(false)
     visit('@deepseek-ai/dsh-desktop-host')
     expect(visited.has('@deepseek-ai/dsh-remote-config')).toBe(true)
+  })
+})
+
+describe('optional bundles embedded in the executable', () => {
+  it('match the packages they were generated from', () => {
+    expect(readFileSync(resolve(root, 'packages/boot/app-boot/src/optional-bundles.generated.ts'), 'utf8'))
+      .toBe(renderEmbeddedBundles(readEmbeddedBundles(root)))
+  })
+
+  it('run no Node debugger', () => {
+    const rows = composeEntries([bundle('@deepseek-ai/dsh-experimental-inspector-profile').patches])
+    expect(rows.filter(row => row.disabled !== true).map(row => row.id)).toEqual(['session-inspector', 'client-ui-stats'])
   })
 })

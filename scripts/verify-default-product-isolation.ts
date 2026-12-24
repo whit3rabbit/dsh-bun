@@ -2,7 +2,7 @@
  * Keep experimental packages outside default installations, runtime imports, and shipped compositions.
  * The one declared exception is a bundle the launcher names in `OPTIONAL_BUNDLES`: shipped for the person to
  * switch on, selected by no shipped template, its own dependency graph outside the default product's. The
- * standalone executable has no files beside it, so `EMBEDDED_BUNDLES_SOURCE` may read such a bundle's data files.
+ * standalone executable cannot load a package from disk, so its plugin registry also names what those bundles need.
  */
 
 import { existsSync, globSync, readFileSync, statSync } from 'node:fs'
@@ -25,7 +25,8 @@ import { isExperimentalPackageName } from './experimental-package-policy.ts'
 // The independently published entry package owns platform-engine dependencies.
 const EXTERNAL_KIT_PACKAGES = new Set(['@deepseek-ai/libreoffice-kit'])
 const PROFILE_SOURCE = 'packages/util/official-bundles/src/bundles.ts'
-const EMBEDDED_BUNDLES_SOURCE = 'packages/boot/app-boot/src/builtin-bundles.ts'
+/** Loads each plugin on request; naming one here selects it in no profile. */
+const EXECUTABLE_REGISTRY = 'apps/cli/src/builtin-plugins.generated.js'
 const PRESET_PATTERN = 'packages/bundle/web-app/presets/*.patch.yml'
 const RUNTIME_SECTIONS = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const
 
@@ -104,6 +105,12 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
     }
   }
 
+  // The packages the optional bundles bring along: the only experimental ones the executable's registry may name.
+  const optionalClosure = new Set<string>(optionalBundles)
+  for (const name of optionalClosure) {
+    const manifest = packages.get(name)?.manifest
+    for (const dependency of RUNTIME_SECTIONS.flatMap(section => Object.keys(manifest?.[section] ?? {}))) optionalClosure.add(dependency)
+  }
   const queue: Package[] = []
   const visited = new Set<string>()
   const sources = new Set<string>()
@@ -112,6 +119,7 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
   const isExperimental = (pkg: Package): boolean => isExperimentalPackageName(pkg.manifest.name)
     || display(pkg.directory).startsWith('packages/experimental/')
   const add = (pkg: Package, origin: string): void => {
+    if (origin === EXECUTABLE_REGISTRY && optionalClosure.has(pkg.manifest.name)) return
     if (isExperimental(pkg)) {
       failures.push(`${origin} -> ${pkg.manifest.name}: default product must not include experimental packages`)
     } else if (!visited.has(pkg.directory)) {
@@ -138,6 +146,7 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
       return
     }
     const packageName = barePackageName(name)
+    if (origin === EXECUTABLE_REGISTRY && optionalClosure.has(packageName)) return
     if (isExperimentalPackageName(packageName)) {
       failures.push(`${origin} -> ${name}: default product must not include experimental packages`)
       return
@@ -176,9 +185,7 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
       const target = resolveSource(local)
       const resolved = target ?? local
       const owner = directories.get(resolved) ?? ownerOf(resolved)
-      const embedsOptional = display(path) === EMBEDDED_BUNDLES_SOURCE && /\.(?:json|ya?ml)$/.test(resolved)
-        && owner !== undefined && optionalBundles.has(owner.manifest.name)
-      if (owner !== undefined && isExperimental(owner) && !embedsOptional) add(owner, display(path))
+      if (owner !== undefined && isExperimental(owner)) add(owner, display(path))
       if (/cordis[^/]*\.ya?ml$/.test(basename(resolved))) scanConfig(resolved)
       if (followLocal && target !== undefined) scanSource(target, true)
     }

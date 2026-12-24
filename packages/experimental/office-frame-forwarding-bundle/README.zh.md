@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-“Office 只读预览”预装且默认关闭。在插件页面启用或关闭会像其他可选 bundle 一样即时生效。其插件仅在 Host 运行于 Desktop 内时渲染，因为原生帧传输由 Desktop 持有；在 Web 中沿用现有的 PDF 与表格预览。
+本版本不随附“Office 只读预览”：它需要 Electron Desktop 的共享纹理，而 Tauri 不提供。在已安装它的环境中，在插件页面启用或关闭会像其他可选 bundle 一样即时生效。其插件仅在 Host 运行于 Desktop 内时渲染，因为原生帧传输由 Desktop 持有；在 Web 中沿用现有的 PDF 与表格预览。
 
 ## 目录
 

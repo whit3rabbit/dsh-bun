@@ -68,6 +68,7 @@ export {
   bundlePatchPaths,
   embeddedBundleMeta,
   isEmbeddedBundleDir,
+  isEmbeddedOptionalBundle,
   loadBundlePatches,
   PROFILE_SUPPORT_DEPENDENCIES,
   initProfile,

@@ -18,7 +18,8 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import { readBundleDocument, readBundleImage, type BundleDetailOptions } from './bundle-detail.ts'
 import { pluginEntryId, readPluginInventory } from '@deepseek-ai/dsh-host-plugin-inventory'
 import {
-  readPluginMeta, readProfileManifest, resolveBundleDir, embeddedBundleMeta, isEmbeddedBundleDir, loadBundlePatches, composeEntries,
+  readPluginMeta, readProfileManifest, resolveBundleDir, embeddedBundleMeta, isEmbeddedBundleDir, isEmbeddedOptionalBundle,
+  loadBundlePatches, composeEntries,
   readProfilePatches, PROFILE_SUPPORT_DEPENDENCIES,
   evaluatePluginCompatibility, readProfileCompatibility, readProfileVersionExemptions,
   setProfileVersionExemption, validatePluginVersionExemption, PROFILE_COMPATIBILITY_FILENAME,
@@ -569,8 +570,12 @@ export class PluginManager extends TypertRemoteService {
     return meta
   }
 
-  /** Whether a bundle exists only inside the standalone executable, which makes it part of the installation. */
-  private isEmbedded(name: string): boolean {
+  /**
+   * Whether the standalone executable supplies a bundle, which makes it part of the installation. A copy that happens to
+   * lie on the search path does not change that; a copy the profile installed does.
+   */
+  private isEmbedded(name: string, installed: boolean): boolean {
+    if (!installed && isEmbeddedOptionalBundle(name)) return true
     try {
       return isEmbeddedBundleDir(resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir))
     } catch (_error) {
@@ -594,7 +599,7 @@ export class PluginManager extends TypertRemoteService {
     const dependencies = Object.keys(recorded)
     const catalog = new Map(OFFICIAL_ON_DEMAND_CATALOG.map(entry => [entry.packageName, entry]))
     // A standalone executable has no installation manifest to name the optional bundles embedded in it.
-    const embedded = OPTIONAL_BUNDLES.filter(name => this.isEmbedded(name))
+    const embedded = OPTIONAL_BUNDLES.filter(name => this.isEmbedded(name, dependencies.includes(name)))
     const installationNames = [...Object.keys(installation.dependencies ?? {}), ...embedded]
     const names = [...new Set([...selected, ...dependencies, ...installationNames, ...catalog.keys()])]
       .filter(name => only?.has(name) ?? true)
@@ -605,7 +610,7 @@ export class PluginManager extends TypertRemoteService {
       const installed = dependencies.includes(name)
       const optional = OPTIONAL_BUNDLES.some(bundle => bundle === name)
       const enabled = selected.includes(name)
-      const shipped = Object.hasOwn(installation.dependencies ?? {}, name) || this.isEmbedded(name)
+      const shipped = Object.hasOwn(installation.dependencies ?? {}, name) || this.isEmbedded(name, installed)
       const offered = catalog.get(name)
       const official = optional || offered !== undefined
       let target: Pick<BundleInfo, 'installTarget'> = {}
