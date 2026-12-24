@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Plugin registry",
+    "description": "Install plugins from your own npm registry or mirror."
+  }
+}

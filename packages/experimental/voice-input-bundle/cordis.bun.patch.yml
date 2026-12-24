@@ -1,0 +1,4 @@
+# The local recognizer runs as a separate process from files beside its package. The compiled
+# executable has no such files, so only cloud recognition can work there.
+- id: speech-to-text-sensevoice
+  disabled: true

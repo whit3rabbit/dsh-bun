@@ -11,6 +11,7 @@ import { readPluginMeta } from '../packages/boot/app-boot/src/package-meta.ts'
 import { bundlePatchPaths, composeEntries, initProfile, readProfileManifest } from '../packages/boot/app-boot/src/profile.ts'
 import { OPTIONAL_BUNDLES, PROFILE_TEMPLATES } from '../packages/util/official-bundles/src/bundles.ts'
 import type { DshBundleManifest } from '../packages/util/package-manifest/src/types.ts'
+import { readEmbeddedBundles, renderEmbeddedBundles } from './embedded-bundles.ts'
 import { createPluginProfile } from '../apps/desktop/src/project-manager.ts'
 
 const root = resolve(import.meta.dirname, '..')
@@ -129,13 +130,13 @@ describe('optional bundles', () => {
     // replacing the layer that declared the id first.
     const topLevelIds = composed.flatMap(entry => typeof entry.id === 'string' ? [entry.id] : [])
     expect(topLevelIds).toHaveLength(new Set(topLevelIds).size)
-    // A patch may address a row inside a group; each target keeps its shipped package identity.
-    const shippedComposed = composeEntries([...shipped])
+    // A patch may address a row inside a group; each target keeps the package identity it was shipped or inserted with.
+    const declared = flattenRows([...composeEntries([...shipped]), ...patches.flatMap(patch => patch.insert ?? [])])
     for (const patch of patches) {
       if (patch.insert !== undefined || typeof patch.id !== 'string') continue
       const matches = flattenRows(composed).filter(entry => entry.id === patch.id)
       expect(matches).toHaveLength(1)
-      expect(matches[0]?.name).toBe(flattenRows(shippedComposed).find(entry => entry.id === patch.id)?.name)
+      expect(matches[0]?.name).toBe(declared.find(entry => entry.id === patch.id)?.name)
     }
   })
 
@@ -317,5 +318,17 @@ describe('Desktop remote configuration delivery', () => {
     expect(visited.has('@deepseek-ai/dsh-remote-config')).toBe(false)
     visit('@deepseek-ai/dsh-desktop-host')
     expect(visited.has('@deepseek-ai/dsh-remote-config')).toBe(true)
+  })
+})
+
+describe('optional bundles embedded in the executable', () => {
+  it('match the packages they were generated from', () => {
+    expect(readFileSync(resolve(root, 'packages/boot/app-boot/src/optional-bundles.generated.ts'), 'utf8'))
+      .toBe(renderEmbeddedBundles(readEmbeddedBundles(root)))
+  })
+
+  it('run no Node debugger', () => {
+    const rows = composeEntries([bundle('@deepseek-ai/dsh-experimental-inspector-profile').patches])
+    expect(rows.filter(row => row.disabled !== true).map(row => row.id)).toEqual(['session-inspector', 'client-ui-stats'])
   })
 })

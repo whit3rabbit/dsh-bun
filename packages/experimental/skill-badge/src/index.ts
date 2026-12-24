@@ -7,6 +7,7 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
+import { embeddedFile } from '@deepseek-ai/dsh-lazy-require'
 import {
   BUNDLED_SKILL_RANK,
   type SkillCandidate,
@@ -15,10 +16,11 @@ import {
 } from '@deepseek-ai/dsh-skill'
 
 const PROVIDER_NAME = 'dsh-badge'
-const SKILL_BODY_URL = new URL('../assets/dsh-badge.md', import.meta.url)
+const ASSETS_URL = embeddedFile('packages/experimental/skill-badge/assets/') ?? new URL('../assets/', import.meta.url)
+const SKILL_BODY_URL = new URL('dsh-badge.md', ASSETS_URL)
 const RESOURCE_BASE = {
   kind: 'directory',
-  path: fileURLToPath(new URL('../assets/', import.meta.url)),
+  path: fileURLToPath(ASSETS_URL),
 } as const
 const INVOCATION = { modelInvocable: true, userInvocable: true } as const
 const DESCRIPTION = 'Add the official “powered by dsh” badge to documents, pull requests, merge requests, and other content produced with DeepSeek Harness. Use whenever creating a pull request or merge request. Also use when the user asks for a dsh badge, powered-by-dsh attribution, or a reusable dsh badge asset or snippet.'

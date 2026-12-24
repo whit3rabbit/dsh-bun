@@ -63,7 +63,7 @@ export interface Config {
   detailCacheDir?: string
   /** Deadline for a Git index read and for each Git command used to read an index or plugin details. */
   detailGitTimeoutMs: number
-  /** npm file CDNs read in order; a read's `npmFileSources` moves the CDNs it names first. */
+  /** npm file CDNs read in order, none when empty; a read's `npmFileSources` moves the CDNs it names first. */
   detailNpmFileSources: NpmFileSource[]
   /** Hosts serving the GitLab repository files API. */
   detailGitlabHosts: string[]
@@ -121,7 +121,7 @@ export default class PluginMarket extends TypertRemoteService {
     detailCacheMaxBytes: z.natural().min(1).default(500 * 1024 * 1024),
     detailCacheDir: z.string(),
     detailGitTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(60000),
-    detailNpmFileSources: z.array(z.union(NPM_FILE_SOURCES)).min(1).default([...NPM_FILE_SOURCES]),
+    detailNpmFileSources: z.array(z.union(NPM_FILE_SOURCES)).default([...NPM_FILE_SOURCES]),
     detailGitlabHosts: z.array(z.string()).default(['gitlab.com']),
   })
 
@@ -307,7 +307,8 @@ export default class PluginMarket extends TypertRemoteService {
       // A repository that names the source directory itself adds nothing to the source.
       if (repository?.url === ref.url && repository.directory === dir) repository = undefined
       location = { files: repositoryFiles(ref, source.commit, this.detailRepositoryOptions()), dir, repository }
-    } else if (source.registry === undefined || PUBLIC_REGISTRIES.has(new URL(source.registry).host)) {
+    } else if (this.config.detailNpmFileSources.length > 0
+      && (source.registry === undefined || PUBLIC_REGISTRIES.has(new URL(source.registry).host))) {
       location = this.npmLocation(name, version, repository ?? 'manifest', options?.npmFileSources ?? [])
     } else {
       location = { dir: '', repository }

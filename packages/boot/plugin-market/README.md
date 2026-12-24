@@ -38,7 +38,7 @@ The optional [custom plugin indexes bundle](../../experimental/plugin-market-bun
 | `detailCacheMaxBytes` | `524288000` | Largest total size of the partial clones; least recently used ones are deleted beyond it after each fetch. |
 | `detailCacheDir` | `.plugin-market/repositories` | Directory of the partial clones, relative to the profile directory; required, as an absolute path, when the service runs outside a dsh profile. |
 | `detailGitTimeoutMs` | `60000` | Deadline for a complete Git index file read, including queue and lock waits, and for each Git command used to read an index or detail file. |
-| `detailNpmFileSources` | `['jsdelivr', 'unpkg', 'npmmirror']` | npm file CDNs read in order; a read's `npmFileSources` moves the CDNs it names first, and CDNs this list omits are not asked. |
+| `detailNpmFileSources` | `['jsdelivr', 'unpkg', 'npmmirror']` | npm file CDNs read in order; a read's `npmFileSources` moves the CDNs it names first, and CDNs this list omits are not asked. An empty list asks none. |
 | `detailGitlabHosts` | `['gitlab.com']` | Hosts whose GitLab repository files API serves public repositories, compared without letter case. |
 
 An index source can be a direct JSON address such as `https://example.com/index.json` or a Git repository such as `git+https://github.com/acme/plugins.git` or `git+ssh://git@git.example.com/platform/plugins.git`. Direct JSON addresses use HTTP or HTTPS and exclude credentials and fragments. A Git source reads `index.json` at the repository root on the default branch. Add `?path=market%2Findex.json&ref=main` to select another repository-relative path or ref. The ref can be a branch name or a full lower-case SHA-1 commit ID.

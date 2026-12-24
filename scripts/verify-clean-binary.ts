@@ -12,6 +12,10 @@ import { createConnection, type AddressInfo } from 'node:net'
 import { delimiter, join, resolve, sep } from 'node:path'
 import { platform, tmpdir } from 'node:os'
 import { zstdCompressSync } from 'node:zlib'
+import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
+import { composeEntries, parsePatchList } from '../packages/boot/app-boot/src/index.ts'
+import { EMBEDDED_OPTIONAL_BUNDLES } from '../packages/boot/app-boot/src/optional-bundles.generated.ts'
+import { PROFILE_TEMPLATES } from '../packages/util/official-bundles/src/bundles.ts'
 
 console.log('='.repeat(70))
 console.log(' DeepSeek Harness — Clean-Machine Standalone Binary Verification')
@@ -221,6 +225,47 @@ export function apply(ctx) {
     if (problems.length > 0) throw new Error(problems.map(([name, result]) => `${name}: ${String(result)}`).join('; '))
     return results.map(([name]) => name).join(', ')
   } finally { index.close() }
+}
+
+/**
+ * Switch on every optional bundle embedded in the executable and wait for each plugin they add to start.
+ * @param executable - the binary to start, with no package files beside it.
+ * @returns how many bundles and plugins ran.
+ * @throws when a plugin is missing, waits for a service, or fails, or the badge skill cannot be read.
+ */
+async function verifyOptionalBundles(executable: string): Promise<string> {
+  const home = join(tempHome, 'optional-bundles')
+  const names = Object.keys(EMBEDDED_OPTIONAL_BUNDLES)
+  const layers = Object.values(EMBEDDED_OPTIONAL_BUNDLES)
+    .map(({ patches }) => patches.flatMap(({ file, content }) => parsePatchList('verify', file, content, 'overlay')))
+  const runnable = (rows: readonly EntryOptions[]): string[] => rows.filter(row => row.disabled !== true)
+    .flatMap(row => row.group ? runnable(row.config as EntryOptions[]) : [row.id])
+  const ids = runnable(composeEntries(layers))
+  installProbe(home, 'optional-bundles-probe', `
+export const inject = ['loader', 'skills']
+export function apply(ctx) {
+  const states = () => {
+    const entries = new Map([...ctx.loader.entries()].map(entry => [entry.options.id, entry]))
+    // 2 is FiberState.ACTIVE.
+    return ${JSON.stringify(ids)}.map(id => [id, entries.has(id) ? entries.get(id).fiber?.state === 2 || 'not running' : 'missing'])
+  }
+  const started = Date.now()
+  const timer = setInterval(async () => {
+    const results = states()
+    if (results.some(([, state]) => state !== true) && Date.now() - started < 20000) return
+    clearInterval(timer)
+    const badge = await ctx.skills.get('dsh-badge').then(skill => skill.content.length > 0, String)
+    console.log('optional-bundles-probe:' + JSON.stringify([...results, ['badge skill', badge]]))
+  }, 500)
+}
+`)
+  writeFileSync(join(home, 'profiles', 'web', 'package.json'), JSON.stringify({
+    name: 'web', private: true, dsh: { profile: { bundles: [...PROFILE_TEMPLATES.web.bundles, ...names] } },
+  }))
+  const results = JSON.parse(await runProbe(executable, home, 'optional-bundles-probe')) as [string, boolean | string][]
+  const problems = results.filter(([, result]) => result !== true)
+  if (problems.length > 0) throw new Error(problems.map(([name, result]) => `${name}: ${String(result)}`).join('; '))
+  return `${String(names.length)} bundles, ${String(ids.length)} plugins`
 }
 
 /**
@@ -464,6 +509,7 @@ try {
     ['alone', verifySandboxedRuns(binPath, 'alone')],
     ['installed', verifySandboxedRuns(builtPath, 'installed')],
     ['embedded files', verifyEmbeddedFiles(binPath)],
+    ['optional bundles', verifyOptionalBundles(binPath)],
   ]
   const outcomes = await Promise.all(checks.map(async ([name, check]) => ({
     name, ...await check.then(detail => ({ ok: true, detail }), (error: unknown) => ({ ok: false, detail: String(error) })),

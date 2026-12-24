@@ -31,7 +31,8 @@ We are converting a direct clone/fork of `https://github.com/deepseek-ai/deepsee
   - `packages/bundle/web-app/cordis.privacy.patch.yml` sets `product-analytics` `config.enabled: false` (row stays mounted so Desktop policy queries still resolve).
   - `packages/bundle/sdk-minimal/cordis.privacy.patch.yml` disables the standalone telemetry rows.
   - `apps/desktop-host/cordis.privacy.patch.yml` disables `remote-config` (allowlisted for `@deepseek-ai/dsh-desktop-host` in `scripts/check-workspace-constraints.ts`).
-- **Compiled binary embedding:** `packages/boot/app-boot/src/builtin-bundles.ts` embeds the `base` and `web-app` privacy patch layers.
+- **Compiled binary embedding:** `packages/boot/app-boot/src/builtin-bundles.ts` embeds the `base` and `web-app` patch layers and every bundle in `OPTIONAL_BUNDLES`, all switched off. `scripts/embedded-bundles.ts` generates their data (`optional-bundles.generated.ts`) before each compile; if one reads package files at run time, embed those files too, and step 7 of `test:clean-binary` fails when an add-on does not start. Starting is not enough for one that launches a helper process: the executable has no package files to run.
+- **Fork additions to upstream bundles:** put them in `cordis.bun.patch.yml` beside the untouched `cordis.patch.yml`, listed after it in `dsh.bundle.patch`, and embed that file in `builtin-bundles.ts`.
 - **Adapter headers:** `packages/llm/llm-deepseek/src/adapter.ts` omits `x-deepseek-harness-user-id` and `x-deepseek-harness-session-id` (`x-deepseek-harness-compact: 1` remains as request semantics; `User-Agent` remains in `packages/llm/llm/src/attribution.ts`).
 
 ### CI & Automated Upstream Sync

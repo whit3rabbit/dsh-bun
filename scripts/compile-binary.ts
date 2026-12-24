@@ -29,6 +29,7 @@ const EMBEDDED_WORKERS = [
 
 /** Files that packages read at run time through `embeddedFile()`. */
 const EMBEDDED_FILES = [
+  'packages/experimental/skill-badge/assets',
   'packages/extensions/creation-recommendations/skills',
   'packages/extensions/plugin-recommendations/skills',
   'packages/sandbox/sandbox-windows-acl/assets',

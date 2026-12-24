@@ -1,5 +1,5 @@
 /** Explicit CLI exemptions use the profile lock and never become pnpm arguments. */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -179,4 +179,29 @@ it('applies version approvals to the existing Desktop profile without replacing 
   expect(existsSync(join(dir, 'package.json.lock'))).toBe(false)
   expect(runPluginCommand).not.toHaveBeenCalled()
   expect(runProfilePnpm).not.toHaveBeenCalled()
+})
+
+it('sends terminal installs to the registry saved in Settings unless the command names another', async () => {
+  const { dir, stderr } = fixture()
+  for (const name of ['BUN_CONFIG_REGISTRY', 'NPM_CONFIG_REGISTRY', 'npm_config_registry']) vi.stubEnv(name, undefined)
+  vi.mocked(runPluginCommand).mockResolvedValue({ exitCode: 0, output: '', truncated: false, logPath: '' })
+  initProfile(dir, [])
+  const save = (config: string) => { writeFileSync(join(dir, 'cordis.patch.yml'), `- insert:\n    - id: plugin-manager\n      name: manager\n${config}`) }
+  const asked = async (...args: string[]) => {
+    vi.mocked(runPluginCommand).mockClear()
+    const exitCode = await runPlugin('test', args)
+    return vi.mocked(runPluginCommand).mock.calls[0]?.[2].env?.['NPM_CONFIG_REGISTRY'] ?? (exitCode === 0 ? 'default' : 'refused')
+  }
+
+  save('')
+  expect(await asked('add', 'dsh-x')).toBe('default')
+  save('      config: { registry: "http://localhost:4873/" }\n')
+  expect(await asked('add', 'dsh-x')).toBe('http://localhost:4873/')
+  expect(await asked('add', 'dsh-x', '--registry=https://other.example/')).toBe('default')
+  vi.stubEnv('NPM_CONFIG_REGISTRY', 'https://other.example/')
+  expect(await asked('add', 'dsh-x')).toBe('default')
+  vi.stubEnv('NPM_CONFIG_REGISTRY', undefined)
+  save('      config: { registry: !!js "process.env.REGISTRY" }\n')
+  expect(await asked('add', 'dsh-x')).toBe('refused')
+  expect(stderr.mock.calls.map(call => call[0]).join('')).toContain('pass --registry=<url> instead')
 })
