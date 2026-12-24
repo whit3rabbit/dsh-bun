@@ -15,7 +15,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
 import {
-  boot,
+  boot, getDshRuntimeVersion,
   readProfilePatches,
   createRuntimeResolution,
   initProfile,
@@ -150,7 +150,7 @@ export function initializeProfileFromDefault(
 ): void {
   const dir = resolveProfileDir(name, home)
   const template = Object.hasOwn(PROFILE_TEMPLATES, fromDefaultProfile)
-    ? PROFILE_TEMPLATES[fromDefaultProfile]
+    ? PROFILE_TEMPLATES[fromDefaultProfile as keyof typeof PROFILE_TEMPLATES]
     : undefined
   if (template === undefined) {
     const expected = Object.keys(PROFILE_TEMPLATES).sort().map(value => JSON.stringify(value)).join(', ')
@@ -389,13 +389,14 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
       env: isCompiled ? { BUN_BE_BUN: '1' } : undefined,
     }
     const profileContext: ProfileContext = {
-      name: options.profile,
+      name: options.profile, runtimeVersion: getDshRuntimeVersion(),
       packageManager: options.packageManager ?? defaultPm,
       dir: composed.profile.dir, patchPath: composed.profile.patchPath,
       installAnchor: options.resolvedProfile?.installAnchor ?? INSTALL_ANCHOR,
       startedBundles: composed.profile.layers.map(layer => layer.packageName),
       cwd: process.cwd(), home: resolveDshHome(),
-      overlayPaths: composed.overlayPaths, telemetryDisabledEnv: process.env.DSH_TELEMETRY_DISABLED,
+      overlayPaths: composed.overlayPaths,
+      telemetryDisabledEnv: process.env.DSH_TELEMETRY_DISABLED, telemetryModeEnv: process.env.DSH_TELEMETRY_MODE,
     }
     if (isCompiled) {
       cleanShadowedBuiltins(join(composed.profile.dir, 'node_modules'), BUILTIN_PLUGINS)
@@ -403,7 +404,8 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     }
     ensurePackageRootIndices(join(composed.profile.dir, 'node_modules'))
     ensurePackageRootIndices(join(resolveDshHome(), 'node_modules'))
-    const ctx = await boot(NAME, rootConfig, readProfilePatches(NAME, profileContext, composed.profile), async (hostCtx) => {
+    const patches = readProfilePatches(NAME, profileContext, composed.profile, console.warn)
+    const ctx = await boot(NAME, rootConfig, patches, async (hostCtx) => {
       app.current = hostCtx
       // A caller-provided context can have no Loader, or a partial one without `builtins`.
       const builtins = hostCtx.get('loader')?.builtins

@@ -5,6 +5,8 @@
   "compilerOptions": {
     // Package exports list their sources under the "bun" condition, so results do not depend on built output.
     "customConditions": ["bun"],
+    // Package sources import SVG files, and built declarations no longer hide those imports.
+    "types": ["node", "client-assets"],
     // Composite output would leave a build-info file behind.
     "composite": false,
     "incremental": false
