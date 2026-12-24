@@ -26,7 +26,8 @@ jobs:
     name: plugin compatibility publisher
     # A skipped, cancelled, or unapproved run analyzed nothing.
     if: >-
-      github.event_name == 'workflow_run'
+      github.repository == 'deepseek-ai/deepseek-harness'
+      && github.event_name == 'workflow_run'
       && github.event.workflow_run.event == 'pull_request'
       && !contains(fromJSON('["skipped", "cancelled", "action_required"]'), github.event.workflow_run.conclusion)
     # contents: write stores the preview image as a commit and ref.
@@ -52,6 +53,7 @@ jobs:
     # plugin repositories; publish-internal skips with it. Remove the leading `false &&` to re-enable.
     if: >-
       false
+      && github.repository == 'deepseek-ai/deepseek-harness'
       && github.event_name == 'workflow_run'
       && github.event.workflow_run.event == 'pull_request'
       && !contains(fromJSON('["skipped", "cancelled", "action_required"]'), github.event.workflow_run.conclusion)
@@ -76,7 +78,7 @@ jobs:
     name: internal plugin compatibility publisher
     needs: internal
     # After a failed internal job too, so the comment reports the failure.
-    if: ${{ !cancelled() && needs.internal.result != 'skipped' }}
+    if: ${{ !cancelled() && github.repository == 'deepseek-ai/deepseek-harness' && needs.internal.result != 'skipped' }}
     permissions:
       contents: write
       pull-requests: write
@@ -95,7 +97,7 @@ jobs:
 
   prune-previews:
     name: plugin compatibility preview cleanup
-    if: github.event_name == 'schedule'
+    if: github.repository == 'deepseek-ai/deepseek-harness' && github.event_name == 'schedule'
     permissions:
       contents: write
     runs-on: ubuntu-24.04
