@@ -34,7 +34,7 @@ Open **Plugins** in the Web sidebar and switch on **Custom plugin indexes** unde
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-The static `cordis.patch.yml` inserts the `plugin-market` service row, disabled without a profile like `plugin-manager`, and the `ui-plugin-market` browser row. The Creator preset keeps its `tool-plugin-market` row; that plugin registers `plugin_market` only while `pluginMarket` is mounted, so the row neither waits nor shows the tool without this bundle. The Plugins page shows its tabs only when a `plugins.tab` entry exists, so it needs no knowledge of this bundle.
+The static `cordis.patch.yml` inserts the `plugin-market` service row, disabled without a profile like `plugin-manager`, and the `ui-plugin-market` browser row. The Creator preset keeps its `tool-plugin-market` row; that plugin registers `plugin_market` only while `pluginMarket` is mounted, so the row neither waits nor shows the tool without this bundle. The Plugins page shows its tabs only when a `plugins.tab` entry exists, so it needs no knowledge of this bundle. `cordis.privacy.patch.yml` turns off the npm file CDNs an entry's page would otherwise read. The standalone executable embeds this bundle, so it can be switched on without a download.
 
 </details>
 

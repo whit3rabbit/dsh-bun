@@ -70,7 +70,7 @@ async function main(): Promise<void> {
   try {
     compileBinary(join(staging, 'dsh'), target.bun)
     copyTargetRipgrep(root, triple, [join(staging, 'rg')])
-    run(process.execPath, [join(root, 'scripts/package-native-system.ts'), staging], { BUN_TARGET: target.bun })
+    run(process.execPath, [join(root, 'scripts/package-native-system.ts'), staging], { BUN_TARGET: target.bun, OMIT_OFFICE_ENGINE: '1' })
     pruneNativeModules(join(staging, 'node_modules'), target.npm)
 
     const name = `dsh-runtime-${triple}.tar.gz`

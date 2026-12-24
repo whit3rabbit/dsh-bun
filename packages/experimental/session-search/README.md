@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Register five experimental read-only tools globally to search earlier sessions. The content index opens on the first search and is shared by all Agents. The bundle ships switched off in Web and Desktop and is hidden from the default plugin lists.
+Register five experimental read-only tools globally to search earlier sessions. The content index opens on the first search and is shared by all Agents. The bundle ships switched off in Web and Desktop.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Register five experimental read-only tools globally to search earlier sessions. 
 <a id="use-this-package"></a>
 ## Use this package
 
-In **Plugins → Add plugin**, enter `@deepseek-ai/dsh-experimental-session-search`, choose **Install**, then **Enable now**. DSH uses the shipped copy without downloading another one. Alternatively, add the name to `dsh.profile.bundles` in the target [profile](../../boot/app-boot/README.md#profiles)'s `package.json`. HMR applies the selection live when enabled; otherwise restart the application. The enabled bundle appears in Plugins; switching it off removes its profile layer and hides its card again. A separately installed profile dependency remains listed while disabled.
+Open **Plugins**, select **Show more** under **Experimental**, and switch on **Session search**. Alternatively, add the name to `dsh.profile.bundles` in the target [profile](../../boot/app-boot/README.md#profiles)'s `package.json`. HMR applies the selection live when enabled; otherwise restart the application. Switching it off removes its profile layer.
 
 With HMR enabled, switching the bundle on or off registers or removes the five session search tools in the running Host. The built-in `chat` preset excludes these tools. In the other built-in presets, including `minimal`, the change takes effect on the next model request.
 

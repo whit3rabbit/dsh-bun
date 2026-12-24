@@ -1655,6 +1655,26 @@ describe('PluginManagerController', () => {
     expect(plugins.installBundle).toHaveBeenCalledWith('dsh-new', expect.objectContaining({ registry: CORP }))
   })
 
+  it.each([
+    ['pnpm\'s own registry', { kind: 'offered', registry: null }, { kind: 'offered', registry: CORP }],
+    ['a previous default', { kind: 'offered', registry: 'https://old.example/' }, { kind: 'offered', registry: CORP }],
+    ['a registry the Host still offers', { kind: 'offered', registry: MIRROR }, { kind: 'offered', registry: MIRROR }],
+    ['a typed registry', { kind: 'custom', url: 'https://typed.example/' }, { kind: 'custom', url: 'https://typed.example/' }],
+  ])('starts from the right registry when a default is configured after an install used %s', async (_name, remembered, expected) => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => JSON.stringify(remembered), setItem: () => undefined, removeItem: () => undefined,
+    })
+    try {
+      const configured = { registry: CORP, fallbackRegistries: [MIRROR], resolved: OFFICIAL }
+      const { face, state } = bench({ registries: vi.fn(() => Promise.resolve(ok(configured))) })
+      face.openInstall()
+      await vi.waitFor(() => { expect(state().install.registries).toEqual(configured) })
+      expect(state().install.registry).toEqual(expected)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('refuses a custom registry that is not an http(s) URL before asking the Host, and remembers the registry last used', async () => {
     const storage = new Map<string, string>()
     vi.stubGlobal('localStorage', {

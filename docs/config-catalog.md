@@ -802,12 +802,15 @@ export interface Config {
    */
   maxPagePreviewBytes: number
   /**
-   * Native GPU rendering backend: `ganesh` selects Skia Ganesh and `graphite` selects Skia Graphite through WebGPU.
+   * Native GPU rendering backend of shared frames: `ganesh` selects Skia Ganesh and `graphite` selects Skia Graphite
+   * through WebGPU. Pixel frames ignore it and draw on the CPU.
    * Opening fails when the selected GPU backend is unavailable; the view uses its format-specific fallback.
    */
   renderBackend: OfficeRenderBackend
-  /** Native slideshow scheduling target in frames per second; delivery may be slower. */
+  /** Native slideshow scheduling target of shared frames in frames per second; delivery may be slower. */
   presentationFrameRate: number
+  /** Slideshow frames per second a view of pixel frames requests at most; each changed frame crosses the connection uncompressed. */
+  pixelPresentationFrameRate: number
   /** Maximum source document size in bytes. */
   maxDocumentBytes: number
   /** Milliseconds an open document can wait for its first or next renderer lease. */
@@ -832,7 +835,7 @@ export interface Config {
   automaticReconnectWindowMs: number
 }
 
-/** Native GPU drawing backend: Skia Ganesh or Skia Graphite through WebGPU. */
+/** Native GPU drawing backend of shared frames: Skia Ganesh or Skia Graphite through WebGPU. */
 export type OfficeRenderBackend = 'ganesh' | 'graphite'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-office-frame-forwarding -->
@@ -2013,7 +2016,7 @@ export interface HostPluginConfig extends Omit<InspectorOptions, 'clientOrigins'
   captureFetch: Volatile<boolean>
   /**
    * Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall;
-   * switching it off drops the retained captures.
+   * switching it off drops the retained captures. Bun has no V8 profiler and rejects `true`.
    */
   profileStalls: Volatile<boolean>
   /** Host main-thread heartbeat gap, in milliseconds, that counts as a stall. */
@@ -2026,7 +2029,10 @@ export interface HostPluginConfig extends Omit<InspectorOptions, 'clientOrigins'
   stallMaxCaptureMs: Volatile<number>
   /** Captured stall profiles retained for DevTools connections; lowering it evicts the oldest captures. */
   maxStallProfiles: Volatile<number>
-  /** Whether to register the `inspector-trace` skill, which adds one entry to every Agent's skill catalog. */
+  /**
+   * Whether to register the `inspector-trace` skill, which adds one entry to every Agent's skill catalog.
+   * No effect on Bun, which has no stall captures for the skill to read.
+   */
   traceSkill: Volatile<boolean>
 }
 
@@ -2080,7 +2086,10 @@ export interface InspectorOptions {
   readonly maxCordisNodes?: number
   /** Disconnected Cordis snapshots retained after their live realm closes. */
   readonly maxDisconnectedCordisTrees?: number
-  /** Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall. */
+  /**
+   * Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall.
+   * Off by default and rejected on Bun, which has no V8 profiler.
+   */
   readonly profileStalls?: boolean
   /** Host main-thread heartbeat gap, in milliseconds, that counts as a stall. */
   readonly stallThresholdMs?: number
@@ -3984,7 +3993,7 @@ export interface PlanModeConfig {
 ## `@deepseek-ai/dsh-plugin-manager`
 
 - `inject`: `loader` · `profileContext`
-- `refs`: [`NpmFileSource`](subsystems/boot.md)
+- `refs`: [`NpmFileSource`](subsystems/boot.md) · `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/boot/plugin-manager/src/index.ts`](../packages/boot/plugin-manager/src/index.ts)
 
 ```ts config-catalog
@@ -4004,12 +4013,17 @@ export interface Config {
   gitTransportTimeoutMs?: number
   /** Maximum time one captured package run may print nothing before the manager terminates it, in milliseconds. */
   idleTimeoutMs?: number
-  /** The registry lookups and installations ask first, as an http(s) URL; absent, the one pnpm's own configuration names. */
-  registry?: string
+  /**
+   * The registry lookups and installations ask first, as an http(s) URL; absent, the one pnpm's own configuration names.
+   * Settings can change it without remounting this service; operations started afterwards use the new one.
+   */
+  registry: Volatile<string | undefined>
   /**
    * Registries asked in turn, as http(s) URLs, while the one before is unreachable or holds no copy of the package.
    * A registry outside this set and `registry` is asked alone, and so is the one pnpm's own configuration names
-   * unless that is npm's own registry or one of these.
+   * unless that is npm's own registry or one of these. Absent, npmmirror backs up the public registry, and a
+   * configured `registry` has no fallback: its private package names must not reach a public registry, which could
+   * also answer with somebody else's package of that name.
    */
   fallbackRegistries?: string[]
   /** How many of the newest versions above the installed one a version listing reads and returns. */
@@ -4060,7 +4074,7 @@ export interface Config {
   detailCacheDir?: string
   /** Deadline for a Git index read and for each Git command used to read an index or plugin details. */
   detailGitTimeoutMs: number
-  /** npm file CDNs read in order; a read's `npmFileSources` moves the CDNs it names first. */
+  /** npm file CDNs read in order, none when empty; a read's `npmFileSources` moves the CDNs it names first. */
   detailNpmFileSources: NpmFileSource[]
   /** Hosts serving the GitLab repository files API. */
   detailGitlabHosts: string[]
@@ -6780,6 +6794,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-settings-agent-loop` | — | [`packages/client/ui-settings-agent-loop/src/index.ts`](../packages/client/ui-settings-agent-loop/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-endpoints` | — | [`packages/client/ui-settings-endpoints/src/index.ts`](../packages/client/ui-settings-endpoints/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-general` | — | [`packages/client/ui-settings-general/src/index.ts`](../packages/client/ui-settings-general/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-settings-plugin-registry` | — | [`packages/client/ui-settings-plugin-registry/src/index.ts`](../packages/client/ui-settings-plugin-registry/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-session-log` | — | [`packages/client/ui-settings-session-log/src/index.ts`](../packages/client/ui-settings-session-log/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-shell` | — | [`packages/client/ui-settings-shell/src/index.ts`](../packages/client/ui-settings-shell/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-settings-subagent` | — | [`packages/client/ui-settings-subagent/src/index.ts`](../packages/client/ui-settings-subagent/src/index.ts) |

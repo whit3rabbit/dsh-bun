@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Default Desktop Office contributions and their Remote namespace belong to the Client plugin lifecycle. */
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { OfficeDocumentId } from '../src/types.ts'
+import type { OfficeDocumentId, OfficePreviewAvailability } from '../src/types.ts'
 import { officeLease } from './helpers/office-lease.client.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
@@ -20,7 +20,7 @@ test('exports only the mount and its injections at runtime', () => {
 })
 
 test('mounts the Remote but registers no UI when the Host does not render this workspace locally', async () => {
-  const f = fixture(() => (async function* () {})(), false, { local: false })
+  const f = fixture(() => (async function* () {})(), false, { local: false, delivery: 'shared' })
   const dispose = await plugin.mountOfficePreview(f.ctx, contribution)
   expect(f.remote.$mount).toHaveBeenCalledExactlyOnceWith(contribution)
   expect(f.availability).toHaveBeenCalledOnce()
@@ -30,17 +30,25 @@ test('mounts the Remote but registers no UI when the Host does not render this w
   await f.ctx.fiber.dispose()
 })
 
-test('registers no UI and queries nothing without the renderer-side frame-forwarding service', async () => {
-  const f = fixture(() => (async function* () {})(), false, { local: true }, false)
+test('registers native preview without frame forwarding when the Host delivers pixel frames', async () => {
+  const f = fixture(() => (async function* () {})(), false, { local: true, delivery: 'pixels' }, false)
   const dispose = await plugin.mountOfficePreview(f.ctx, contribution)
-  expect(f.availability).not.toHaveBeenCalled()
+  expect(f.definitions.map(value => value.name)).toContain('sidebar.right.tab.document.office.native')
+  await dispose()
+  expect(f.order.at(-1)).toBe('remote')
+  await f.ctx.fiber.dispose()
+})
+
+test('registers no UI for shared frames without the renderer-side frame-forwarding service', async () => {
+  const f = fixture(() => (async function* () {})(), false, { local: true, delivery: 'shared' }, false)
+  const dispose = await plugin.mountOfficePreview(f.ctx, contribution)
   expect(f.definitions).toEqual([])
   await dispose()
   await f.ctx.fiber.dispose()
 })
 
 test('registers no UI when frame forwarding is withdrawn before the Remote mount finishes', async ({ onTestFinished }) => {
-  const f = fixture(() => (async function* () {})(), false, { local: true }, false)
+  const f = fixture(() => (async function* () {})(), false, { local: true, delivery: 'shared' }, false)
   onTestFinished(() => f.ctx.fiber.dispose())
   const provider = f.ctx.plugin((ctx) => {
     ctx.provide('frameForwarding', fakeFrameForwarding().client as never)
@@ -56,7 +64,6 @@ test('registers no UI when frame forwarding is withdrawn before the Remote mount
   remoteReady.resolve(undefined)
   const dispose = await mounting
   onTestFinished(dispose)
-  expect(f.availability).not.toHaveBeenCalled()
   expect(f.definitions).toEqual([])
 })
 
@@ -80,7 +87,7 @@ test('registers nothing and does not fail when the Host withdraws its Office ser
 })
 
 test('registers native preview when frame forwarding arrives after the Remote contribution', async () => {
-  const f = fixture(() => (async function* () {})(), false, { local: true }, false)
+  const f = fixture(() => (async function* () {})(), false, { local: true, delivery: 'shared' }, false)
   const dispose = await plugin.mountOfficePreview(f.ctx, contribution)
   expect(f.definitions).toEqual([])
   f.ctx.provide('frameForwarding', fakeFrameForwarding().client as never)
@@ -94,7 +101,8 @@ test('registers native preview when frame forwarding arrives after the Remote co
 })
 
 function fixture(
-  stream: () => AsyncIterable<unknown>, failingSlots = false, availability: { local: boolean } | Error = { local: true }, frames = true,
+  stream: () => AsyncIterable<unknown>, failingSlots = false,
+  availability: OfficePreviewAvailability | Error = { local: true, delivery: 'shared' }, frames = true,
 ) {
   const order: string[] = []
   const removeLocale = vi.fn(() => { order.push('locale') })

@@ -22,5 +22,5 @@ UI: English and Chinese; light and dark; 1280px and 390px. All 22 visible packag
 - Hero frame: @deepseek-ai/dsh-experimental-session-titles-bundle (packages/experimental/session-titles-bundle/docs/preview.svg)
 - Hero frame: @deepseek-ai/dsh-experimental-terminal-bundle (packages/experimental/terminal-bundle/docs/preview.svg)
 - Hero frame: @deepseek-ai/dsh-timeline (packages/experimental/timeline/docs/preview.svg)
+- Hero frame: @deepseek-ai/dsh-experimental-tool-worktree (packages/experimental/tool-worktree/docs/preview.svg)
 - Hero frame: @deepseek-ai/dsh-experimental-voice-input-bundle (packages/experimental/voice-input-bundle/docs/preview.svg)
-- Static asset only: @deepseek-ai/dsh-experimental-tool-worktree (packages/experimental/tool-worktree/docs/preview.svg); HIDDEN_BUNDLES has no Plugin Manager page. Both language assets are checked; page rendering is outside this scope.

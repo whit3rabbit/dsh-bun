@@ -34,6 +34,9 @@
     "src"
   ],
   "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/dsh-lazy-require": "workspace:*"
+  },
   "peerDependencies": {
     "@deepseek-ai/dsh-skill": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  CONNECTOR_BUNDLES, EXPERIMENTAL_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES, OFFICIAL_CONNECTOR_CATALOG,
+  CONNECTOR_BUNDLES, DESKTOP_ONLY_BUNDLES, EXPERIMENTAL_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES, OFFICIAL_CONNECTOR_CATALOG,
   OFFICIAL_ON_DEMAND_CATALOG, ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES, PROFILE_TEMPLATES,
 } from '../src/index.ts'
 
@@ -14,7 +14,6 @@ describe('Official catalogs', () => {
       '@deepseek-ai/dsh-experimental-voice-input-bundle',
       '@deepseek-ai/dsh-read-aloud-bundle',
       '@deepseek-ai/dsh-experimental-cot-translation-bundle',
-      '@deepseek-ai/dsh-experimental-plugin-market-bundle',
       '@deepseek-ai/dsh-client-ui-connectors',
       '@deepseek-ai/dsh-client-ui-exec-host',
       '@deepseek-ai/dsh-experimental-liveshare',
@@ -45,6 +44,7 @@ describe('Optional Office bundle', () => {
     expect(MORE_BUNDLES).toContain(office)
     expect(EXPERIMENTAL_BUNDLES.has(office)).toBe(true)
     expect(HIDDEN_BUNDLES.has(office)).toBe(false)
+    expect(DESKTOP_ONLY_BUNDLES.has(office)).toBe(false)
     for (const template of Object.values(PROFILE_TEMPLATES)) {
       expect(template.bundles).not.toContain(office)
     }

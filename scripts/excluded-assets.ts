@@ -19,7 +19,6 @@ const EXCLUDED_EXPERIMENTAL_NAMES = [
   'client-ui-read-aloud',
   'client-ui-forge',
   'client-ui-liveshare',
-  'plugin-market-bundle',
   'cot-translation-bundle',
   'voice-input-bundle',
   'read-aloud-bundle',

@@ -192,3 +192,46 @@ describe('EndpointsSection', () => {
     expect(screen.queryByLabelText(en.baseUrl)).toBeNull()
   })
 })
+
+describe('auxiliary model', () => {
+  const field = () => screen.findByLabelText<HTMLSelectElement>(en.auxiliaryModel)
+  const chosenText = (select: HTMLSelectElement) => select.selectedOptions[0]!.textContent
+
+  it('follows the conversation until a model is pinned, and can go back', async () => {
+    const host = await show({ profiles: { local: LOCAL }, auxiliary: { model: 'automatic', reasoningEffort: 'low' } })
+    const select = await field()
+    expect(chosenText(select)).toBe(en.auxiliaryConversation)
+    fireEvent.change(select, { target: { value: '["local","local-1"]' } })
+    // The old model's effort may not exist on the new one, so it is cleared.
+    await waitFor(() => { expect(host.auxiliary).toEqual({ model: { provider: 'local', model: 'local-1' } }) })
+    await waitFor(() => { expect(select.value).toBe('["local","local-1"]') })
+    fireEvent.change(select, { target: { value: '' } })
+    await waitFor(() => { expect(host.auxiliary).toEqual({ model: 'automatic' }) })
+    expect(host.selection['model']).toBe('')
+  })
+
+  it('does not claim to follow the conversation when a configured candidate is used', async () => {
+    await show({ profiles: { local: LOCAL }, auxiliaryAutomatic: { provider: 'local', model: 'local-1' } })
+    expect(chosenText(await field())).toBe(en.auxiliaryAutomatic)
+  })
+
+  it('names a pinned model that no endpoint offers', async () => {
+    await show({ profiles: { local: LOCAL }, auxiliary: { model: { provider: 'gone', model: 'old' } } })
+    expect(chosenText(await field())).toBe(t('defaultModelUnavailable', { provider: 'gone', model: 'old' }))
+  })
+
+  it('reports a refused change', async () => {
+    const host = await show({ profiles: { local: LOCAL } })
+    const select = await field()
+    host.calls.mutate.mockResolvedValueOnce(refuse('settings/invalid', 'No.') as never)
+    fireEvent.change(select, { target: { value: '["local","local-1"]' } })
+    await screen.findByText(t('auxiliaryFailed', { error: 'No.' }))
+    expect(select.value).toBe('')
+  })
+
+  it('is left out of a profile without the auxiliary service', async () => {
+    await show({ profiles: { local: LOCAL }, auxiliary: null })
+    await screen.findByLabelText(en.defaultModel)
+    expect(screen.queryByLabelText(en.auxiliaryModel)).toBeNull()
+  })
+})

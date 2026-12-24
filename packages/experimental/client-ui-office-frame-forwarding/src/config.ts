@@ -1,4 +1,4 @@
-/** Desktop-local preview engine limits. */
+/** Native preview engine limits. */
 import z from '@deepseek-ai/schemastery'
 import type { OfficeRenderBackend } from './types.ts'
 
@@ -18,6 +18,7 @@ export const Config = z.object({
   maxPagePreviewBytes: z.natural().min(1024 * 1024).max(512 * 1024 * 1024).default(32 * 1024 * 1024),
   renderBackend: z.union(['ganesh', 'graphite'] as const).default('ganesh'),
   presentationFrameRate: z.natural().min(1).max(240).default(60),
+  pixelPresentationFrameRate: z.natural().min(1).max(240).default(30),
   maxDocumentBytes: z
     .natural()
     .min(1)
@@ -47,12 +48,15 @@ export interface Config {
    */
   maxPagePreviewBytes: number
   /**
-   * Native GPU rendering backend: `ganesh` selects Skia Ganesh and `graphite` selects Skia Graphite through WebGPU.
+   * Native GPU rendering backend of shared frames: `ganesh` selects Skia Ganesh and `graphite` selects Skia Graphite
+   * through WebGPU. Pixel frames ignore it and draw on the CPU.
    * Opening fails when the selected GPU backend is unavailable; the view uses its format-specific fallback.
    */
   renderBackend: OfficeRenderBackend
-  /** Native slideshow scheduling target in frames per second; delivery may be slower. */
+  /** Native slideshow scheduling target of shared frames in frames per second; delivery may be slower. */
   presentationFrameRate: number
+  /** Slideshow frames per second a view of pixel frames requests at most; each changed frame crosses the connection uncompressed. */
+  pixelPresentationFrameRate: number
   /** Maximum source document size in bytes. */
   maxDocumentBytes: number
   /** Milliseconds an open document can wait for its first or next renderer lease. */

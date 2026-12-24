@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Let a model enter a Git worktree with one call, which creates the worktree when no worktree has the name, and return to the checkout it came from. Web and Desktop expose these tools through Change requests & worktrees; other profiles can select this standalone bundle. Native tool calls and PTC programs receive the same typed result, and the existing file policy governs creation.
+Let a model enter a Git worktree with one call, which creates the worktree when no worktree has the name, and return to the checkout it came from. Web and Desktop ship this bundle switched off; Change requests & worktrees, a separate download, also includes these tools. Native tool calls and PTC programs receive the same typed result, and the existing file policy governs creation.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Let a model enter a Git worktree with one call, which creates the worktree when 
 <a id="use-this-package"></a>
 ## Use this package
 
-In the GUI, enable [Change requests & worktrees](../forge-bundle/README.md). The standalone bundle has no Plugins page card. Profiles without the Web application may select it in `dsh.profile.bundles`; it loads the [worktree runtime](../worktree/README.md) and this tool together. Turning it off removes `enter_worktree` and `exit_worktree` without deleting existing checkouts or branches; a Session inside a worktree stays there until a Host operation moves it.
+Open **Plugins**, select **Show more** under **Experimental**, and switch on **Git worktrees**, or add the bundle to `dsh.profile.bundles`. It can stay on beside [Change requests & worktrees](../forge-bundle/README.md), which adds the same rows. It loads the [worktree runtime](../worktree/README.md) and this tool together. Turning it off removes `enter_worktree` and `exit_worktree` without deleting existing checkouts or branches; a Session inside a worktree stays there until a Host operation moves it.
 
 For an explicit composition, mount this function plugin after the worktree runtime and tool registry.
 

@@ -11,7 +11,7 @@ English | [中文](README.zh.md)
 
 Inspect one running dsh Host and its browser Clients in Chrome DevTools: Host and Client Console contexts, Host Sources and debugging, captured Host fetches, and a shared Cordis tree, with all CDP state in a Worker. It also records Host main-thread stalls as CPU profiles that open in the DevTools Performance panel.
 
-The optional [Developer tools bundle](../inspector-profile/README.md) enables both NodeJS inspector and Session log, including Host fetch capture. Web startup does not require or accept `--inspect`.
+The optional [Developer tools bundle](../inspector-profile/README.md) enables both NodeJS inspector and Session log, with Host fetch capture off until you turn it on. Web startup does not require or accept `--inspect`.
 
 ## Table of Contents
 
@@ -35,7 +35,7 @@ The optional [Developer tools bundle](../inspector-profile/README.md) enables bo
 
 For trusted local development, `pnpm run demo:inspector` explicitly mounts the source overlay through the normal Web profile. The Host prints a debugging URL; Chrome is required to inspect that target. Fetch capture includes secrets, and the local debugging endpoint permits arbitrary code execution.
 
-The bundle sets `experimental-inspector` to `disabled: false` with `captureFetch: true`. The Host's optional `--inspect` argument hook only opens an external Chrome window; it does not control whether the Inspector runs.
+The bundle sets `experimental-inspector` to `disabled: false`, and its Bun layer sets `captureFetch: false`. The Host's optional `--inspect` argument hook only opens an external Chrome window; it does not control whether the Inspector runs.
 
 When this component is enabled, **Ctrl/Cmd+Shift+.** toggles **NodeJS inspector** in the full-width bottom panel without requiring a selected Session. The header is an accessible tab strip: the built-in NodeJS inspector tab is active by default, contributed tabs follow in slot ledger order, and capture requests select the NodeJS tab. Drag its top edge to resize it, taking space from the content above; the selected height is retained across collapse and navigation. The focused divider also accepts Up/Down, Home and End. Its iframe loads on the first open and remains mounted while collapsed, across tab switches, and across Session or main-panel navigation; inactive contributed tab bodies unmount, and unloading the component resets the frontend. The X button and shortcut restore the opening control's focus when that control remains connected. The iframe automatically connects to this Host and opens Console; the manual Connection panel is omitted. Each embedded frontend shows Host and only its embedding page's Client in Console, Sources and the Cordis tree. The printed `devtools://` URL shows all Clients.
 
@@ -84,7 +84,7 @@ The frontend uses browser runtime adapters and excludes Node-only transports at 
 
 The Worker never accesses live Cordis objects: the shared Host/Client collector projects them into validated snapshots before transport. Cordis owns plugin composition, `ctx.inspector` registration, bootstrap injection, and disposal. A late-loading Client fetches its bootstrap through an authenticated Host route, which the Host registers before it starts the Worker: a request waits for Worker readiness and then receives the bootstrap, or `503` when startup fails; an aborted request stops waiting even if garbage collection runs during startup. When the platform cannot run the Worker and reports Node's `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`, such as the browser preview's Worker host, the Host logs one warning and the plugin still starts with only that route, which answers `503`; it provides no `ctx.inspector`, DevTools routes, bootstrap injection, or `devtools://` URL. Any other startup error still rejects the plugin. Bootstrap transport and source-setup failures warn and retain connection-reset recovery for both injected and fetched startup; invalid bootstrap data or service-registration failures reject startup. Source replacement joins old service-consumer cleanup before claiming another source, and unloading an active plugin cancels its pending bootstrap refresh.
 
-The Host plugin starts the Worker and connects a dedicated `MessagePort`. After startup the Host sends the Worker two control messages: a replacement of the stall limits, and shutdown. The Client uses injected or fetched browser-source parameters to open an authenticated WebSocket directly to the Worker; it receives no DevTools URL. Chrome DevTools connects to the Worker's CDP WebSocket. A private `node:inspector.Session` per DevTools connection attaches from the Worker to the Host main thread, so Host debugging remains available while Host JavaScript is paused.
+The Host plugin starts the Worker and connects a dedicated `MessagePort`. After startup the Host sends the Worker two control messages: a replacement of the stall limits, and shutdown. The Client uses injected or fetched browser-source parameters to open an authenticated WebSocket directly to the Worker; it receives no DevTools URL. Chrome DevTools connects to the Worker's CDP WebSocket. A private `node:inspector.Session` per DevTools connection attaches from the Worker to the Host main thread, so Host debugging remains available while Host JavaScript is paused. On Bun that session evaluates nothing, so the Host opens Bun's own inspector on a loopback port the operating system selects, and each DevTools connection gets a WebSocket from the Worker to it; the port closes with the plugin.
 
 The source tree follows those execution environments: `client/` and `host/` provide mirrored adapter entry paths, `worker/` contains only Worker-thread orchestration and Chrome protocol state, and `shared/` contains environment-independent Cordis and network models, normalized realm backend interfaces, and the internal bridge protocol. Worker-side Client and Host adapters are mirrored under `worker/realms/`; a Client adapter in that directory still executes in the Worker.
 
@@ -127,14 +127,14 @@ The Host plugin injects `webServer` and `connection` and accepts these fields:
 | `maxClientSourceBytes` | 8 MiB | no | Maximum encoded bytes read from one Client script or source map |
 | `maxCordisNodes` | `2048` | no | Context and Fiber nodes admitted from one realm snapshot before truncation |
 | `maxDisconnectedCordisTrees` | `8` | no | Last disconnected realm trees retained as non-live snapshots |
-| `profileStalls` | `true` | yes | Keep a rolling Host main-thread CPU profile and retain the profile covering each stall |
+| `profileStalls` | `true`; `false` on Bun | yes | Keep a rolling Host main-thread CPU profile and retain the profile covering each stall; Bun rejects `true` |
 | `stallThresholdMs` | 200 ms | yes | Host heartbeat gap that counts as a stall |
 | `stallHeartbeatIntervalMs` | 50 ms | yes | Host heartbeat and Worker polling interval; smaller than `stallThresholdMs`. A stall shorter than `stallThresholdMs` plus this interval can go uncaptured, and a reported duration can exceed the stall by up to two intervals |
 | `stallSamplingIntervalUs` | 5000 µs | no | V8 sampling interval of the stall profile |
 | `stallWindowMs` | 10 seconds | yes | Stall-free profile length after which the profile restarts |
 | `stallMaxCaptureMs` | 10 seconds | yes | Stall length at which an ongoing stall is captured |
 | `maxStallProfiles` | `20` | yes | Captures retained by the Worker, at most 20 |
-| `traceSkill` | `true` | yes | Register the `inspector-trace` skill while a skill registry exists |
+| `traceSkill` | `true` | yes | Register the `inspector-trace` skill while a skill registry exists; no effect on Bun |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-experimental-inspector) is the exhaustive source for accepted fields and their declarations.
 
@@ -214,7 +214,7 @@ When `traceSkill` is on and the profile provides a skill registry, the Host plug
 
 Client selection limits one DevTools connection's realm sessions, DOM projection and diagnostic queries; it does not stop collection or change the shared observation API. It is a display filter, not authorization: a trusted debugging user can open an unfiltered connection, and Host evaluation retains its existing authority.
 
-The CDP target grants arbitrary code execution in both Host and connected Client realms through `Runtime.evaluate`; Host Debugger operations provide additional control. Full fetch capture includes secrets. The Worker therefore accepts only a `127.0.0.1` bind address. Client ingest additionally requires a random WebSocket subprotocol token injected by the Host and rejects non-loopback origins unless explicitly configured. The CDP socket itself has no token; loopback binding is its only access control.
+The CDP target grants arbitrary code execution in both Host and connected Client realms through `Runtime.evaluate`; Host Debugger operations provide additional control. Full fetch capture includes secrets. The Worker therefore accepts only a `127.0.0.1` bind address. Client ingest additionally requires a random WebSocket subprotocol token injected by the Host and rejects non-loopback origins unless explicitly configured. The CDP socket itself has no token: it and the discovery routes accept only requests addressed to `127.0.0.1` or `localhost`, so a web page cannot reach them through its own domain name, but every program on this computer can, including commands an Agent runs. On Bun the same holds for the port of Bun's inspector, which also lists its address at `/json`. Enable the Inspector only while you debug.
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -229,6 +229,7 @@ Loading the plugin with `traceSkill` on and a skill registry adds one catalog en
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- **Bun lacks some of the protocol** — a Bun Host has no stall capture, CPU profiles, or heap snapshots, because these need V8, and the Memory and Performance panels cannot record it. DevTools shows no preview of an expression while you type, because Bun would run its side effects. Object ids are shared by all connections to one Host.
 - **Memory and Performance inspect the Host** — Memory captures the Host heap; Performance records Host CPU samples. Client Runtime contexts do not expose browser heap snapshots or rendering traces.
 - **The same-origin relay runs on the Host main thread** — pausing Host JavaScript also pauses this relay. Use the printed direct Worker DevTools endpoint for breakpoint debugging and resume control.
 - **Client active debugging is unsupported** — Console events, Runtime evaluation, RemoteObject access, and read-only `lib/client.js` Sources work. Client-script debugger requests return explicit unsupported errors; target-wide pause and resume control the Host only.

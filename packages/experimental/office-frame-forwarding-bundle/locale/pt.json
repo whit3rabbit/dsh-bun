@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Visualização do Office somente leitura",
-    "description": "Visualização nativa experimental do Office somente leitura. Desativada por padrão; renderiza somente no Desktop."
+    "description": "Visualização nativa experimental do Office somente leitura. Desativada por padrão; o Linux mantém a visualização existente."
   }
 }

@@ -2,7 +2,10 @@
 
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { embeddedFile } from '@deepseek-ai/dsh-lazy-require'
 import { connect } from 'node:net'
 import type { Duplex } from 'node:stream'
 import type { IndexInjection, WebRoute } from '@deepseek-ai/dsh-host-webserver'
@@ -13,6 +16,7 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-settings'
 import {
   resolveInspectorOptions,
+  STALL_PROFILING_AVAILABLE,
   startInspector,
   type InspectorHandle,
   type InspectorOptions,
@@ -77,7 +81,7 @@ export interface HostPluginConfig extends Omit<InspectorOptions, 'clientOrigins'
   captureFetch: Volatile<boolean>
   /**
    * Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall;
-   * switching it off drops the retained captures.
+   * switching it off drops the retained captures. Bun has no V8 profiler and rejects `true`.
    */
   profileStalls: Volatile<boolean>
   /** Host main-thread heartbeat gap, in milliseconds, that counts as a stall. */
@@ -90,7 +94,10 @@ export interface HostPluginConfig extends Omit<InspectorOptions, 'clientOrigins'
   stallMaxCaptureMs: Volatile<number>
   /** Captured stall profiles retained for DevTools connections; lowering it evicts the oldest captures. */
   maxStallProfiles: Volatile<number>
-  /** Whether to register the `inspector-trace` skill, which adds one entry to every Agent's skill catalog. */
+  /**
+   * Whether to register the `inspector-trace` skill, which adds one entry to every Agent's skill catalog.
+   * No effect on Bun, which has no stall captures for the skill to read.
+   */
   traceSkill: Volatile<boolean>
 }
 
@@ -175,12 +182,14 @@ export async function apply(ctx: Context, config: HostPluginConfig): Promise<voi
         skill = enabled ? ctx.inject(['skills'], (skillCtx) => { registerTraceSkill(skillCtx) }) : undefined
         await registered?.dispose()
       }
+      // The skill reads stall captures, so it has no use where they cannot be taken.
+      const offersTraceSkill = (): boolean => STALL_PROFILING_AVAILABLE && config.traceSkill.get()
       disposers.push(() => setTraceSkill(false))
-      await setTraceSkill(config.traceSkill.get())
+      await setTraceSkill(offersTraceSkill())
       const live: ReadonlyArray<readonly [name: string, apply: () => unknown]> = [
         ['fetch capture', () => handle.setFetchCapture(config.captureFetch.get())],
         ['stall limits', () => { handle.configureStalls(resolveInspectorOptions(inspectorOptions(config))) }],
-        ['trace skill', () => setTraceSkill(config.traceSkill.get())],
+        ['trace skill', () => setTraceSkill(offersTraceSkill())],
       ]
       const applyLive = async (): Promise<void> => {
         for (const [name, apply] of live) {
@@ -199,7 +208,8 @@ export async function apply(ctx: Context, config: HostPluginConfig): Promise<voi
       disposers.push(ctx.on('webserver/index-inject', (table: IndexInjection[]) => {
         table.push({ kind: 'global', name: '__DSH_INSPECTOR__', value: handle.endpoint.client })
       }))
-      const assets = serveStatic(fileURLToPath(new URL('./lib/devtools/',
+      const embeddedAssets = embeddedFile('packages/experimental/inspector/lib/devtools/')
+      const assets = embeddedAssets !== undefined ? serveEmbedded(embeddedAssets) : serveStatic(fileURLToPath(new URL('./lib/devtools/',
         import.meta.resolve('@deepseek-ai/dsh-experimental-inspector/package.json'))), {
         index: false, redirect: false, fallthrough: true,
         setHeaders: (res) => { res.setHeader('X-Content-Type-Options', 'nosniff') },
@@ -299,6 +309,43 @@ export async function apply(ctx: Context, config: HostPluginConfig): Promise<voi
     }
     return dispose
   }, 'experimental-inspector: Host Worker')
+}
+
+/** Content types of the packaged frontend; browsers refuse modules and stylesheets without one. */
+const FRONTEND_TYPES: Readonly<Record<string, string>> = {
+  '.avif': 'image/avif', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml',
+}
+
+/**
+ * Serve the frontend from inside a standalone executable. `serve-static` streams files, and Bun opens no read stream on
+ * an embedded one.
+ * @param root - Embedded frontend directory.
+ * @returns A handler with the `serve-static` signature; it calls `next` without an error for a missing file.
+ */
+export function serveEmbedded(root: URL): (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => void {
+  const directory = fileURLToPath(root)
+  return (req, res, next) => {
+    let file: string
+    try {
+      file = join(directory, normalize(join(sep, decodeURIComponent(new URL(req.url ?? '/', 'http://inspector.invalid').pathname))))
+    } catch (error) {
+      void error // A malformed escape names no packaged file.
+      next()
+      return
+    }
+    readFile(file).then((bytes) => {
+      res.writeHead(200, {
+        'content-type': FRONTEND_TYPES[extname(file)] ?? 'text/plain; charset=utf-8',
+        'content-length': bytes.length,
+        'X-Content-Type-Options': 'nosniff',
+      })
+      res.end(req.method === 'HEAD' ? undefined : bytes)
+    }).catch((error: unknown) => {
+      const code = (error as NodeJS.ErrnoException).code
+      next(code === 'ENOENT' || code === 'EISDIR' || code === 'ENOTDIR' ? undefined : error)
+    })
+  }
 }
 
 /**

@@ -22,6 +22,13 @@ test('reports occlusion when another element holds fullscreen and rejects compet
   await expect(requestElementFullscreen(second)).rejects.toThrow('Another view is already fullscreen.')
 })
 
+test('resolves without fullscreen in a browser that offers none, so the slideshow fills the window', async () => {
+  const element = document.createElement('div')
+  expect('requestFullscreen' in element).toBe(false)
+  await requestElementFullscreen(element)
+  expect(document.fullscreenElement ?? null).toBeNull()
+})
+
 test('exits only the element holding fullscreen, tolerating an Escape race and propagating active errors', async () => {
   const fs = fakeFullscreen()
   cleanup = () => { fs.restore() }

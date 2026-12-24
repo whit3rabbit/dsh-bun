@@ -56,7 +56,7 @@ export async function startInspectorWorker(boot: InspectorWorkerBoot<MessagePort
     boot.config.maxClientSourceBytes,
     boot.config.maxSourceFrameBytes,
   )
-  const hostRealm = new HostInspectorRealm('Host')
+  const hostRealm = new HostInspectorRealm('Host', boot.config.hostInspectorUrl)
   const realms = new InspectorRealmRegistry(hostRealm, clientRuntime, clientSources)
   const cordisDom = new CordisDomBackend(cordisTrees)
   const cordisReader = createCordisRuntimeTreeReader(() => cordisTrees.readTree())

@@ -26,6 +26,7 @@
     },
     "./cua.patch.yml": "./cua.patch.yml",
     "./cordis.patch.yml": "./cordis.patch.yml",
+    "./cordis.bun.patch.yml": "./cordis.bun.patch.yml",
     "./presets/*.patch.yml": "./presets/*.patch.yml",
     "./src/*": "./src/*",
     "./package.json": "./package.json",
@@ -38,6 +39,7 @@
     "lib/index.js",
     "lib/startup.js",
     "cordis.patch.yml",
+    "cordis.bun.patch.yml",
     "cua.patch.yml",
     "presets/standard.patch.yml",
     "presets/chat.patch.yml",
@@ -62,6 +64,7 @@
         "./presets/ptc.patch.yml",
         "./presets/minimal.patch.yml",
         "./presets/cordis.patch.yml",
+        "./cordis.bun.patch.yml",
         "./cordis.privacy.patch.yml"
       ]
     }
@@ -137,6 +140,7 @@
     "@deepseek-ai/dsh-client-ui-settings-endpoints": "workspace:*",
     "@deepseek-ai/dsh-client-ui-settings-general": "workspace:*",
     "@deepseek-ai/dsh-client-ui-settings-models": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-settings-plugin-registry": "workspace:*",
     "@deepseek-ai/dsh-client-ui-settings-session-log": "workspace:*",
     "@deepseek-ai/dsh-client-ui-settings-shell": "workspace:*",
     "@deepseek-ai/dsh-client-ui-settings-subagent": "workspace:*",

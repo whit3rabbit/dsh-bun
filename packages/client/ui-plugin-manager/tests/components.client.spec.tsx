@@ -1415,7 +1415,6 @@ describe('PluginManagerPage', () => {
           '@deepseek-ai/dsh-sdk-preset',
           '@deepseek-ai/dsh-acp-app',
           '@deepseek-ai/dsh-sdk-minimal',
-          '@deepseek-ai/dsh-experimental-tool-worktree',
         ].map(name => pkg({ name })),
         pkg({ name: '@acme/dsh-base', readOnlyReason: 'management-required' }),
         pkg({ name: 'dsh-better-sidebar' }),
@@ -1428,7 +1427,7 @@ describe('PluginManagerPage', () => {
     expect(document.querySelector('[data-plugin-count]')).toBeNull()
   })
 
-  it.each([false, true])('lists enabled Office preview and opens its details only in Desktop (desktop=%s)', (desktop) => {
+  it.each([false, true])('lists enabled Office preview and opens its details in a browser and in Desktop (desktop=%s)', (desktop) => {
     if (desktop) {
       vi.stubGlobal('dshDesktop', {})
       onTestFinished(() => { vi.unstubAllGlobals() })
@@ -1439,11 +1438,11 @@ describe('PluginManagerPage', () => {
       pkg({ name: '@deepseek-ai/dsh-timeline', optional: true, enabled: false }),
     ] })
     const card = `[data-plugin-package="${name}"]`
-    expect(document.querySelector(card) !== null).toBe(desktop)
+    expect(document.querySelector(card)).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: en.mineExpandMore.replace('{count}', '1') }))
-    expect(document.querySelector(card) !== null).toBe(desktop)
+    expect(document.querySelector(card)).not.toBeNull()
     act(() => { b.navigation.actions.setView({ kind: 'package', name }) })
-    expect(document.querySelector(`[data-plugin-detail="${name}"]`) !== null).toBe(desktop)
+    expect(document.querySelector(`[data-plugin-detail="${name}"]`)).not.toBeNull()
   })
 
   it.each([false, true])('offers persistent terminals after Timeline with enabled=%s', (enabled) => {
@@ -1525,7 +1524,7 @@ describe('PluginManagerPage', () => {
 
   it.each([false, true])('shows an empty list for hidden bundles with errors and installed=%s', (installed) => {
     renderTab({
-      packages: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-experimental-tool-worktree'].map(name => pkg({
+      packages: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'].map(name => pkg({
         name, installed, error: { code: 'operation-error', diagnostic: 'Unreadable bundle' },
       })),
     })
@@ -2044,9 +2043,9 @@ describe('PluginManagerPage', () => {
         .toEqual(['@deepseek-ai/dsh-experimental-voice-input-bundle', '@acme/new-official'])
       expect(document.querySelector('[data-plugin-count]')).toBeNull()
 
-      fireEvent.click(within(experimental).getByRole('button', { name: en.mineExpandMore.replace('{count}', '3') }))
+      fireEvent.click(within(experimental).getByRole('button', { name: en.mineExpandMore.replace('{count}', '4') }))
       expect([...experimental.querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package')))
-        .toEqual([team, '@acme/new-official', '@deepseek-ai/dsh-experimental-badge-skill-bundle', '@deepseek-ai/dsh-subagent-codex', '@deepseek-ai/dsh-subagent-claude-code'])
+        .toEqual([team, '@acme/new-official', '@deepseek-ai/dsh-experimental-tool-worktree', '@deepseek-ai/dsh-experimental-badge-skill-bundle', '@deepseek-ai/dsh-subagent-codex', '@deepseek-ai/dsh-subagent-claude-code'])
       fireEvent.click(within(experimental).getByRole('button', { name: en.mineCollapse }))
       expect([...experimental.querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package')))
         .toEqual([team, '@acme/new-official'])
@@ -2058,7 +2057,7 @@ describe('PluginManagerPage', () => {
       expect(within(itemDetail).getByRole('form', { name: 'bash form' })).toBeTruthy()
     })
 
-    it.each([false, true])('shows one forge entry and hides the standalone worktree entry when enabled is %s', (enabled) => {
+    it.each([false, true])('shows the forge entry and the standalone worktree entry, which works without it, when enabled is %s', (enabled) => {
       const forge = '@deepseek-ai/dsh-experimental-forge-bundle'
       const worktree = '@deepseek-ai/dsh-experimental-tool-worktree'
       renderTab({ packages: [
@@ -2067,7 +2066,10 @@ describe('PluginManagerPage', () => {
         pkg({ name: worktree, official: true, enabled }),
       ] })
       expect(document.querySelectorAll(`[data-plugin-package="${forge}"]`)).toHaveLength(1)
-      expect(document.querySelector(`[data-plugin-package="${worktree}"]`)).toBeNull()
+      const more = screen.queryByRole('button', { name: en.mineExpandMore.replace('{count}', '1') })
+      expect(more === null).toBe(enabled)
+      if (more !== null) fireEvent.click(more)
+      expect(document.querySelectorAll(`[data-plugin-package="${worktree}"]`)).toHaveLength(1)
     })
 
     it.each([

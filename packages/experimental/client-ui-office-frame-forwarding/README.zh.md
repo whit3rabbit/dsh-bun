@@ -1,5 +1,5 @@
 ---
-description: "在 Desktop 中使用原生只读预览打开本地 DOCX、XLSX 和 PPTX 文件，并提供按格式选择的回退。"
+description: "使用原生只读预览打开本地 DOCX、XLSX 和 PPTX 文件，并提供按格式选择的回退。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-可选的“Office 只读预览”bundle 在用户于插件页面启用后激活此包。原生查看支持选择、缩放、分页、工作表导航和演示播放。只读模式下，从已有选区内部拖动会开始新选区；Shift 保留原生扩选行为。预览复用文档顶部工具栏中的文件路径和刷新操作，PowerPoint 播放按钮位于刷新按钮旁。普通 Web 和 headless 配置保持现有行为。
+可选的“Office 只读预览”bundle 在用户于插件页面启用后激活此包。原生查看支持选择、缩放、分页、工作表导航和演示播放。只读模式下，从已有选区内部拖动会开始新选区；Shift 保留原生扩选行为。预览复用文档顶部工具栏中的文件路径和刷新操作，PowerPoint 播放按钮位于刷新按钮旁。未启用该 bundle 的配置保持现有行为。
 
 ## 目录
 
@@ -24,13 +24,13 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用此包
 
-在 Desktop 中打开本地 DOCX、XLSX 或 PPTX 文件。只读预览使用 FrameForwarding，加载时复用 Web 旋转动画，并显示字体、引擎、文档和首帧四阶段提示。侧栏负责格式路由并渲染回退：XLSX/XLS 使用浏览器表格视图，Word/PowerPoint 使用 PDF。其他格式或 FrameForwarding 不支持时由侧栏直接渲染回退；原生打开失败、引擎崩溃、渲染失败、原生帧不可用、video 后端失败（包括连续呈现失败且期间没有成功写入视频轨道，以及放映播放被拒绝），或来自 Host 的引擎、通道事件流因不可恢复的错误结束时，本插件调用一次 slot owner 的 `onNativeUnavailable`，侧栏随即切换到回退。通道丢失后在配置的额度内自动重连，放映正在等待首个视口时同样可以恢复。只有达到上限时才保留“重新连接”操作。CSV 和 TSV 保留表格视图自身的入口。XLSX 和 XLS 不提供渲染器选择框。首个文档帧提交至视频轨道后显示选区。滚动或缩放时，视频播放可能短暂落后于选区坐标。租约到期时，仍打开的标签会自动重开文档一次；重开失败时显示对应格式的回退预览。手动刷新或源文件变化会开始新的尝试。
+打开本地 DOCX、XLSX 或 PPTX 文件。在 Desktop 提供共享纹理时，只读预览使用 FrameForwarding；在浏览器和 Tauri 桌面应用中，Host 以像素形式发送每一帧，由视图绘制到 canvas。加载时复用 Web 旋转动画，并显示字体、引擎、文档和首帧四阶段提示。侧栏负责格式路由并渲染回退：XLSX/XLS 使用浏览器表格视图，Word/PowerPoint 使用 PDF。其他格式或 Host 没有原生渲染器时由侧栏直接渲染回退；原生打开失败、引擎崩溃、渲染失败、原生帧不可用、video 后端失败（包括连续呈现失败且期间没有成功写入视频轨道，以及放映播放被拒绝），或来自 Host 的引擎、通道事件流因不可恢复的错误结束时，本插件调用一次 slot owner 的 `onNativeUnavailable`，侧栏随即切换到回退。通道丢失后在配置的额度内自动重连，放映正在等待首个视口时同样可以恢复。只有达到上限时才保留“重新连接”操作。CSV 和 TSV 保留表格视图自身的入口。XLSX 和 XLS 不提供渲染器选择框。首个文档帧提交至视频轨道后显示选区。滚动或缩放时，视频播放可能短暂落后于选区坐标。租约到期时，仍打开的标签会自动重开文档一次；重开失败时显示对应格式的回退预览。手动刷新或源文件变化会开始新的尝试。
 
 切换标签会保留已打开的文档、选区、滚动位置、缩放和静态分页预览。隐藏的 mount 发送不可见 viewport，让引擎回收空闲 surface；返回时重绘当前窗口。关闭标签或切换到回退时释放原生会话。卸载插件时，先等各视图释放文档，再撤销 Office Remote。刷新和源文件变化会打开独立的原生文档，释放旧视图不会关闭当前预览。
 
 多个文档可以同时渲染，例如在多个浮窗中，每个文档只等待自己的工作。图形内存不足时，视图保留最后一张图像，在未覆盖区域显示分页预览或主题底色，并显示等待提示。纹理 credit 超时按有上限的指数退避重试；连续超时达到 `creditRetryLimit` 后，先等待不可见 viewport 确认、回收空闲 surface，再恢复渲染。暂停或隐藏视图会清除等待提示和重试定时器；视图恢复可见并启用后继续处理最新需求。帧转发每通道必须允许至少三帧（`maxFrames >= 3`）。
 
-PowerPoint 放映把文档视图原地全屏显示为模态层，因此覆盖整个屏幕，包括侧边栏控件；播放按钮先请求全屏再开始放映，请求被拒绝时不开始放映。Tab 在放映控件内循环，焦点位于幻灯片或播放控件时都可按 Escape 退出，文档自己因 Escape 退出全屏时同样如此。隐藏放映所在的标签会退出全屏。另一个元素全屏期间（例如另一视图的放映），被遮挡的视图发送不可见的 viewport，其引擎随之停止渲染并归还空闲 surface，直到全屏结束。退出后，同一个文档视图返回预览面板，并显示放映中的最后一页。原生文档成功切换到该页后才恢复预览绘制；切页失败会退出全屏并切换到 PDF。
+PowerPoint 放映把文档视图原地全屏显示为模态层，因此覆盖整个屏幕，包括侧边栏控件；播放按钮先请求全屏再开始放映，请求被拒绝时不开始放映。如果窗口不支持元素全屏（例如 macOS 上的 Tauri 桌面应用），放映会占满整个窗口。Tab 在放映控件内循环，焦点位于幻灯片或播放控件时都可按 Escape 退出，文档自己因 Escape 退出全屏时同样如此。隐藏放映所在的标签会退出全屏。另一个元素全屏期间（例如另一视图的放映），被遮挡的视图发送不可见的 viewport，其引擎随之停止渲染并归还空闲 surface，直到全屏结束。退出后，同一个文档视图返回预览面板，并显示放映中的最后一页。原生文档成功切换到该页后才恢复预览绘制；切页失败会退出全屏并切换到 PDF。
 
 使用触屏时，单指拖动滚动文档，双指捏合在 25%–400% 之间缩放文档。捏合时保持手指下的文档位置，不缩放整个应用。鼠标拖动用于选择内容；触控板捏合及缩放控件保持可用。Word 中，从已选行的左缩进处起拖也会建立新选区。
 
@@ -47,6 +47,8 @@ PowerPoint 放映把文档视图原地全屏显示为模态层，因此覆盖整
 原生预览复用共享 UI primitives 的缩放控件；Office 为 Word 提供适应宽度，为 PowerPoint 提供适应页面。包名不带 `experimental` 前缀，因此它移出实验分组时，引用它的 bundle patch 和 profile 保持有效；依赖隔离和晋升仍由实验性分类约束。
 
 Host 的 `officePreview` 服务拥有文档进程并提供类型化 Remote 操作；每个文档按操作到达顺序执行，不同文档并发执行。加载阶段和引擎事件通过 Remote 流送达。每个打开的标签通过 `retain(documentId, clientId, signal)` 持有文档租约，隐藏时也继续持有。同一渲染进程重新取得租约时会收到最后播放的页码和放映结束状态。新渲染进程接管时，Host 会停止该文档中仍在播放的放映。在放映启动或播放期间刷新时，会先停止放映、卸载旧画面，再释放文档。Client 仅在 Host 可用性报告支持本地渲染时注册原生预览，并保留每个 Office 页面直到所属标签实例取消。每个文档在标签页中挂载一个 video，浮窗也使用同一呈现方式，并基于标签可见性、文档全屏遮挡与显存回收显式控制 mount 可见性。PowerPoint 放映在 Office 视图内直接使用标准文档 Fullscreen API（`requestFullscreen`、`exitFullscreen` 与 `fullscreenchange`）。视图坐标更新独立于绘制成功与否，通道等待重连期间也会更新。指针坐标和 DOM 选区比例使用同一个 content view，并涵盖文档居中偏移。
+
+Host 在每次服务启动时确定一次画面的传送方式。`shared` 使用下文所述的帧转发。`pixels` 不需要共享纹理或 GPU：引擎使用 `raster` 后端绘制，`PixelFrameReceiver` 通过 `officePreview.pagePreview` 请求每个文档窗口；放映通过 `officePreview.presentationFrame` 请求下一帧，每秒最多 `pixelPresentationFrameRate` 次（默认 30）。未变化的放映帧不返回像素。像素文档没有会丢失或需要重连的通道。
 
 帧转发归[帧转发包](../../shared-texture/frame-forwarding/README.zh.md)所有；Office 不携带原生代码。Host 通过共享的 `officeKit` 服务（`discoverRuntime()` 与 `openDocument()`）探测能力并打开原生文档，由该服务负责 Kit 加载、`app.asar` 外的引擎包解析以及部署级字体和归档配置。每个文档拥有一个通道，通过 `attachSurfaceTransport` 传递 producer 凭据；`channelConnectTimeoutMs` 必须短于 `operationTimeoutMs`。Office paint 请求只携带已确认的 generation，Kit 所需的关联标识由 Host 提供。Host 将 Kit 的瞬时帧错误映射为结构化的 `office/frame-retry` 原因（`stale` 或 `credit-timeout`）；Client 不解析诊断文本来决定是否重试。每次放映使用一个流标识，开关流和调整画面尺寸的请求都属于当前接收通道。停止放映或卸载文档会取消视口等待，包括回收帧额度时等待生产端确认。卸载文档会等已经发给引擎的绘制请求完成。更换通道时会立即卸载旧视频，并丢弃仍在排队的旧放映请求。放映时丢失通道，Host 会在重连前停止放映，并在原生引擎中选中最后播放的幻灯片。预览和鼠标操作都从这一页恢复。自动重连仍受 `automaticReconnects` 和 `automaticReconnectWindowMs` 限制；重连额度耗尽时显示“重新连接”，原生不可用时选择按格式回退。`renderBackend` 只接受 `ganesh`（默认值）和 `graphite`；Kit 必须报告 GPU 后端，否则打开失败。引擎失败会关闭其通道；失败记录保留到 release，期间可通过 `info` 读取，重新附着则关闭记录并拒绝打开。
 
@@ -75,7 +77,9 @@ Client 解析 Session 文件地址，并在打开文档时显式发送 `sessionI
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- 需要 Desktop、本地文件系统、匹配的 LibreOffice Kit 和可用的 GPU 后端。格式、动画和剪贴板保真度取决于 LibreOffice。
+- 需要 macOS 或 Windows、本地文件系统和匹配的 LibreOffice Kit；共享帧还需要 Desktop 和可用的 GPU 后端。
+- 不加载链接的图片、视频和其他外部目标：`officeKit.openDocument()` 会在引擎读取文件前将其移除。
+- 像素帧不压缩：一帧发生变化的 1920x1080 放映画面约为 8 MB，因此通过较慢的远程连接播放时会卡顿。格式、动画和剪贴板保真度取决于 LibreOffice。
 - 原生预览隐藏批注正文、标记和弹窗。
 - 超大视口可能缩小余量或降低渲染 DPR。滚动中的原生内容与 DOM 对齐、同尺寸工作表/幻灯片切换及平台内存回收，需要真实 Desktop 验证；jsdom mount 测试不能证明合成器时序。
 

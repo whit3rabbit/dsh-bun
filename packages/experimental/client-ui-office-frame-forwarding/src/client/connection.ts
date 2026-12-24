@@ -5,12 +5,16 @@ import type { FrameForwardingClient } from '@deepseek-ai/dsh-frame-forwarding/cl
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
   OfficeDocumentGeometry, OfficeDocumentEvent, OfficeDocumentInfo, OfficeFrameReply, OfficeDocumentId, OfficeDocumentStatus,
-  OfficeHeaderQuery, OfficeLoadingStage,
+  OfficeHeaderQuery, OfficeLoadingStage, OfficeNativeView,
   OfficeOpenedDocument, OfficeOpenRequest, OfficePagePreviewReply, OfficePagePreviewRequest, OfficePaintRequest,
-  OfficePresentationControl, OfficeQueryResult, OfficeReconnectResult, OfficeReconnectTrigger, OfficeSelectionCommand,
+  OfficePresentationControl, OfficePresentationFrameReply, OfficeQueryResult, OfficeReconnectResult,
+  OfficeReconnectTrigger, OfficeSelectionCommand,
   OfficeSelectionFormat, OfficeSelectionInput, OfficeSelectionText, OfficeViewport, OfficeRetentionFrame,
 } from '../types.ts'
-import { FrameForwardingOfficeSession, OfficeFrameTimeoutError, type OfficePlaybackControl } from './frame-forwarding.ts'
+import {
+  FrameForwardingOfficeSession, OfficeFrameTimeoutError, type OfficeFrameReceiver, type OfficePlaybackControl,
+} from './frame-forwarding.ts'
+import { PixelFrameReceiver } from './pixel-frames.ts'
 
 /** Generated Client methods of the Host Office preview service. */
 export type OfficePreviewRemote = TypertClientRemote['officePreview']
@@ -110,11 +114,11 @@ export class OfficeConnection {
   readonly listeners: Set<(event: OfficeViewEvent) => void> = new Set()
 
   /**
-   * @param frames - Renderer-side frame forwarding.
+   * @param frames - Renderer-side frame forwarding; absent where documents deliver pixel frames.
    * @param remote - Generated `officePreview` Remote namespace.
    * @param lease - Open a reconnecting lease for one document.
    */
-  constructor(private readonly frames: FrameForwardingClient, private readonly remote: OfficePreviewRemote,
+  constructor(private readonly frames: FrameForwardingClient | undefined, private readonly remote: OfficePreviewRemote,
     private readonly lease: (documentId: OfficeDocumentId, disconnected: () => void) => OfficeLeaseStream) {}
 
   /** Keep a view's final release callable until it settles, including after React unmounts.
@@ -263,7 +267,13 @@ export class OfficeConnection {
       presentation: (control: OfficePresentationControl) => run(id => this.remote.presentation(id, control)),
       playback: (session, control, signal) => {
         const id = identify()
-        return schedule(() => this.onSession(id, session, () => this.remote.presentation(id, control), signal))
+        return schedule(() => {
+          const { rx } = session
+          return this.onSession(id, session, control.action === 'stream' && rx instanceof PixelFrameReceiver
+            ? () => rx.stream(control.enabled, force => this.presentationFrame(id, session, force))
+              .then(() => ({ ok: true, value: { documentId: id } }))
+            : () => this.remote.presentation(id, control), signal)
+        })
       },
       input: (value: OfficeSelectionInput) => run(id => this.remote.input(id, value)),
       command: (value: OfficeSelectionCommand) => run(id => this.remote.command(id, value)),
@@ -309,7 +319,19 @@ export class OfficeConnection {
   ): Promise<OfficeFrameReply | undefined> {
     const session = this.native.get(documentId)
     if (session === undefined) throw new Error('Office shared rendering is unavailable.')
-    return this.onSession(documentId, session, () => this.remote.paint(documentId, { ...value, frame: { generation } }))
+    const { rx } = session
+    if (!(rx instanceof PixelFrameReceiver))
+      return this.onSession(documentId, session, () => this.remote.paint(documentId, { ...value, frame: { generation } }))
+    const reply = await this.onSession(documentId, session, () => this.remote.pagePreview(documentId, value))
+    if (reply !== undefined) rx.present(reply, { generation, window: value })
+    return reply
+  }
+
+  /** Read one slideshow frame of a pixel view, or nothing once the view was replaced. */
+  private presentationFrame(
+    documentId: OfficeDocumentId, session: FrameForwardingOfficeSession, force: boolean,
+  ): Promise<OfficePresentationFrameReply | undefined> {
+    return this.onSession(documentId, session, () => this.remote.presentationFrame(documentId, { force }))
   }
 
   private async onSession<T>(documentId: OfficeDocumentId, session: FrameForwardingOfficeSession,
@@ -349,7 +371,7 @@ export class OfficeConnection {
   renderStop(error: unknown): OfficeRenderStop {
     if (error instanceof OfficeChannelError) return error.state === 'paused' ? 'paused' : 'fallback'
     // A mount, canvas, or video failure is terminal for the browser backend; reconnecting the channel cannot repair it.
-    return this.frames.discardReason(error) === 'lost' ? 'recovering' : 'fallback'
+    return this.frames?.discardReason(error) === 'lost' ? 'recovering' : 'fallback'
   }
 
   /**
@@ -397,13 +419,19 @@ export class OfficeConnection {
     this.dispatch({ documentId, event: { kind: 'channel', state, ...message === undefined ? {} : { message } } })
   }
 
+  private receiver({ rx, pixels }: OfficeNativeView): OfficeFrameReceiver {
+    if (pixels !== undefined) return new PixelFrameReceiver(rx, pixels.frameRate)
+    if (this.frames === undefined) throw new Error('Frame forwarding is unavailable.')
+    return this.frames.connect(rx)
+  }
+
   private async attachReply(reply: OfficeDocumentStatus): Promise<void> {
     if (typeof reply.documentId === 'string' && reply.nativeView !== undefined) {
       const documentId = reply.documentId
       const descriptor = reply.nativeView
       const old = this.native.get(documentId)
       if (old?.rx.rx !== descriptor.rx) {
-        const rx = this.frames.connect(descriptor.rx)
+        const rx = this.receiver(descriptor)
         const session = new FrameForwardingOfficeSession(rx, descriptor.frameTimeoutMs)
         this.native.set(documentId, session)
         // A lost channel is replaced even when no request is waiting for a frame; a failed channel fails its document

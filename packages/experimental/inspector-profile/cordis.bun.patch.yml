@@ -1,0 +1,5 @@
+# The shipped row records every Host request with its credentials and bodies. Here that is a choice:
+# "Record Host fetch requests" in the settings of the NodeJS inspector turns it on.
+- id: experimental-inspector
+  config:
+    captureFetch: false

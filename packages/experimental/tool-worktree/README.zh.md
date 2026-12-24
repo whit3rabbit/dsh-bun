@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-让模型通过一次调用进入 Git 工作树（没有同名工作树时新建），并回到它来自的检出。Web 与 Desktop 通过“变更请求与工作树”提供这些工具；其他 profile 可以选择本独立组合包。原生工具调用与 PTC 程序获得相同的带类型结果，创建操作沿用现有文件策略。
+让模型通过一次调用进入 Git 工作树（没有同名工作树时新建），并回到它来自的检出。Web 与 Desktop 随附本组合包，默认关闭；需另行下载的“变更请求与工作树”也包含这些工具。原生工具调用与 PTC 程序获得相同的带类型结果，创建操作沿用现有文件策略。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 GUI 中启用[变更请求与工作树](../forge-bundle/README.zh.md)。独立组合包在插件页没有卡片。未组合 Web 应用的 profile 可以在 `dsh.profile.bundles` 中选择它；它一起加载[工作树运行时](../worktree/README.zh.md)与本工具。关闭后会移除 `enter_worktree` 与 `exit_worktree`，已有检出目录与分支会保留；已在工作树中的 Session 会留在原处，直到 Host 操作移动它。
+打开**插件**，在**实验性**下展开更多，开启 **Git 工作树**；也可以把组合包加入 `dsh.profile.bundles`。它可以与[变更请求与工作树](../forge-bundle/README.zh.md)同时开启，后者添加相同的行。它一起加载[工作树运行时](../worktree/README.zh.md)与本工具。关闭后会移除 `enter_worktree` 与 `exit_worktree`，已有检出目录与分支会保留；已在工作树中的 Session 会留在原处，直到 Host 操作移动它。
 
 在显式组合中，将此函数插件挂载到工作树运行时和工具注册表之后。
 

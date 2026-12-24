@@ -65,7 +65,7 @@ kind: "package-reference"
 
 HTTP(S) Git URL 指向 pnpm 没有 HTTPS 到 SSH 回退的主机（即 `hosted-git-info` 不认识的任何主机，例如自托管 GitLab）时，在启动 pnpm 前通过 `git ls-remote` 探测。探测使用安装器的 Git 配置与凭据助手，并禁用 Git 的终端与 askpass 提示；在 POSIX 上探测也没有控制终端，因此 SSH 无法提示。HTTP(S) 无法读取仓库而 `ssh://git@<host>/<path>` 可以读取时，pnpm 以该 SSH URL 加上原片段安装，profile 也记录该 URL。否则按原 spec 安装。每次探测受 `gitTransportTimeoutMs` 限制，默认为 5000 毫秒；取消安装或销毁管理器会停止探测。带凭据或查询串的 URL 跳过探测。
 
-注册表按顺序询问。计划从 `options.registry` 开始，否则从配置的 `registry`（`null` 即 pnpm 自身配置指定的那个）开始，并在一个注册表不可达、超时或答复没有这个包或版本（尚未同步的镜像会如此）时继续问 `fallbackRegistries`。配置集合之外的注册表只问它自己，因而私有源永远不会落到公共源；包管理器自身的注册表只在它指向的地址（每次做计划前读出）是 npm 官方源或某个备选源时才算集合成员，否则视为私有源只问它自己。pnpm 自身配置已经指向的注册表只问一次。查询以 `--registry` 运行 `pnpm view` 且不带 pnpm 自身的重试，所以死掉的注册表会在 `inspectTimeoutMs` 内报告并转问下一个；pnpm 把拒绝以 JSON 打印在 stdout，读法与 stderr 相同。安装保留 pnpm 的重试设置。以 Bun 作为包管理器时，查询以同样的 `--registry` 运行 `bun info`；Bun 没有打印所配置注册表的命令，因此管理器读取 Bun 所读的来源：先是 `BUN_CONFIG_REGISTRY`、`NPM_CONFIG_REGISTRY` 和 `npm_config_registry`，再是 profile 与用户的 bunfig，最后是 profile 与用户的 `.npmrc`。无法确定的注册表（例如通过变量指定，或在 profile 的 `.env` 中设置）视为私有源，只问它自己。`registries()` 把配置集合和 pnpm 指向的地址答复给选择器。
+注册表按顺序询问。计划从 `options.registry` 开始，否则从配置的 `registry`（`null` 即 pnpm 自身配置指定的那个）开始，并在一个注册表不可达、超时或答复没有这个包或版本（尚未同步的镜像会如此）时继续问 `fallbackRegistries`。配置了 `registry` 时没有备选源，除非 `fallbackRegistries` 指定，因此私有包名不会发往公共源。配置集合之外的注册表只问它自己，因而私有源永远不会落到公共源；包管理器自身的注册表只在它指向的地址（每次做计划前读出）是 npm 官方源或某个备选源时才算集合成员，否则视为私有源只问它自己。pnpm 自身配置已经指向的注册表只问一次。查询以 `--registry` 运行 `pnpm view` 且不带 pnpm 自身的重试，所以死掉的注册表会在 `inspectTimeoutMs` 内报告并转问下一个；pnpm 把拒绝以 JSON 打印在 stdout，读法与 stderr 相同。安装保留 pnpm 的重试设置。以 Bun 作为包管理器时，查询以同样的 `--registry` 运行 `bun info`；Bun 没有打印所配置注册表的命令，因此管理器读取 Bun 所读的来源：先是 `BUN_CONFIG_REGISTRY`、`NPM_CONFIG_REGISTRY` 和 `npm_config_registry`，再是 profile 与用户的 bunfig，最后是 profile 与用户的 `.npmrc`。无法确定的注册表（例如通过变量指定，或在 profile 的 `.env` 中设置）视为私有源，只问它自己。`registries()` 把配置集合和 pnpm 指向的地址答复给选择器。
 
 可在浏览器使用的 `@deepseek-ai/dsh-plugin-manager/registry` 入口导出 `OFFICIAL_NPM_REGISTRY` 和 `NPMMIRROR_REGISTRY`，供消费方识别这两个公共注册表。
 
@@ -94,8 +94,8 @@ CLI 提供 `dsh plugin --profile <profile> version-exemptions`、`allow-version 
 | `inspectTimeoutMs` | `20000` | 单次检查所做注册表查询的上限，单位毫秒。 |
 | `githubConnectionTimeoutMs` | `5000` | 安装前 GitHub 仓库连接检查的时限，单位毫秒。 |
 | `gitTransportTimeoutMs` | `5000` | 安装前对自托管 Git 仓库每次 HTTP(S) 与 SSH 访问探测的时限，单位毫秒。 |
-| `registry` | pnpm 自身配置 | 查询与安装首先询问的注册表，http(s) URL；缺省为 pnpm 自身配置指定的那个。 |
-| `fallbackRegistries` | `['https://registry.npmmirror.com/']` | 前一个注册表不可达或没有该包副本时依次询问的注册表，http(s) URL；pnpm 自身的注册表只在它指向 npm 官方源或这里的某一个时才进入顺序。 |
+| `registry` | pnpm 自身配置 | 查询与安装首先询问的注册表，http(s) URL；缺省为 pnpm 自身配置指定的那个。可在服务运行时通过设置更改，`dsh plugin` 也使用它。 |
+| `fallbackRegistries` | `['https://registry.npmmirror.com/']`；设置了 `registry` 时为空 | 前一个注册表不可达或没有该包副本时依次询问的注册表，http(s) URL；pnpm 自身的注册表只在它指向 npm 官方源或这里的某一个时才进入顺序。 |
 | `outputBytes` | `16384` | 每次操作返回的 pnpm 诊断字节上限；完整输出保留在返回的日志路径中。 |
 | `lockWaitMs` | `120000` | 获取 profile 写锁的最长等待毫秒数。 |
 | `versionListLimit` | `20` | 版本列表读取并返回的、比已安装版本新的最新版本个数。 |

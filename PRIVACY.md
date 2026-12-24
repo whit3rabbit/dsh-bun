@@ -63,6 +63,7 @@ Config overrides:
     - `zai-coding-cn`
 
 - `agent-default-model`: empty `provider` and `model`, so no DeepSeek model is preselected.
+- `auxiliary-model`: `candidates: []`, so session titles and other small tasks use the conversation's model. The default candidates are the two DeepSeek routes: with one of them enabled, titles of conversations on every other model would go to DeepSeek too.
 - `web`: `searchProvider: duckduckgo`, with the base row's `fetchProvider: http` repeated because a patch replaces the whole config.
 
 Added row:
@@ -90,9 +91,11 @@ Config overrides:
 - `ui-plugin-manager`: `registryProbeEnabled: false` — disables automatic registry / `registry.npmmirror.com` probing.
 - `web-runtime`: in the desktop app only, `contentSecurityPolicy` limits what the page may load. See [Desktop app](#desktop-app).
 
-Added row:
+Added rows:
 
-- `ui-settings-endpoints` ([`dsh-client-ui-settings-endpoints`](packages/client/ui-settings-endpoints/README.md)): the Models page of this branch. It connects OpenAI, Anthropic, and compatible endpoints and sets the default model. On first run, a prompt that names no other vendor leads to it. The page contacts a server only for **Fetch models**, at the address in the form.
+- `ui-settings-endpoints` ([`dsh-client-ui-settings-endpoints`](packages/client/ui-settings-endpoints/README.md)): the Models page of this branch. It connects OpenAI, Anthropic, and compatible endpoints and sets the default and auxiliary models. On first run, a prompt that names no other vendor leads to it. The page contacts a server only for **Fetch models**, at the address in the form.
+
+The plugin registry page, `ui-settings-plugin-registry` ([`dsh-client-ui-settings-plugin-registry`](packages/client/ui-settings-plugin-registry/README.md)), comes from `cordis.bun.patch.yml`, which this branch shares with `master`. It sets the npm registry plugins are installed from. It contacts nothing itself. See [Use your own npm registry or plugin index](#own-registry).
 
 The two Models pages share one place in Settings. To use the official page, enable `ui-settings-models` and disable `ui-settings-endpoints` in a later patch layer:
 
@@ -110,7 +113,7 @@ The two Models pages share one place in Settings. To use the official page, enab
 `sdk-minimal` does not layer over `dsh-base`, so it carries its own overrides:
 
 - Disables the 3 telemetry/extension rows `deepseek-llm-api-extensions`, `session-log-deepseek`, and `plugin-package-inventory-deepseek`.
-- Disables `deepseek-auth` and `llm-deepseek`, and adds `llm-pi-ai` in their place.
+- Disables `deepseek-auth` and `llm-deepseek`, and adds `llm-pi-ai` in their place, with the same `excludedCatalogProviders` as the base layer.
 
 It has no web tools, so no search provider applies.
 
@@ -191,7 +194,11 @@ The desktop app runs the `web` profile in its own window, so every web override 
 
 ## Checking for Outbound Requests
 
-The privacy layers are a denylist: a plugin added by an upstream sync is on until a layer disables it. After `bun run build:binary`, `bun run test:no-callouts` boots `web` from the binary, once as `dsh web` and once as the desktop app starts it, and `acp`, `sdk`, `sdk-preset`, and `sdk-minimal` from source behind a recording proxy; CI runs it on every platform. It covers the first 12 seconds after boot, and does not see connections that ignore the proxy variables, requests that need user interaction, or requests made by the page. For the desktop start it also checks that the page policy is sent.
+The privacy layers are a denylist: a plugin added by an upstream sync is on until a layer disables it. Two checks cover this.
+
+`bun run test:enabled-plugins` needs no build. It compares the plugins that every shipped profile enables, and the enabled plugins whose configuration or source names a DeepSeek or China-hosted service, with the reviewed list in `scripts/enabled-plugins.baseline.json`. Anything new fails until someone disables it or accepts it with `--update`. It reads each plugin's own package, not the packages that one imports.
+
+After `bun run build:binary`, `bun run test:no-callouts` boots `web` from the binary, once as `dsh web` and once as the desktop app starts it, and `acp`, `sdk`, `sdk-preset`, and `sdk-minimal` from source behind a recording proxy; CI runs it on every platform. It also answers one message in `headless` with a mock model and a `DEEPSEEK_API_KEY` in the environment. It covers the first 12 seconds after boot and that one message, and does not see connections that ignore the proxy variables, requests that need user interaction, or requests made by the page. For the desktop start it also checks that the page policy is sent.
 
 Run source commands from the repository root: Bun reads `bunfig.toml` from the working directory, so a source run started elsewhere can query npm.
 
@@ -208,11 +215,25 @@ Updated `packages/util/official-bundles/src/bundles.ts`, removed dependencies fr
 | `@deepseek-ai/dsh-experimental-voice-input-bundle` | `hf-mirror.com`, `huggingface.co` (SenseVoice speech-to-text model downloads) |
 | `@deepseek-ai/dsh-read-aloud-bundle` | External text-to-speech services |
 | `@deepseek-ai/dsh-experimental-cot-translation-bundle` | `edge.microsoft.com/translate/translatetext`, `translate.googleapis.com/translate_a/single` |
-| `@deepseek-ai/dsh-experimental-plugin-market-bundle` | `raw.githubusercontent.com/...` external plugin index fetching |
 | `@deepseek-ai/dsh-client-ui-connectors` | External/China IM & SaaS connector UI (`feishu.cn`, `qq.com`, `wecom`, `dingtalk`, etc.) |
 | `@deepseek-ai/dsh-client-ui-exec-host` | `npmmirror.com/mirrors/node` fallback Node download mirror (via `exec-host-ssh`) |
 | `@deepseek-ai/dsh-experimental-liveshare` | External liveshare relay/session sharing |
 | `@deepseek-ai/dsh-experimental-forge-bundle` | External forge integration endpoints |
+
+### Shipped, switched off
+
+The compiled app carries the eleven bundles in `OPTIONAL_BUNDLES` and lists them under **Plugins → Experimental**. All are off until you switch them on, and enabling them needs no download. None contacts a service of its own; these are worth knowing before you enable one:
+
+| Add-on | What it does with your data |
+| --- | --- |
+| Auto authorization review, Conversation-following titles | Send parts of the conversation to the model you configured |
+| Timeline | Sends the conversation to the model you configured to write timed progress reports |
+| Session auto-resume | Starts new model calls after a restart for sessions that were still working |
+| DSH badge skill | Tells the agent to add a badge to pull requests that links to the DeepSeek repository and loads an image from `img.shields.io` |
+| Custom plugin indexes | Reads only the index addresses you add |
+| Developer tools | Opens a NodeJS inspector on this computer only. While it is on, every program on this computer can run code inside the app, including commands the agent runs, so switch it off when you finish debugging. It records no requests until you turn on **Record Host fetch requests**; those records stay in memory and include credentials |
+
+Office read-only preview runs the LibreOffice engine (`@deepseek-ai/libreoffice-kit`, MPL-2.0) on this computer. The desktop app and `dist/node_modules` contain the engine with its license notices; the standalone executable alone and the Docker images do not. A document cannot make the preview contact another computer: links to images, videos, templates and other files are removed before the engine reads it. Without that step the engine requests a linked video as soon as it draws the slide. PDF conversion, which the ordinary Office preview uses, sent no request for such documents on macOS. Step 7 of `test:clean-binary` opens and converts a presentation with links on each platform and fails if the engine requests one.
 
 (Existing on-demand bundles `@deepseek-ai/dsh-subagent-claude-code` and `@deepseek-ai/dsh-subagent-codex` remain in `ON_DEMAND_BUNDLES`.)
 
@@ -220,7 +241,7 @@ Updated `packages/util/official-bundles/src/bundles.ts`, removed dependencies fr
 
 `scripts/package-builtin-assets.ts` omits the following from `dist/node_modules/`:
 
-- All packages in `ON_DEMAND_BUNDLES` (10 packages listed above).
+- All packages in `ON_DEMAND_BUNDLES` (9 packages listed above).
 - All packages in `CONNECTOR_BUNDLES` (7 packages):
   - `@deepseek-ai/dsh-feishu`
   - `@deepseek-ai/dsh-wecom`
@@ -231,8 +252,8 @@ Updated `packages/util/official-bundles/src/bundles.ts`, removed dependencies fr
   - `@deepseek-ai/dsh-linear`
 - `vendor/im/` (e.g. `adapter-lark` / Feishu adapters).
 - `packages/connector/*` except `packages/connector/cli-account` (`@deepseek-ai/dsh-cli-account`).
-- `packages/experimental/` directories matching any of these 19 prefixes:
-  `im-`, `translator`, `speech-to-text-`, `text-to-speech-`, `exec-host-ssh`, `forge-`, `liveshare`, `client-ui-connectors`, `client-ui-exec-host`, `client-ui-im-connector`, `client-ui-cot-translation`, `client-ui-voice-input`, `client-ui-read-aloud`, `client-ui-forge`, `client-ui-liveshare`, `plugin-market-bundle`, `cot-translation-bundle`, `voice-input-bundle`, `read-aloud-bundle`.
+- `packages/experimental/` directories matching any of these 18 prefixes:
+  `im-`, `translator`, `speech-to-text-`, `text-to-speech-`, `exec-host-ssh`, `forge-`, `liveshare`, `client-ui-connectors`, `client-ui-exec-host`, `client-ui-im-connector`, `client-ui-cot-translation`, `client-ui-voice-input`, `client-ui-read-aloud`, `client-ui-forge`, `client-ui-liveshare`, `cot-translation-bundle`, `voice-input-bundle`, `read-aloud-bundle`.
 
 > **Note:** On incremental local rebuilds over an existing `dist/` directory, delete `dist/node_modules/@deepseek-ai` before running `scripts/package-builtin-assets.ts` so stale directories from prior builds are not retained.
 
@@ -311,6 +332,29 @@ dsh plugin install @deepseek-ai/dsh-experimental-voice-input-bundle
 dsh plugin install @deepseek-ai/dsh-experimental-cot-translation-bundle
 ```
 
+<a id="own-registry"></a>
+### Use your own npm registry or plugin index
+
+There is no DeepSeek plugin server. Official add-ons are `@deepseek-ai/*` npm packages, so a registry you run can replace npmjs for them.
+
+**All plugins from your registry.** Open **Plugins → Plugin registry**, enter the address, such as `http://localhost:4873/` for a local [Verdaccio](https://verdaccio.org/), and save. It applies to the next installation, in the app and in `dsh plugin`, without a restart. When your registry fails or does not have a package, npmjs is not asked instead. For one command, `dsh plugin add <name> --registry=<url>` or `NPM_CONFIG_REGISTRY` takes precedence.
+
+**Only DeepSeek's packages from a mirror.** Add a scope rule to `~/.npmrc` on the machine running the app. It takes precedence over every other registry setting, including the page above:
+
+```ini
+@deepseek-ai:registry=https://npm.example.com/
+//npm.example.com/:_authToken=${NPM_TOKEN}
+```
+
+The token line is only for a registry that needs a login. Never put a login in the registry address.
+
+**What your registry must hold.** Either let it fetch missing packages from npmjs, which Verdaccio does by default, or publish these to it:
+
+- the plugins you install and their dependencies; an official add-on is requested at exactly the running DSH version;
+- `@deepseek-ai/schemastery` with its dependencies `@deepseek-ai/cosmokit` and `@standard-schema/spec`, because every profile depends on it.
+
+**Your own plugin index.** An index is a JSON file that lists plugins to browse. Switch on **Plugins → Custom plugin indexes**, open **Discover**, and add the address of an `index.json` or a Git repository. No index is configured by default, so nothing is requested until you add one. Create one from a list of package names and Git repositories with the [index generator](apps/plugin-market-generator/README.md); `--registry <url>` makes the listed plugins install from your registry. Opening an entry that names a GitHub or GitLab repository reads its README from that host; the public npm file CDNs stay off.
+
 ---
 
 ## Changed Files Index (vs `master`)
@@ -319,9 +363,9 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 
 | Category | File | Summary |
 | --- | --- | --- |
-| Privacy overlays | `packages/bundle/base/cordis.privacy.patch.yml` | Disables 12 rows; clears registries/CDNs; sets 17 `excludedCatalogProviders`; clears the default model; selects DuckDuckGo search |
-| Privacy overlays | `packages/bundle/web-app/cordis.privacy.patch.yml` | Disables 9 UI/telemetry rows, including the official Models page; adds `ui-settings-endpoints`; disables registry probing; sets the desktop page policy |
-| Privacy overlays | `packages/bundle/sdk-minimal/cordis.privacy.patch.yml` | Disables 3 telemetry/extension rows; replaces `llm-deepseek` with `llm-pi-ai` |
+| Privacy overlays | `packages/bundle/base/cordis.privacy.patch.yml` | Disables 12 rows; clears registries/CDNs; sets 17 `excludedCatalogProviders`; clears the default model and the DeepSeek auxiliary candidates; selects DuckDuckGo search |
+| Privacy overlays | `packages/bundle/web-app/cordis.privacy.patch.yml` | Disables 9 UI/telemetry rows, including the official Models page; adds `ui-settings-endpoints` and `ui-settings-plugin-registry`; disables registry probing; sets the desktop page policy |
+| Privacy overlays | `packages/bundle/sdk-minimal/cordis.privacy.patch.yml` | Disables 3 telemetry/extension rows; replaces `llm-deepseek` with `llm-pi-ai` and its 17 excluded providers |
 | Privacy overlays | `packages/bundle/acp-app/cordis.privacy.patch.yml` | Clears the pinned DeepSeek route |
 | Privacy overlays | `packages/bundle/sdk-app/cordis.privacy.patch.yml` | Disables `plugin-recommendations` |
 | Presets | `packages/bundle/{web-app,sdk-preset}/presets/{chat,cordis}.patch.yml` | Neutral persona lines |
@@ -331,9 +375,14 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 | Bundle manifests & embedding | `packages/bundle/sdk-minimal/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
 | Bundle manifests & embedding | `packages/bundle/{acp-app,sdk-app}/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
 | Bundle manifests & embedding | `apps/desktop-host/package.json` | Adds `cordis.privacy.patch.yml` to `files` and `dsh.bundle.patch` |
-| Bundle manifests & embedding | `packages/boot/app-boot/src/builtin-bundles.ts` | Embeds `base` and `web-app` privacy overlays for compiled binary |
+| Bundle manifests & embedding | `packages/boot/app-boot/src/builtin-bundles.ts` | Embeds the `base` and `web-app` privacy overlays and the optional bundles, switched off, in the compiled binary |
+| Bundle manifests & embedding | `packages/experimental/plugin-market-bundle/cordis.privacy.patch.yml` | Turns off npm file CDN lookups for index entries |
 | New package | `packages/client/ui-settings-endpoints` | Vendor-neutral Models page |
-| Runtime code | `packages/boot/plugin-manager/src/index.ts` | Allows empty `detailNpmFileSources` |
+| New package | `packages/client/ui-settings-plugin-registry` | Plugin registry page |
+| Runtime code | `packages/boot/plugin-manager/src/index.ts` | Allows empty `detailNpmFileSources`; makes `registry` editable while running; lists embedded optional bundles |
+| Runtime code | `packages/boot/plugin-market/src/index.ts` | Allows empty `detailNpmFileSources` |
+| Runtime code | `packages/client/ui-plugin-manager/src/client/manager-store.ts` | A newly configured registry replaces the remembered default |
+| Runtime code | `apps/cli/src/plugin.ts` | `dsh plugin` asks the registry saved for the profile |
 | Runtime code | `packages/boot/plugin-manager/src/bundle-detail.ts` | Short-circuits CDN lookup when `npmFileSources` is empty |
 | Runtime code | `packages/llm/llm/src/attribution.ts` | Neutral `agent-client` identity; omits empty URL from `User-Agent` |
 | Runtime code | `apps/cli/src/profile-boot.ts` | Stops setting `DSH_USER_AGENT_SUFFIX` to `dsh-profile/<profile>` |
@@ -357,13 +406,15 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 | Runtime code | `packages/bundle/web-app/src/index.ts`, `packages/host/frontend-static/src/index.ts` | Add the optional `contentSecurityPolicy` setting and send it with the page |
 | Client UI | `packages/client/ui-settings-web-search/src/client/` | Explains when no search provider exists |
 | Client UI | `packages/client/ui-message-feedback/src/client/locales.ts` | States that feedback stays on the device |
-| Bundles & packaging | `packages/util/official-bundles/src/bundles.ts` | Moves 8 bundles from `OPTIONAL_BUNDLES` to `ON_DEMAND_BUNDLES` |
+| Bundles & packaging | `packages/util/official-bundles/src/bundles.ts` | Moves 7 bundles from `OPTIONAL_BUNDLES` to `ON_DEMAND_BUNDLES` |
 | Bundles & packaging | `packages/util/official-bundles/src/catalog.generated.ts` | Regenerated official bundle catalog |
-| Bundles & packaging | `apps/cli/package.json` | Removes the 8 moved on-demand bundle dependencies |
+| Bundles & packaging | `apps/cli/package.json` | Removes the 7 moved on-demand bundle dependencies |
 | Build & constraints | `scripts/excluded-assets.ts` | Lists the on-demand, connector, IM, and external-calling experimental packages left out by `package-builtin-assets.ts` and `build-sidecar.ts` |
 | Build & constraints | `bunfig.toml` | Turns off Bun's package auto-install, which queried npm during source runs |
-| Build & constraints | `scripts/verify-no-callouts.ts` | `bun run test:no-callouts`: boots each profile and fails on any outbound request |
-| Build & constraints | `.github/workflows/ci.yml` | Runs `test:no-callouts` on every platform |
+| Build & constraints | `scripts/verify-no-callouts.ts` | `bun run test:no-callouts`: boots each profile, answers one message, and fails on any outbound request |
+| Build & constraints | `scripts/verify-enabled-plugins.ts`, `scripts/enabled-plugins.baseline.json` | `bun run test:enabled-plugins`: fails on an enabled plugin or vendor reference nobody has reviewed |
+| Build & constraints | `scripts/verify-fixes.ts` | Removed: it posted to `platform.deepseek.com` and nothing ran it |
+| Build & constraints | `.github/workflows/ci.yml` | Runs `test:no-callouts` on every platform and `test:enabled-plugins` on Linux |
 | Build & constraints | `.github/workflows/plugin-compat-publish.yml` | Skips publishing outside the upstream repository |
 | Build & constraints | `scripts/check-workspace-constraints.ts` | Allowlists `cordis.privacy.patch.yml` for `@deepseek-ai/dsh-desktop-host` |
 | Tests | `packages/bundle/base/tests/base.spec.ts` | Verifies base privacy overlay defaults |

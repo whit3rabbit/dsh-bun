@@ -9,6 +9,9 @@ const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url))
 const packageRoot = fileURLToPath(new URL('../', import.meta.url))
 const testsRoot = fileURLToPath(new URL('./', import.meta.url))
 
+/** Bun's Host inspector carrier has no Client counterpart. */
+const HOST_ONLY = new Set(['bridge/bun-inspector.ts', 'bun-session.ts'])
+
 describe('Inspector execution layout', () => {
   it('keeps Client and Host adapters mirrored apart from Client dictionaries, bottom controls, and the settings form', async () => {
     const clientOnly = [
@@ -16,11 +19,12 @@ describe('Inspector execution layout', () => {
     ]
     const client = await sourceFiles('client')
     expect(clientOnly.every(file => client.includes(file))).toBe(true)
-    expect(client.filter(file => !clientOnly.includes(file))).toEqual(await sourceFiles('host'))
+    expect(client.filter(file => !clientOnly.includes(file))).toEqual((await sourceFiles('host')).filter(file => !HOST_ONLY.has(file)))
   })
 
   it('keeps Worker Client and Host backend paths mirrored', async () => {
-    expect(await sourceFiles('worker/realms/client')).toEqual(await sourceFiles('worker/realms/host'))
+    expect(await sourceFiles('worker/realms/client'))
+      .toEqual((await sourceFiles('worker/realms/host')).filter(file => !HOST_ONLY.has(file)))
   })
 
   it('keeps shared modules independent of execution-specific directories', async () => {

@@ -40,6 +40,11 @@ jobs:
       - name: Verify Kernel, Plugins & Subsystems Suite
         run: bun run test:plugins
 
+      # Reads only the composed profiles and package sources, so one platform is enough.
+      - name: Verify Enabled Plugins Were Reviewed
+        if: runner.os == 'Linux'
+        run: bun run test:enabled-plugins
+
       # Also generates the TypeRT sources. The Web build imports workspace packages' built lib/ output; same order as
       # scripts/build-sidecar.ts.
       - name: Build Workspace Packages

@@ -12,7 +12,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import type { DshBundleManifest, DshPackageManifest } from '@deepseek-ai/dsh-package-manifest'
+import type { DshBundleManifest, DshPackageManifest, PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
 import { INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { migrateCuaBundle } from './migrate-cua.ts'
 import { assertBundlePlatform } from './bundle-platform.ts'
@@ -21,6 +21,7 @@ import { readProfileVersionExemptions } from './profile-compatibility.ts'
 import { loadOverlayPatches, parsePatchList } from './index.ts'
 import { realModuleDirectory } from './profile-resolution/legacy-links.ts'
 import { BUILTIN_BUNDLES, type BuiltinBundleDef } from './builtin-bundles.ts'
+import { EMBEDDED_OPTIONAL_BUNDLES } from './optional-bundles.generated.ts'
 import { barePackageName } from './profile-resolution/resolver.ts'
 
 /** Directory under the Harness home holding every profile. */
@@ -72,6 +73,24 @@ function embeddedBundle(packageDir: string): BuiltinBundleDef | undefined {
  */
 export function isEmbeddedBundleDir(packageDir: string): boolean {
   return embeddedBundle(packageDir) !== undefined
+}
+
+/**
+ * Report whether the executable carries an optional bundle, wherever {@link resolveBundleDir} finds a copy of it.
+ * @param name - bundle package name.
+ * @returns true for an optional bundle the executable embeds.
+ */
+export function isEmbeddedOptionalBundle(name: string): boolean {
+  return Object.hasOwn(EMBEDDED_OPTIONAL_BUNDLES, name)
+}
+
+/**
+ * Read the display text an embedded bundle carries.
+ * @param packageDir - directory from {@link resolveBundleDir}.
+ * @returns the display text, or undefined for a bundle with files on disk or without any.
+ */
+export function embeddedBundleMeta(packageDir: string): PluginLocalizedMeta | undefined {
+  return embeddedBundle(packageDir)?.meta
 }
 
 /**

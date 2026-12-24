@@ -1,4 +1,4 @@
-/** Default Desktop Office preview: native document sessions, shared frame views, and their Remote operations. */
+/** Office preview: native document sessions, shared or pixel frame views, and their Remote operations. */
 import { randomUUID } from 'node:crypto'
 import { extname } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -9,6 +9,7 @@ import type {
   EditorDocument, EditorInfo, EditorViewport, OfficeEditorRequest, OfficeKit, PresentationControl,
 } from '@deepseek-ai/dsh-office-kit'
 import type { FrameChannel } from '@deepseek-ai/dsh-frame-forwarding'
+import type { FrameRxId } from '@deepseek-ai/dsh-frame-forwarding/types'
 import type { FsTarget } from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -18,9 +19,10 @@ import { Config } from './config.ts'
 import { MAX_OFFICE_PIXEL_DIMENSION } from './render-limits.ts'
 import type {
   OfficeClientId, OfficeDocumentEvent, OfficeDocumentGeometry, OfficeDocumentId, OfficeDocumentInfo,
-  OfficeDocumentStatus, OfficeFrameReply, OfficeFrameRequest, OfficeHeaderQuery, OfficeLoadingStage, OfficeOpenedDocument,
+  OfficeDocumentStatus, OfficeFrameDelivery, OfficeFrameReply, OfficeFrameRequest, OfficeHeaderQuery, OfficeLoadingStage,
+  OfficeOpenedDocument,
   OfficeOpenProgress, OfficeOpenRequest, OfficePagePreviewReply, OfficePagePreviewRequest, OfficePaintRequest,
-  OfficePresentationControl, OfficePreviewAvailability, OfficeQueryResult,
+  OfficePresentationControl, OfficePresentationFrameReply, OfficePresentationFrameRequest, OfficePreviewAvailability, OfficeQueryResult,
   OfficeReconnectResult, OfficeReconnectTrigger, OfficeRetentionFrame, OfficeSelectionCommand, OfficeSelectionFormat,
   OfficeSelectionInput, OfficeSelectionText,
   OfficeViewport, Rect,
@@ -42,8 +44,13 @@ interface DocumentRecord {
   readonly version: string
   readonly format: OfficeOpenedDocument['format']
   readonly document: EditorDocument
-  /** Frame-forwarding channel owned by this document view. */
+  readonly delivery: OfficeFrameDelivery
+  /** Frame-forwarding channel owned by this document view; absent with pixel frames. */
   channel?: FrameChannel
+  /** Identity of the current view of pixel frames; replaced where a shared view would get a new channel. */
+  pixelView?: FrameRxId
+  /** Latest slideshow pixels sent to the pixel view. */
+  presented?: Uint8Array
   /** Whether the current engine holds the channel's producer connection. */
   attached: boolean
   /** `performance.now()` of each automatic reconnect inside the current window. */
@@ -76,9 +83,9 @@ function rectangle(value: Rect): Rect {
 }
 
 /** Validate the backend reported across the Kit process boundary before exposing native geometry. */
-function documentInfo(value: EditorInfo): OfficeDocumentInfo {
+function documentInfo(value: EditorInfo, delivery: OfficeFrameDelivery): OfficeDocumentInfo {
   const { renderBackend } = value
-  if (renderBackend !== 'ganesh' && renderBackend !== 'graphite')
+  if (delivery === 'shared' && renderBackend !== 'ganesh' && renderBackend !== 'graphite')
     throw new Error('Native Office requires GPU rendering.')
   return { ...value, renderBackend }
 }
@@ -99,11 +106,11 @@ export default class OfficePreview extends TypertRemoteService {
   private readonly pendingOpens = new Set<Promise<void>>()
   /** Cached runtime probe for the active `officeKit` provider instance; replaced if `officeKit` reloads. */
   private nativeRuntime: { readonly kit: OfficeKit; readonly supported: Promise<boolean> } | undefined
-  private nativeFrames: Promise<boolean> | undefined
+  private sharedFrames: Promise<boolean> | undefined
   private stopped = false
 
   /**
-   * @param ctx - Desktop Host scope.
+   * @param ctx - Host scope.
    * @param config - Native preview resource and operation limits.
    */
   constructor(ctx: Context, readonly config: Config) {
@@ -129,16 +136,12 @@ export default class OfficePreview extends TypertRemoteService {
   }
 
   /**
-   * Decide whether this Host offers native preview through the current `officeKit` and `frameForwarding` providers.
-   * Desktop can stop presenting native frames later, after Chromium stops compositing on the GPU; opening a channel
-   * then fails, and {@link reconnect} reports it.
+   * Decide whether this Host offers native preview through the current `officeKit` provider.
    * @returns The active `officeKit` service when native preview is available, otherwise `undefined`.
    */
   private async nativeEngine(): Promise<OfficeKit | undefined> {
     const kit = this.ctx.get('officeKit')
     if (kit === undefined) return undefined
-    const frames = this.ctx.get('frameForwarding')
-    if (frames === undefined) return undefined
     if (this.nativeRuntime?.kit !== kit) {
       const supported = kit.discoverRuntime().then(
         runtime => runtime !== undefined && runtime.backend === 'native' && runtime.nativePreview,
@@ -147,25 +150,36 @@ export default class OfficePreview extends TypertRemoteService {
       // Do not retain a rejected discovery so a later retry observes current state rather than a cached error.
       supported.catch(() => { if (this.nativeRuntime?.supported === supported) this.nativeRuntime = undefined })
     }
-    if (!await this.nativeRuntime.supported) return undefined
-    this.nativeFrames ??= frames.capabilities().then((capabilities) => {
-      if (!capabilities.supported) this.ctx.logger.warn('Native Office preview is unavailable: %s', capabilities.reason ?? 'frame forwarding is unsupported')
+    return await this.nativeRuntime.supported ? kit : undefined
+  }
+
+  /**
+   * Choose how newly opened documents deliver frames: through shared textures where Desktop presents them, and as
+   * pixels everywhere else. Desktop can stop presenting native frames later, after Chromium stops compositing on the
+   * GPU; opening a channel then fails, and {@link reconnect} reports it.
+   * @returns The delivery, decided once per `frameForwarding` provider answer.
+   */
+  private async delivery(): Promise<OfficeFrameDelivery> {
+    const frames = this.ctx.get('frameForwarding')
+    if (frames === undefined) return 'pixels'
+    this.sharedFrames ??= frames.capabilities().then((capabilities) => {
+      if (!capabilities.supported) this.ctx.logger.debug('Office preview uses pixel frames: %s', capabilities.reason ?? 'frame forwarding is unsupported')
       return capabilities.supported
     }, (error: unknown) => {
-      this.ctx.logger.warn('Native Office preview is unavailable: %s', error instanceof Error ? error.message : String(error))
+      this.ctx.logger.warn('Office preview uses pixel frames: %s', error instanceof Error ? error.message : String(error))
       return false
     })
-    return await this.nativeFrames ? kit : undefined
+    return await this.sharedFrames ? 'shared' : 'pixels'
   }
 
   /**
    * Report whether documents of the connected workspace render natively on this Host.
-   * @returns `local` when a native runtime, Desktop frame forwarding, and the workspace files share this Host.
+   * @returns `local` when a native runtime and the workspace files share this Host, and how documents deliver frames.
    */
   @Remote
   async availability(): Promise<OfficePreviewAvailability> {
     const workspaceOnHost = this.ctx.fs.processPathFromHostPath(this.ctx.sandboxPolicy.workspaceRoot) !== undefined
-    return { local: workspaceOnHost && await this.nativeEngine() !== undefined }
+    return { local: workspaceOnHost && await this.nativeEngine() !== undefined, delivery: await this.delivery() }
   }
 
   /**
@@ -236,7 +250,7 @@ export default class OfficePreview extends TypertRemoteService {
   info(documentId: OfficeDocumentId): Promise<OfficeDocumentGeometry> {
     return this.operate(documentId, async (record) => {
       if (record.failed !== undefined) return this.status(record)
-      return { ...this.status(record), info: documentInfo(await record.document.getInfo()) }
+      return { ...this.status(record), info: documentInfo(await record.document.getInfo(), record.delivery) }
     }, { allowFailed: true })
   }
 
@@ -266,7 +280,7 @@ export default class OfficePreview extends TypertRemoteService {
   @Remote
   part(documentId: OfficeDocumentId, part: number): Promise<OfficeDocumentGeometry> {
     return this.operate(documentId, async (record) => {
-      return { ...this.status(record), info: documentInfo(await record.document.setPart(integer(part, 0, 10000))) }
+      return { ...this.status(record), info: documentInfo(await record.document.setPart(integer(part, 0, 10000)), record.delivery) }
     })
   }
 
@@ -288,7 +302,8 @@ export default class OfficePreview extends TypertRemoteService {
   }
 
   /**
-   * Render a static page preview without using the shared-frame channel. Queued with this document's other operations.
+   * Render a static page preview, or a window of a document whose view uses pixel frames, without using the shared-frame
+   * channel. Queued with this document's other operations.
    * @param documentId - Open document; closed or failed documents reject without rendering.
    * @param request - Twip area and physical size; each edge is at most 4096 and RGBA bytes must fit `maxPagePreviewBytes`.
    * @returns Document status and owned, tightly packed, straight-alpha RGBA pixels.
@@ -375,9 +390,29 @@ export default class OfficePreview extends TypertRemoteService {
         }
       } else {
         await record.document.presentation(native)
-        if (control.action === 'stop') record.presentation = undefined
+        if (control.action === 'stop') {
+          record.presentation = undefined
+          delete record.presented
+        }
       }
       return this.status(record)
+    })
+  }
+
+  /**
+   * Read the current slideshow frame of a document whose view uses pixel frames.
+   * @param documentId - Open presentation with a started slideshow.
+   * @param request - Whether the view needs pixels that it already received.
+   * @returns The frame at the engine's current time, without its pixels when they have not changed.
+   */
+  @Remote
+  presentationFrame(documentId: OfficeDocumentId, request: OfficePresentationFrameRequest): Promise<OfficePresentationFrameReply> {
+    return this.operate(documentId, async (record) => {
+      if (record.pixelView === undefined) throw new Error('Office pixel frames are unavailable.')
+      const { width, height, pixels } = await record.document.presentationFrame()
+      const unchanged = !request.force && record.presented !== undefined && Buffer.compare(record.presented, pixels) === 0
+      record.presented = pixels
+      return { ...this.status(record), width, height, rgba: unchanged ? new Uint8Array() : pixels }
     })
   }
 
@@ -442,6 +477,8 @@ export default class OfficePreview extends TypertRemoteService {
   @Remote
   reconnect(documentId: OfficeDocumentId, trigger: OfficeReconnectTrigger): Promise<OfficeReconnectResult> {
     return this.operate(documentId, async (record) => {
+      // Pixel frames have no channel that can be lost.
+      if (record.pixelView !== undefined) return { outcome: 'reconnected', status: this.status(record) }
       const frames = this.frames()
       if (trigger === 'automatic' && record.channel !== undefined && frames.isOpen(record.channel.rx))
         return { outcome: 'reconnected', status: this.status(record) }
@@ -470,7 +507,6 @@ export default class OfficePreview extends TypertRemoteService {
       // The renderer's viewport versions start over on the new channel, which the engine joins at once.
       await this.closeChannel(record)
       await this.connectProducer(record, record.document)
-      record.attached = true
       if (trigger === 'automatic') record.automaticReconnects.push(now)
       return { outcome: 'reconnected', status: this.status(record) }
     })
@@ -532,11 +568,15 @@ export default class OfficePreview extends TypertRemoteService {
   private status(record: DocumentRecord): OfficeDocumentStatus {
     return {
       documentId: record.id,
-      ...(record.channel === undefined || record.failed !== undefined ? {} : {
-        nativeView: { rx: record.channel.rx, frameTimeoutMs: this.config.frameTimeoutMs },
-      }),
+      ...(record.failed !== undefined ? {} : this.nativeView(record)),
       ...(record.failed === undefined ? {} : { failed: record.failed }),
     }
+  }
+
+  private nativeView({ channel, pixelView }: DocumentRecord): Pick<OfficeDocumentStatus, 'nativeView'> {
+    const { frameTimeoutMs, pixelPresentationFrameRate: frameRate } = this.config
+    if (pixelView !== undefined) return { nativeView: { rx: pixelView, frameTimeoutMs, pixels: { frameRate } } }
+    return channel === undefined ? {} : { nativeView: { rx: channel.rx, frameTimeoutMs } }
   }
 
   private opened(record: DocumentRecord, info: OfficeOpenedDocument['info']): OfficeOpenedDocument {
@@ -576,8 +616,7 @@ export default class OfficePreview extends TypertRemoteService {
         // A reattaching renderer starts its viewport versions over, so it receives a fresh channel.
         await this.closeChannel(owned)
         await this.connectProducer(owned, owned.document)
-        owned.attached = true
-        const info = documentInfo(await owned.document.getInfo())
+        const info = documentInfo(await owned.document.getInfo(), owned.delivery)
         // oxlint-disable-next-line typescript/no-unnecessary-condition -- Engine events can mark the record failed during reattachment.
         if (owned.failed !== undefined) throw new Error(owned.failed)
         this.scheduleOrphan(owned)
@@ -593,21 +632,22 @@ export default class OfficePreview extends TypertRemoteService {
     if (stat?.type !== 'file') throw new Error('Office file is missing or is not a regular file.')
     const bytes = await this.ctx.fs.readBytes(target, undefined, this.config.maxDocumentBytes)
     if ((await this.ctx.fs.stat(target))?.version !== stat.version) throw new Error('Office file changed while opening.')
-    const renderBackend = this.config.renderBackend
+    const delivery = await this.delivery()
+    // Reading pixels back from the GPU is slower than drawing them on the CPU.
+    const renderBackend = delivery === 'shared' ? this.config.renderBackend : 'raster'
     const document = await this.openWithinDeadline(kit, {
       onProgress, bytes, format, renderBackend, options: this.options(),
     })
     let openingFailure: Error | undefined
     const record: DocumentRecord = {
       id: brandString<OfficeDocumentId>(randomUUID()), viewKey: key, revision, sessionId: scope.sessionId, target,
-      version: stat.version, format, document, attached: false, automaticReconnects: [], presentation: undefined,
+      version: stat.version, format, document, delivery, attached: false, automaticReconnects: [], presentation: undefined,
       unsubscribe: document.onEvent((event) => { if (event.kind === 'failure') openingFailure = event.error }),
     }
     let initialInfo: OfficeDocumentInfo
     try {
-      initialInfo = documentInfo(document.initialInfo)
+      initialInfo = documentInfo(document.initialInfo, delivery)
       await this.connectProducer(record, document)
-      record.attached = true
       if (openingFailure !== undefined) throw openingFailure
     } catch (error) {
       await this.closeDocument(record)
@@ -687,10 +727,16 @@ export default class OfficePreview extends TypertRemoteService {
     return record.channel
   }
 
-  /** Connect the document engine to its channel; the caller records the attachment. */
+  /** Give the document view a new channel and connect the engine to it, or a new identity for pixel frames. */
   private async connectProducer(record: DocumentRecord, document: EditorDocument): Promise<void> {
+    if (record.delivery === 'pixels') {
+      record.pixelView = brandString<FrameRxId>(randomUUID())
+      delete record.presented
+      return
+    }
     const { tx } = await this.ensureChannel(record)
     await document.attachSurfaceTransport(tx, { timeoutMs: this.config.channelConnectTimeoutMs })
+    record.attached = true
   }
 
   /** Close the current engine's producer connection and keep the channel; an exited engine has none to close. */

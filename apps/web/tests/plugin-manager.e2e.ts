@@ -1320,20 +1320,18 @@ describe('web e2e: plugin manager', () => {
     await compareOrRefreshGolden(TERMINAL_EXPECTED, await captureStableAria(
       page, '[data-mine-group="experimental"] [data-plugin-package="@deepseek-ai/dsh-experimental-terminal-bundle"]', scaffold.workspaceCwd,
     ), MODE)
-    // Web omits Desktop Office preview even when its Host ships the bundle, and omits LiveShare until its rows run.
-    expect(await panel.locator('[data-plugin-package="@deepseek-ai/dsh-office-frame-forwarding-bundle"]').count()).toBe(0)
+    // Web omits LiveShare until its rows run.
     expect(await experimental.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-liveshare"]').count()).toBe(0)
     expect(await experimental.locator('[data-plugin-package]').count())
       .toBe(bundles.filter(bundle => !HIDDEN_BUNDLES.has(bundle.name)
-        && bundle.name !== '@deepseek-ai/dsh-experimental-liveshare' && bundle.name !== '@deepseek-ai/dsh-office-frame-forwarding-bundle'
+        && bundle.name !== '@deepseek-ai/dsh-experimental-liveshare'
         && bundle.official && (bundle.listedByDefault !== false || bundle.enabled || bundle.installed)).length)
     expect(bundles.find(bundle => bundle.name === '@deepseek-ai/dsh-cua-bundle'))
       .toBeUndefined()
     expect(await experimental.locator('[data-plugin-item="ui-cua"]').count()).toBe(0)
     const search = '@deepseek-ai/dsh-experimental-session-search'
     expect(bundles.find(bundle => bundle.name === search))
-      .toMatchObject({ enabled: false, optional: true, availability: 'installation', listedByDefault: false })
-    expect(await panel.locator(`[data-plugin-package="${search}"]`).count()).toBe(0)
+      .toMatchObject({ enabled: false, optional: true, availability: 'installation' })
     const rows = await experimental.locator('[data-plugin-package]').all()
     expect(await Promise.all(rows.map(async row => [
       await row.getAttribute('data-plugin-package'),
@@ -1348,7 +1346,9 @@ describe('web e2e: plugin manager', () => {
       ['@deepseek-ai/dsh-experimental-inspector-profile', 'false'],
       ['@deepseek-ai/dsh-timeline', 'false'],
       ['@deepseek-ai/dsh-experimental-terminal-bundle', 'false'],
+      ['@deepseek-ai/dsh-experimental-tool-worktree', 'false'],
       ['@deepseek-ai/dsh-experimental-cot-translation-bundle', 'false'],
+      ['@deepseek-ai/dsh-experimental-session-search', 'false'],
       ['@deepseek-ai/dsh-experimental-session-titles-bundle', 'false'],
       ['@deepseek-ai/dsh-experimental-badge-skill-bundle', 'false'],
       ['@deepseek-ai/dsh-session-auto-resume', 'false'],
@@ -1564,7 +1564,7 @@ describe('web e2e: plugin manager', () => {
     }
   })
 
-  it('enables a default-hidden shipped bundle by name without adding a profile dependency', async () => {
+  it('enables a shipped bundle by name without adding a profile dependency', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-bundled-enable'))
     const profileDir = join(scaffold.harnessHome, 'profiles', 'scaffold')
     const before = readProfileManifest('dsh', profileDir).dependencies

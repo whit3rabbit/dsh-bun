@@ -25,6 +25,7 @@
     "test:plugins": "bun scripts/verify-plugins.ts",
     "test:clean-binary": "bun scripts/verify-clean-binary.ts",
     "test:no-callouts": "bun scripts/verify-no-callouts.ts",
+    "test:enabled-plugins": "bun scripts/verify-enabled-plugins.ts",
     "build:client": "bun scripts/build-client-packages.ts",
     "build:sidecar": "bun scripts/build-sidecar.ts",
     "build:binary": "bun run build:client && bun run build:web && bun run build:binary:prebuilt",

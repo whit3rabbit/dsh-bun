@@ -113,6 +113,7 @@ it('declares the privacy layer in the bundle manifest and the published files', 
     './presets/ptc.patch.yml',
     './presets/minimal.patch.yml',
     './presets/cordis.patch.yml',
+    './cordis.bun.patch.yml',
     './cordis.privacy.patch.yml',
   ])
   expect(manifest.files).toContain('cordis.privacy.patch.yml')

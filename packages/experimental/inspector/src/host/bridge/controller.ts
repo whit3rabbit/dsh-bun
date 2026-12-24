@@ -14,9 +14,16 @@ import { MAX_STALL_PROFILES } from '../../shared/stalls.ts'
 import { maxStatePayloadBytes } from '../../shared/bridge/buffer.ts'
 import { INSPECTOR_PROTOCOL_VERSION } from '../../shared/bridge/version.ts'
 import type { InspectorConnection } from '../../shared/bridge/publisher.ts'
+import { embeddedFile } from '@deepseek-ai/dsh-lazy-require'
+import { openBunHostInspector } from './bun-inspector.ts'
 import { installFetchObserver, NETWORK_TOPICS, type FetchObserver } from '../inspection/network.ts'
 import { HostInspectorSource } from './transport.ts'
 import { InspectorWorkerLifecycle } from './lifecycle.ts'
+
+const ON_BUN = 'bun' in process.versions
+
+/** Whether this runtime has the V8 profiler that captures Host stalls. */
+export const STALL_PROFILING_AVAILABLE = !ON_BUN
 
 const DEFAULT_MAX_REQUEST_BODY_BYTES = 8 * 1024 * 1024
 const DEFAULT_MAX_RESPONSE_BODY_BYTES = 32 * 1024 * 1024
@@ -95,7 +102,10 @@ export interface InspectorOptions {
   readonly maxCordisNodes?: number
   /** Disconnected Cordis snapshots retained after their live realm closes. */
   readonly maxDisconnectedCordisTrees?: number
-  /** Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall. */
+  /**
+   * Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall.
+   * Off by default and rejected on Bun, which has no V8 profiler.
+   */
   readonly profileStalls?: boolean
   /** Host main-thread heartbeat gap, in milliseconds, that counts as a stall. */
   readonly stallThresholdMs?: number
@@ -211,7 +221,7 @@ export function resolveInspectorOptions(options: InspectorOptions = {}): Inspect
       'maxDisconnectedCordisTrees',
       true,
     ),
-    profileStalls: options.profileStalls ?? true,
+    profileStalls: options.profileStalls ?? STALL_PROFILING_AVAILABLE,
     stallThresholdMs: natural(options.stallThresholdMs ?? DEFAULT_STALL_THRESHOLD_MS, 'stallThresholdMs'),
     stallHeartbeatIntervalMs: natural(
       options.stallHeartbeatIntervalMs ?? DEFAULT_STALL_HEARTBEAT_INTERVAL_MS,
@@ -221,6 +231,9 @@ export function resolveInspectorOptions(options: InspectorOptions = {}): Inspect
     stallWindowMs: natural(options.stallWindowMs ?? DEFAULT_STALL_WINDOW_MS, 'stallWindowMs'),
     stallMaxCaptureMs: natural(options.stallMaxCaptureMs ?? DEFAULT_STALL_MAX_CAPTURE_MS, 'stallMaxCaptureMs'),
     maxStallProfiles: natural(options.maxStallProfiles ?? DEFAULT_MAX_STALL_PROFILES, 'maxStallProfiles'),
+  }
+  if (spec.profileStalls && !STALL_PROFILING_AVAILABLE) {
+    throw new InspectorError('inspector: profileStalls needs the V8 profiler, which Bun does not have', 'INSPECTOR_INVALID_CONFIG')
   }
   if (spec.port > 65_535) throw new Error('inspector: port must not exceed 65535')
   const largestEncodedChunk = Math.ceil(spec.maxBodyChunkBytes / 3) * 4 + 4_096
@@ -269,6 +282,18 @@ function inspectorStallConfig(spec: InspectorSpec): InspectorStallConfig | null 
  */
 export async function startInspector(options: InspectorOptions = {}): Promise<InspectorHandle> {
   const spec = resolveInspectorOptions(options)
+  const hostInspector = openBunHostInspector()
+  try {
+    const handle = await startWithHostInspector(spec, hostInspector?.url ?? null)
+    if (hostInspector === undefined) return handle
+    return { ...handle, close: () => handle.close().finally(hostInspector.close) }
+  } catch (error) {
+    hostInspector?.close()
+    throw error
+  }
+}
+
+async function startWithHostInspector(spec: InspectorSpec, hostInspectorUrl: string | null): Promise<InspectorHandle> {
   const channel = new MessageChannel()
   const clientProtocol = `dsh-inspector-v${String(INSPECTOR_PROTOCOL_VERSION)}-${randomBytes(32).toString('base64url')}`
   const config: InspectorWorkerConfig = {
@@ -286,6 +311,7 @@ export async function startInspector(options: InspectorOptions = {}): Promise<In
     maxCordisNodes: spec.maxCordisNodes,
     maxDisconnectedCordisTrees: spec.maxDisconnectedCordisTrees,
     stall: inspectorStallConfig(spec),
+    hostInspectorUrl,
   }
   const heartbeat = createHeartbeat()
   heartbeat.run(config.stall?.heartbeatIntervalMs)
@@ -410,10 +436,13 @@ function spawnWorker(boot: InspectorWorkerBoot<MessagePort>): Worker {
     transferList: [boot.hostSourcePort],
     execArgv: [],
   }
+  const embedded = embeddedFile('packages/experimental/inspector/src/worker/entry.ts')
+  if (embedded !== undefined) return new Worker(embedded, options)
   if (!import.meta.url.endsWith('.ts')) {
     return new Worker(new URL('./worker.js', import.meta.url), options)
   }
   const workerEntry = new URL('../../worker/entry.ts', import.meta.url)
+  if (ON_BUN) return new Worker(workerEntry, options)
   const tsxEsmApiEntry = import.meta.resolve('tsx/esm/api')
   const bootstrap = [
     `import { register } from ${JSON.stringify(tsxEsmApiEntry)}`,

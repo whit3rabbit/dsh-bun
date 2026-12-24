@@ -1144,7 +1144,7 @@ function scopedDomCalls(backend: CordisDomBackend, test: TestContext, events: Cd
   disposers.push(() => { clients.close() })
   const clientSources = new ClientSourceRouter(sources, test.task.timeout, 16_384, 16_384)
   disposers.push(() => { clientSources.close() })
-  const registry = new InspectorRealmRegistry(new HostInspectorRealm('Host'), clients, clientSources)
+  const registry = new InspectorRealmRegistry(new HostInspectorRealm('Host', null), clients, clientSources)
   disposers.push(() => { registry.close() })
   const realms = new InspectorRealmSessionSet(registry)
   disposers.push(() => { realms.close() })

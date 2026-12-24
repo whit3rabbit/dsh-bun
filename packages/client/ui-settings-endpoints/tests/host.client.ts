@@ -39,13 +39,21 @@ export async function mount(initial: {
   keys?: string[]
   defaultModel?: { provider: string; model: string }
   writable?: boolean
+  /** Auxiliary model setting; null leaves the service out of the profile. */
+  auxiliary?: Record<string, JsonValue> | null
+  /** What the automatic auxiliary choice resolves to. */
+  auxiliaryAutomatic?: { provider: string; model: string } | 'primary' | null
 } = {}) {
   const profiles: Record<string, Profile> = structuredClone(initial.profiles ?? {})
   const keys = new Set(initial.keys ?? [])
   const selection: Record<string, JsonValue> = { provider: '', model: '', ...initial.defaultModel }
-  const revisions: Record<string, number> = { 'llm-pi-ai': 1, 'agent-default-model': 1 }
+  const auxiliary: Record<string, JsonValue> = { model: 'automatic', ...initial.auxiliary }
+  const roots: Record<string, Record<string, JsonValue>> = {
+    'llm-pi-ai': { providers: profiles }, 'agent-default-model': selection, 'auxiliary-model': auxiliary,
+  }
+  const revisions: Record<string, number> = { 'llm-pi-ai': 1, 'agent-default-model': 1, 'auxiliary-model': 1 }
   const view = (ns: string): SettingsNamespaceView => {
-    const value = ns === 'llm-pi-ai' ? { providers: structuredClone(profiles) } : { ...selection }
+    const value = structuredClone(roots[ns]!)
     return { ns, schema: {}, value, user: value, base: {}, applies: 'live', secrets: [], revision: revisions[ns] } as never
   }
   const offered = () => Object.entries(profiles).map(([id, profile]) => ({
@@ -71,12 +79,12 @@ export async function mount(initial: {
       request.baseURL === undefined ? CATALOG[request.provider as 'openai'] : [{ id: 'local-1' }, { id: 'vendor/gpt-x' }],
     ))),
     describeSettings: vi.fn(() => Promise.resolve(ok({
-      writable: initial.writable ?? true, hasDocument: true, namespaces: [view('llm-pi-ai'), view('agent-default-model')],
+      writable: initial.writable ?? true, hasDocument: true, namespaces: Object.keys(roots)
+        .filter(ns => ns !== 'auxiliary-model' || initial.auxiliary !== null).map(view),
     }))),
     mutate: vi.fn((ns: string, ops: readonly SettingsPathOpView[], _expected?: number) => {
-      const root = ns === 'llm-pi-ai' ? { providers: profiles } : selection
       for (const op of ops) {
-        let target = root
+        let target = roots[ns]!
         for (const step of op.path.slice(0, -1)) target = (target[step] ??= {}) as Record<string, JsonValue>
         const last = op.path.at(-1)!
         if (op.op === 'set') target[last] = op.value
@@ -85,7 +93,9 @@ export async function mount(initial: {
       revisions[ns]! += 1
       return Promise.resolve(ok(view(ns)))
     }),
-    catalog: vi.fn(() => Promise.resolve(ok({ default: { ...selection }, routableProviders: [], groups: offered(), failures: [] }))),
+    catalog: vi.fn(() => Promise.resolve(ok({ default: { ...selection }, routableProviders: [], groups: offered(), failures: [],
+      ...initial.auxiliary === null ? {} : { auxiliaryAutomatic: initial.auxiliaryAutomatic ?? 'primary' },
+    }))),
   }
   const ctx = new Context()
   await ctx.plugin(SlotRegistry).await()
@@ -113,5 +123,5 @@ export async function mount(initial: {
     actions.load()
     await vi.waitFor(() => { if (store.getSnapshot().status !== 'ready') throw new Error(store.getSnapshot().status) })
   }
-  return { ctx, slots, fiber, entry, remote, actions, store, calls, profiles, keys, selection, open }
+  return { ctx, slots, fiber, entry, remote, actions, store, calls, profiles, keys, selection, auxiliary, open }
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Office read-only preview",
-    "description": "Experimental native read-only Office preview. Disabled by default; renders only in Desktop."
+    "description": "Experimental native read-only Office preview. Disabled by default; Linux keeps the existing preview."
   }
 }

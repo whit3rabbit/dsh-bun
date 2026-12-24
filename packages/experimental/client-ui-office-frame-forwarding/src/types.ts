@@ -21,8 +21,14 @@ export type OfficeDocumentId = Branded<'OfficeDocumentId'>
 /** Renderer-instance identity; a new identity stops slideshows the previous renderer started. */
 export type OfficeClientId = Branded<'OfficeClientId'>
 
-/** Native GPU drawing backend: Skia Ganesh or Skia Graphite through WebGPU. */
+/** Native GPU drawing backend of shared frames: Skia Ganesh or Skia Graphite through WebGPU. */
 export type OfficeRenderBackend = 'ganesh' | 'graphite'
+
+/**
+ * How frames reach the view. `shared`: Desktop shared textures through frame forwarding. `pixels`: RGBA bytes in Remote
+ * replies, which every browser can draw; the engine then draws on the CPU, so the Host needs no GPU.
+ */
+export type OfficeFrameDelivery = 'shared' | 'pixels'
 
 /** Native loading phases reported before an open completes. */
 export type OfficeLoadingStage = 'fonts' | 'engine' | 'document'
@@ -67,29 +73,38 @@ export interface OfficeDocumentInfo {
   /** Semicolon-separated Writer page rectangles. */
   readonly rectangles: string
   readonly parts: readonly { readonly index: number; readonly name: string }[]
-  readonly renderBackend: OfficeRenderBackend
+  /** A GPU backend for shared frames, `raster` for pixel frames. */
+  readonly renderBackend: OfficeRenderBackend | 'raster'
 }
 
 /**
- * The document's frame-forwarding channel and the renderer's deadline for each frame it requests from it. The channel
+ * The document's frame channel and the renderer's deadline for each frame it requests from it. The channel
  * serves one engine and closes when that engine fails or the view releases or replaces the channel.
  */
 export interface OfficeNativeView {
+  /** A frame-forwarding channel, or an identity of this view alone when `pixels` is present. */
   readonly rx: FrameRxId
+  /** Present when frames arrive as RGBA bytes: paint through `pagePreview`, play through `presentationFrame`. */
+  readonly pixels?: {
+    /** Slideshow frames to request per second at most. */
+    readonly frameRate: number
+  }
   /** Deadline in milliseconds for a requested frame and for the first slideshow frame of each viewport. */
   readonly frameTimeoutMs: number
 }
 
 /** Whether this Host renders native previews for the connected workspace. */
 export interface OfficePreviewAvailability {
-  /** True when a native Kit runtime, Desktop frame forwarding, and the workspace files share this Host. */
+  /** True when a native Kit runtime and the workspace files share this Host. */
   readonly local: boolean
+  /** How opened documents deliver frames; `shared` additionally needs the renderer's `frameForwarding` service. */
+  readonly delivery: OfficeFrameDelivery
 }
 
 /** Status returned with every operation on an open document. */
 export interface OfficeDocumentStatus {
   readonly documentId: OfficeDocumentId
-  /** The document's frame-forwarding channel. */
+  /** The document's frame channel. */
   readonly nativeView?: OfficeNativeView
   /** Engine failure; later operations other than `info` and `release` reject with this message. */
   readonly failed?: string
@@ -181,6 +196,20 @@ export interface OfficePagePreviewReply extends OfficeDocumentStatus {
   readonly width: number
   readonly height: number
   /** Exactly `width * height * 4` bytes, transported as a binary field of the unary Remote result. */
+  readonly rgba: Uint8Array
+}
+
+/** Asks for the current slideshow frame of a document whose view uses pixel frames. */
+export interface OfficePresentationFrameRequest {
+  /** Return the pixels even when they equal the previous reply's, for a view that has drawn none yet. */
+  readonly force: boolean
+}
+
+/** The current slideshow frame. */
+export interface OfficePresentationFrameReply extends OfficeDocumentStatus {
+  readonly width: number
+  readonly height: number
+  /** Exactly `width * height * 4` straight-alpha RGBA bytes; empty when the previous reply's pixels are still current. */
   readonly rgba: Uint8Array
 }
 

@@ -12,6 +12,11 @@ import { createConnection, type AddressInfo } from 'node:net'
 import { delimiter, join, resolve, sep } from 'node:path'
 import { platform, tmpdir } from 'node:os'
 import { zstdCompressSync } from 'node:zlib'
+import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { composeEntries, parsePatchList } from '../packages/boot/app-boot/src/index.ts'
+import { EMBEDDED_OPTIONAL_BUNDLES } from '../packages/boot/app-boot/src/optional-bundles.generated.ts'
+import { PROFILE_TEMPLATES } from '../packages/util/official-bundles/src/bundles.ts'
 
 console.log('='.repeat(70))
 console.log(' DeepSeek Harness — Clean-Machine Standalone Binary Verification')
@@ -223,6 +228,222 @@ export function apply(ctx) {
     if (problems.length > 0) throw new Error(problems.map(([name, result]) => `${name}: ${String(result)}`).join('; '))
     return results.map(([name]) => name).join(', ')
   } finally { index.close() }
+}
+
+/**
+ * Switch on every optional bundle embedded in the executable and wait for each plugin they add to start.
+ * @param executable - the binary to start, with no package files beside it.
+ * @returns how many bundles and plugins ran.
+ * @throws when a plugin is missing, waits for a service, or fails, or the badge skill cannot be read.
+ */
+async function verifyOptionalBundles(executable: string): Promise<string> {
+  const home = join(tempHome, 'optional-bundles')
+  const names = Object.keys(EMBEDDED_OPTIONAL_BUNDLES)
+  const layers = Object.values(EMBEDDED_OPTIONAL_BUNDLES)
+    .map(({ patches }) => patches.flatMap(({ file, content }) => parsePatchList('verify', file, content, 'overlay')))
+  const runnable = (rows: readonly EntryOptions[]): string[] => rows.filter(row => row.disabled !== true)
+    .flatMap(row => row.group ? runnable(row.config as EntryOptions[]) : [row.id])
+  const ids = runnable(composeEntries(layers))
+  installProbe(home, 'optional-bundles-probe', `
+export const inject = ['loader', 'skills']
+export function apply(ctx) {
+  const states = () => {
+    const entries = new Map([...ctx.loader.entries()].map(entry => [entry.options.id, entry]))
+    // 2 is FiberState.ACTIVE.
+    return ${JSON.stringify(ids)}.map(id => [id, entries.has(id) ? entries.get(id).fiber?.state === 2 || 'not running' : 'missing'])
+  }
+  const started = Date.now()
+  const timer = setInterval(async () => {
+    const results = states()
+    if (results.some(([, state]) => state !== true) && Date.now() - started < 20000) return
+    clearInterval(timer)
+    const badge = await ctx.skills.get('dsh-badge').then(skill => skill.content.length > 0, String)
+    console.log('optional-bundles-probe:' + JSON.stringify([...results, ['badge skill', badge]]))
+  }, 500)
+}
+`)
+  writeFileSync(join(home, 'profiles', 'web', 'package.json'), JSON.stringify({
+    name: 'web', private: true, dsh: { profile: { bundles: [...PROFILE_TEMPLATES.web.bundles, ...names] } },
+  }))
+  const results = JSON.parse(await runProbe(executable, home, 'optional-bundles-probe')) as [string, boolean | string][]
+  const problems = results.filter(([, result]) => result !== true)
+  if (problems.length > 0) throw new Error(problems.map(([name, result]) => `${name}: ${String(result)}`).join('; '))
+  return `${String(names.length)} bundles, ${String(ids.length)} plugins`
+}
+
+/**
+ * Open real documents with the Office preview, check the colours it draws, and convert each one to PDF. A copy of the
+ * presentation links a video at a local server, which must receive no request: the engine would otherwise start the
+ * operating system's media player for it.
+ * @param executable - the binary to start, with the native modules beside it.
+ * @returns what was opened.
+ * @throws when a document does not open, lacks a colour, does not convert, or requests its link, or when a license
+ * notice is missing.
+ */
+async function verifyOffice(executable: string): Promise<string> {
+  const packages = join(executable, '..', 'node_modules', '@deepseek-ai')
+  const engine = readdirSync(packages).find(name => name.startsWith(`libreoffice-kit-${platform()}-`))
+  if (engine === undefined) throw new Error('The office engine is not beside the executable')
+  for (const notice of [
+    'libreoffice-kit/LICENSE', 'libreoffice-kit/NOTICE', 'libreoffice-kit/THIRD-PARTY-NOTICES.txt', 'libreoffice-kit/frame-forwarding/LICENSE',
+    `${engine}/licenses/LibreOffice-MPL-2.0.txt`, `${engine}/licenses/LibreOffice-third-party.html`, `${engine}/sources/core-source.json`,
+  ]) if (!existsSync(join(packages, notice))) throw new Error(`The office engine ships without ${notice}`)
+
+  const home = join(tempHome, 'office')
+  const workspace = join(home, 'workspace')
+  mkdirSync(workspace, { recursive: true })
+  const fixtures = resolve('scripts', 'fixtures', 'office-render')
+  const formats = ['docx', 'xlsx', 'pptx']
+  for (const format of formats) copyFileSync(join(fixtures, `color-blocks.${format}`), join(workspace, `plain.${format}`))
+
+  const requests: string[] = []
+  const linked = createServer((request, response) => { requests.push(request.url ?? ''); response.end() })
+  await new Promise<void>((done) => { linked.listen(0, '127.0.0.1', done) })
+  const origin = `http://127.0.0.1:${String((linked.address() as AddressInfo).port)}`
+  const relationships = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  const deck = unzipSync(readFileSync(join(fixtures, 'color-blocks.pptx')))
+  const slide = deck['ppt/slides/slide1.xml']
+  if (slide === undefined) throw new Error('The presentation fixture has no first slide')
+  deck['ppt/slides/slide1.xml'] = strToU8(strFromU8(slide).replace('</p:spTree>', `<p:pic><p:nvPicPr><p:cNvPr id="9" name="Video"/><p:cNvPicPr/><p:nvPr><a:videoFile xmlns:r="${relationships}" r:link="video"/></p:nvPr></p:nvPicPr><p:blipFill><a:blip xmlns:r="${relationships}" r:link="image"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="300000" cy="300000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic></p:spTree>`))
+  deck['ppt/slides/_rels/slide1.xml.rels'] = strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${['video', 'image']
+    .map(name => `<Relationship Id="${name}" Type="${relationships}/${name}" Target="${origin}/${name}.mp4" TargetMode="External"/>`).join('')}</Relationships>`)
+  writeFileSync(join(workspace, 'linked.pptx'), zipSync(deck))
+
+  installProbe(home, 'office-probe', `
+export const inject = ['officePreview', 'officeKit', 'workspaceFiles']
+export function apply(ctx) {
+  const scope = { sessionId: 'office-probe', workspaceRoot: ${JSON.stringify(workspace)} }
+  const signal = new AbortController().signal
+  const draw = async (path) => {
+    let opened
+    for await (const step of ctx.officePreview.open(scope, { address: path, owner: 'office-probe', revision: 0, path }, signal)) {
+      if (step.kind === 'opened') opened = step.document
+    }
+    const { width, height } = opened.info
+    const area = { x: 0, y: 0, width: Math.min(width, 12000), height: Math.min(height, 12000) }
+    const { rgba } = await ctx.officePreview.pagePreview(opened.documentId, { ...area, pixelWidth: 600, pixelHeight: 600 })
+    // The media player would start here, shortly after the slide is drawn.
+    if (path.startsWith('linked')) await new Promise(done => setTimeout(done, 3000))
+    await ctx.officePreview.release(opened.documentId)
+    const pixels = new Uint32Array(rgba.slice().buffer)
+    // #D73027 and #236FC2, in little-endian RGBA.
+    return [0xff2730d7, 0xffc26f23].every(color => pixels.filter(pixel => pixel === color).length > 1000) || 'colours missing'
+  }
+  const convert = async (path) => {
+    const { data } = await ctx.officeKit.render(scope, path, 'foreground', signal)
+    return Buffer.from(data.subarray(0, 5)).toString() === '%PDF-' || 'no PDF'
+  }
+  setTimeout(async () => {
+    const { local, delivery } = await ctx.officePreview.availability()
+    const results = [['availability', [local, delivery]]]
+    for (const path of ${JSON.stringify([...formats.map(format => `plain.${format}`), 'linked.pptx'])}) {
+      for (const [name, check] of Object.entries({ ...(local ? { draw } : {}), convert })) {
+        results.push([name + ' ' + path, await check(path).catch(String)])
+      }
+    }
+    console.log('office-probe:' + JSON.stringify(results))
+  }, 1000)
+}
+`)
+  writeFileSync(join(home, 'profiles', 'web', 'package.json'), JSON.stringify({
+    name: 'web', private: true,
+    dsh: { profile: { bundles: [...PROFILE_TEMPLATES.web.bundles, '@deepseek-ai/dsh-office-frame-forwarding-bundle'] } },
+  }))
+  try {
+    const [availability, ...results] = JSON.parse(await runProbe(executable, home, 'office-probe')) as [string, unknown][]
+    // The Linux engine converts documents and has no interactive renderer.
+    const expected = JSON.stringify([platform() !== 'linux', 'pixels'])
+    const problems = results.filter(([, result]) => result !== true).map(([name, result]) => `${name}: ${String(result)}`)
+    if (JSON.stringify(availability?.[1]) !== expected) problems.push(`availability ${JSON.stringify(availability?.[1])} instead of ${expected}`)
+    if (requests.length > 0) problems.push(`the engine requested ${requests.join(', ')}`)
+    if (problems.length > 0) throw new Error(problems.join('; '))
+    return `${results.map(([name]) => name).join(', ')}; no link requested, licenses present`
+  } finally { linked.close() }
+}
+
+/**
+ * Start the web server with extra bundles, sign in, and hand the session to a check.
+ * @param executable - the binary to start.
+ * @param name - directory for this server's home.
+ * @param bundles - optional bundles added to the web profile.
+ * @param check - receives the server origin and session cookie while the server runs.
+ * @returns what the check returns.
+ */
+async function withWebServer(
+  executable: string, name: string, bundles: readonly string[], check: (origin: string, cookie: string) => Promise<string>,
+): Promise<string> {
+  const home = join(tempHome, name)
+  const profile = join(home, 'profiles', 'web')
+  mkdirSync(profile, { recursive: true })
+  writeFileSync(join(profile, 'package.json'), JSON.stringify({
+    name: 'web', private: true, dsh: { profile: { bundles: [...PROFILE_TEMPLATES.web.bundles, ...bundles] } },
+  }))
+  const child = spawn(executable, ['web', '--no-open', '--port', '0'], { cwd: home, env: { ...cleanEnv, DSH_HOME: home } })
+  let output = ''
+  try {
+    const signIn = await new Promise<string>((done, reject) => {
+      const timer = setTimeout(() => { reject(new Error('the server printed no sign-in URL')) }, 60000)
+      const read = (data: Buffer): void => {
+        output += data.toString()
+        const url = /http:\/\/127\.0\.0\.1:\d+\/\S*token=[\w-]+/.exec(output)?.[0]
+        if (url !== undefined) { clearTimeout(timer); done(url) }
+      }
+      child.stdout.on('data', read)
+      child.stderr.on('data', read)
+      child.once('error', (error) => { clearTimeout(timer); reject(error) })
+      child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`the server exited ${String(code)}`)) })
+    })
+    const response = await fetch(signIn, { redirect: 'manual' })
+    return await check(new URL(signIn).origin, response.headers.get('set-cookie')?.split(';', 1)[0] ?? '')
+  } catch (error) {
+    throw new Error(`${String(error)}\n${output}`, { cause: error })
+  } finally { child.kill() }
+}
+
+/**
+ * Evaluate expressions in the running app through the NodeJS inspector, over the connection its panel uses.
+ * @param executable - the binary to start, with no package files beside it.
+ * @returns what was checked.
+ * @throws when the DevTools page is missing, an evaluation gives a wrong result, or Host requests are recorded unasked.
+ */
+function verifyInspector(executable: string): Promise<string> {
+  return withWebServer(executable, 'inspector', ['@deepseek-ai/dsh-experimental-inspector-profile'], async (origin, cookie) => {
+    const page = await fetch(`${origin}/inspector/devtools/devtools_app.html`, { headers: { cookie } })
+    if (page.status !== 200) throw new Error(`DevTools page: HTTP ${String(page.status)}`)
+    const script = /src="([^"]+entrypoints[^"]+)"/.exec(await page.text())?.[1]
+    if (script === undefined) throw new Error('The DevTools page loads no entry script')
+    const entry = await fetch(new URL(script, page.url), { headers: { cookie } })
+    if (entry.status !== 200) throw new Error(`DevTools entry script: HTTP ${String(entry.status)}`)
+
+    const BunWebSocket = WebSocket as typeof WebSocket & (new (url: string, options: Bun.WebSocketOptions) => WebSocket)
+    const socket = new BunWebSocket(`${origin.replace('http:', 'ws:')}/inspector/devtools/cdp`, { headers: { Cookie: cookie, Origin: origin } })
+    const results = await new Promise<Record<number, { result?: { value?: unknown }; exceptionDetails?: unknown }>>((done, reject) => {
+      const answers: Record<number, { result?: { value?: unknown }; exceptionDetails?: unknown }> = {}
+      const timer = setTimeout(() => { reject(new Error(`The inspector did not answer: ${JSON.stringify(answers)}`)) }, 20000)
+      socket.onerror = () => { clearTimeout(timer); reject(new Error('The inspector connection failed')) }
+      socket.onopen = () => {
+        const expressions = [
+          '6 * 7', 'Bun.isStandaloneExecutable', 'await Promise.resolve("awaited")', 'fetch.toString().includes("[native code]")', 'throw new Error("expected")',
+        ]
+        for (const [index, expression] of expressions.entries()) {
+          socket.send(JSON.stringify({ id: index + 1, method: 'Runtime.evaluate', params: { expression, replMode: true } }))
+        }
+      }
+      socket.onmessage = ({ data }) => {
+        const message = JSON.parse(String(data)) as { id?: number; result?: { result?: { value?: unknown }; exceptionDetails?: unknown } }
+        if (message.id === undefined) return
+        answers[message.id] = message.result ?? {}
+        if (Object.keys(answers).length === 5) { clearTimeout(timer); done(answers) }
+      }
+    }).finally(() => { socket.close() })
+    const values = [1, 2, 3].map(id => results[id]?.result?.value)
+    if (JSON.stringify(values) !== JSON.stringify([42, true, 'awaited']) || results[5]?.exceptionDetails === undefined) {
+      throw new Error(`Unexpected evaluation results: ${JSON.stringify(results)}`)
+    }
+    // The fetch observer replaces the native function while it records.
+    if (results[4]?.result?.value !== true) throw new Error('Host requests are recorded without being asked for')
+    return 'DevTools page served, expressions evaluated, requests not recorded'
+  })
 }
 
 /**
@@ -466,6 +687,9 @@ try {
     ['alone', verifySandboxedRuns(binPath, 'alone')],
     ['installed', verifySandboxedRuns(builtPath, 'installed')],
     ['embedded files', verifyEmbeddedFiles(binPath)],
+    ['optional bundles', verifyOptionalBundles(binPath)],
+    ['inspector', verifyInspector(binPath)],
+    ['office', verifyOffice(builtPath)],
   ]
   const outcomes = await Promise.all(checks.map(async ([name, check]) => ({
     name, ...await check.then(detail => ({ ok: true, detail }), (error: unknown) => ({ ok: false, detail: String(error) })),

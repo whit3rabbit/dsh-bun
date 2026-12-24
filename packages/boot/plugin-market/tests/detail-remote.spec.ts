@@ -67,7 +67,7 @@ const index = {
   ],
 }
 
-async function mount(options: { profile?: boolean; connection?: boolean } = {}) {
+async function mount(options: { profile?: boolean; connection?: boolean; detailNpmFileSources?: [] } = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   class Manager extends Service {
@@ -96,7 +96,8 @@ async function mount(options: { profile?: boolean; connection?: boolean } = {}) 
     }
     await ctx.plugin(Connection)
   }
-  await ctx.plugin(PluginMarket, { indexes: [INDEX], ...options.profile === true ? {} : { detailCacheDir: join(home, 'cache') } })
+  const { detailNpmFileSources } = options
+  await ctx.plugin(PluginMarket, { indexes: [INDEX], ...detailNpmFileSources === undefined ? {} : { detailNpmFileSources }, ...options.profile === true ? {} : { detailCacheDir: join(home, 'cache') } })
   return { market: ctx.pluginMarket, routes }
 }
 
@@ -138,6 +139,15 @@ it('reads market entries from their version source and the entry repository', as
   serve({ [INDEX]: index, 'https://registry.npmmirror.com/from-npm/2.0.0/files/README.md': '# Mirror' })
   const { market: mirrored } = await mount()
   expect(await mirrored.readEntryDetail(INDEX, 'from-npm', '2.0.0', 'en', { npmFileSources: ['npmmirror'] })).toMatchObject({ markdown: '# Mirror' })
+})
+
+it('asks no public CDN when none is configured, even one the caller prefers', async () => {
+  const requests = serve({ [INDEX]: index, 'https://raw.githubusercontent.com/o/npm/HEAD/README.md': '# Npm repository' })
+  const { market } = await mount({ detailNpmFileSources: [] })
+  expect(await market.readEntryDetail(INDEX, 'from-npm', '2.0.0', 'en', { npmFileSources: ['npmmirror'] }))
+    .toMatchObject({ origin: 'repository', markdown: '# Npm repository' })
+  expect([...new Set(requests.mock.calls.map(([url]) => new URL(url).host))].sort())
+    .toEqual([new URL(INDEX).host, 'raw.githubusercontent.com'].sort())
 })
 
 it('reports unreadable sources as detail-unavailable and keeps other failures', async () => {

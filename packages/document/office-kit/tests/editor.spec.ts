@@ -9,6 +9,8 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import OfficeKit, { Config } from '../src/index.ts'
 import { resolveKitModule, type KitModuleResolution } from '../src/locate.ts'
 import { expectDefaultOutputsUntouched } from './default-outputs.ts'
+import { withoutExternalLinks } from '../src/external-links.ts'
+import { archive } from './archive.ts'
 
 const home = await vi.hoisted(async () => {
   const { mkdtemp } = await import('node:fs/promises')
@@ -139,14 +141,14 @@ it('opens an interactive document lazily with provider font/archive settings, ca
   kit.openDocument.mockResolvedValueOnce(first).mockResolvedValueOnce(second)
   const onProgress = vi.fn()
   const request = {
-    bytes: Uint8Array.of(1, 2, 3), format: 'docx' as const, renderBackend: 'ganesh' as const, onProgress,
+    bytes: archive([['a', '1']]), format: 'docx' as const, renderBackend: 'ganesh' as const, onProgress,
     options: { maxInputBytes: 4096, maxOutputBytes: 16384, timeoutMs: 9000 },
   }
   expect(await provider.openDocument(request)).toBe(first)
   expect(vi.mocked(resolveKitModule).mock.calls[0]?.[0]()).toBe(import.meta.resolve('@deepseek-ai/libreoffice-kit'))
   expect(vi.mocked(resolveKitModule).mock.calls[1]?.[0]()).toBe(import.meta.resolve('@deepseek-ai/libreoffice-kit/editor'))
   expect(kit.openDocument).toHaveBeenCalledExactlyOnceWith({
-    ...request,
+    ...request, bytes: withoutExternalLinks(request.bytes),
     options: {
       fontDirectories, fontFallbacks, maxArchiveEntries: 64, maxUncompressedBytes: 8192,
       maxFontFiles: 16, maxFontFileBytes: 4096, maxLoadedFontBytes: 8192, maxImageResolution: 192,
@@ -154,7 +156,7 @@ it('opens an interactive document lazily with provider font/archive settings, ca
       resolveEnginePackage: resolutionAt(0).resolveEnginePackage,
     },
   })
-  expect(await provider.openDocument({ bytes: Uint8Array.of(4), format: 'xlsx' })).toBe(second)
+  expect(await provider.openDocument({ bytes: archive([]), format: 'xlsx' })).toBe(second)
   expect(resolveKitModule).toHaveBeenCalledTimes(2)
   expect(kit.createConverter).not.toHaveBeenCalled()
 })
@@ -175,11 +177,11 @@ it.each([
     .mockImplementationOnce(realResolve)
   const doc = fakeDocument()
   kit.openDocument.mockResolvedValueOnce(doc)
-  await expect(provider.openDocument({ bytes: Uint8Array.of(1), format: 'docx' })).rejects.toMatchObject({
+  await expect(provider.openDocument({ bytes: archive([]), format: 'docx' })).rejects.toMatchObject({
     name: 'OfficeKitError', code: 'unavailable',
   })
   expect(warn).toHaveBeenCalledOnce()
-  expect(await provider.openDocument({ bytes: Uint8Array.of(1), format: 'docx' })).toBe(doc)
+  expect(await provider.openDocument({ bytes: archive([]), format: 'docx' })).toBe(doc)
 })
 
 it('rejects openDocument on caller cancellation or provider disposal before starting the native engine', async () => {
@@ -196,4 +198,15 @@ it('rejects openDocument on caller cancellation or provider disposal before star
     name: 'OfficeKitError', code: 'unavailable',
   })
   expect(kit.openDocument).not.toHaveBeenCalled()
+})
+
+it('gives the interactive engine a document without its external targets', async () => {
+  const provider = await mount()
+  kit.openDocument.mockResolvedValueOnce(fakeDocument())
+  const rels = '<Relationships><Relationship Id="r" Type="t" Target="http://203.0.113.1/v.mp4" TargetMode="External"/></Relationships>'
+  const bytes = archive([['ppt/_rels/presentation.xml.rels', rels]])
+  await provider.openDocument({ bytes, format: 'pptx' })
+  expect(kit.openDocument.mock.calls[0]![0].bytes).toEqual(withoutExternalLinks(bytes))
+  await expect(provider.openDocument({ bytes: Uint8Array.of(1), format: 'pptx' })).rejects.toMatchObject({ code: 'invalid-document' })
+  expect(kit.openDocument).toHaveBeenCalledOnce()
 })

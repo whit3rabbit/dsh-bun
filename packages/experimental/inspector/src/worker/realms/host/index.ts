@@ -31,7 +31,11 @@ export class HostInspectorRealm implements InspectorRealm {
     debugger: ['breakpoint', 'pause', 'resume', 'step', 'call-frame'],
   }
 
-  constructor(private readonly label: string) {
+  /**
+   * @param label - Realm name shown in DevTools.
+   * @param inspectorUrl - Bun inspector address opened by the Host, or `null` on Node.
+   */
+  constructor(private readonly label: string, private readonly inspectorUrl: string | null) {
     this.descriptor = {
       realmId: inspectorId<'InspectorRealmId'>(randomUUID(), 'realmId'),
       sourceId: inspectorId<'InspectorSourceId'>('host-runtime', 'sourceId'),
@@ -51,7 +55,7 @@ export class HostInspectorRealm implements InspectorRealm {
 
   /** Open a native Host inspector session for one DevTools connection. */
   openSession(): InspectorRealmSession {
-    const target = new HostInspectorSession(this.label)
+    const target = new HostInspectorSession(this.label, this.inspectorUrl)
     const unsubscribePause = target.subscribe((message) => {
       if (message.method === 'Debugger.paused') this.pausedSessions.add(target)
       else if (message.method === 'Debugger.resumed') this.pausedSessions.delete(target)

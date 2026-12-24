@@ -19,7 +19,7 @@ export function parseInspectorWorkerConfig(value: unknown): InspectorWorkerConfi
   const record = exactObject(value, [
     'host', 'startPort', 'targetId', 'clientToken', 'clientOrigins', 'maxSourceFrameBytes',
     'maxSourceRecordsPerFrame', 'maxRetainedRequests', 'maxJournalBytes', 'clientRuntimeTimeoutMs', 'maxCordisNodes',
-    'maxDisconnectedCordisTrees', 'maxClientSourceBytes', 'stall',
+    'maxDisconnectedCordisTrees', 'maxClientSourceBytes', 'stall', 'hostInspectorUrl',
   ], 'Worker config')
   if (record.host !== '127.0.0.1') throw new Error('inspector protocol: Worker host must be 127.0.0.1')
   if (typeof record.targetId !== 'string' || record.targetId.length === 0) {
@@ -48,7 +48,17 @@ export function parseInspectorWorkerConfig(value: unknown): InspectorWorkerConfi
     maxCordisNodes: natural(record.maxCordisNodes, 'maxCordisNodes'),
     maxDisconnectedCordisTrees: natural(record.maxDisconnectedCordisTrees, 'maxDisconnectedCordisTrees', true),
     stall: record.stall === null ? null : parseStallConfig(record.stall),
+    hostInspectorUrl: record.hostInspectorUrl === null ? null : parseHostInspectorUrl(record.hostInspectorUrl),
   }
+}
+
+function parseHostInspectorUrl(value: unknown): string {
+  if (typeof value !== 'string' || !isLoopbackInspectorUrl(value)) {
+    throw /* plain-error: The Host opens this address itself. */ new Error(
+      'inspector protocol: Worker hostInspectorUrl must be a loopback ws URL',
+    )
+  }
+  return value
 }
 
 function parseStallConfig(value: unknown): InspectorStallConfig {
@@ -69,6 +79,16 @@ function parseStallConfig(value: unknown): InspectorStallConfig {
     )
   }
   return config
+}
+
+/**
+ * Check that a Host inspector address stays on this computer.
+ * @param value - Candidate WebSocket URL.
+ * @returns Whether it is a `ws:` URL on a loopback address.
+ */
+export function isLoopbackInspectorUrl(value: string): boolean {
+  const url = URL.parse(value)
+  return url?.protocol === 'ws:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
 }
 
 /**

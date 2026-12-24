@@ -13,6 +13,9 @@ export const ENDPOINTS_NS = 'llm-pi-ai'
 /** Row id holding the model that new sessions start with. */
 export const DEFAULT_MODEL_NS = 'agent-default-model'
 
+/** Settings namespace of the model shared by session titles and other small tasks. */
+export const AUXILIARY_NS = 'auxiliary-model'
+
 /** Services the adapter ships a model catalog for and this page offers by name. */
 export const HOSTED_SERVICES = ['openai', 'anthropic'] as const
 
@@ -290,6 +293,18 @@ export function defaultModelEdits(provider: string, model: string): SettingsPath
   return [
     { op: 'set', path: ['provider'], value: provider },
     { op: 'set', path: ['model'], value: model },
+    { op: 'unset', path: ['reasoningEffort'] },
+  ]
+}
+
+/**
+ * The settings edits that choose the auxiliary model.
+ * @param route - provider and model, or undefined for the automatic choice.
+ * @returns edits for the {@link AUXILIARY_NS} row; the previous model's reasoning effort is cleared.
+ */
+export function auxiliaryModelEdits(route: { readonly provider: string; readonly model: string } | undefined): SettingsPathOpView[] {
+  return [
+    { op: 'set', path: ['model'], value: route === undefined ? 'automatic' : { provider: route.provider, model: route.model } },
     { op: 'unset', path: ['reasoningEffort'] },
   ]
 }
