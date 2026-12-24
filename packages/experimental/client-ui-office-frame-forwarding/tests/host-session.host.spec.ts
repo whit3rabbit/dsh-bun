@@ -44,7 +44,10 @@ function documentMock(close: () => Promise<void>, initialInfo: EditorDocument['i
       checkPaintPart(area)
       return { width: 1, height: 2, shared: true as const, requestId: 'frame', revision: 0 }
     }),
-    presentation: vi.fn<EditorDocument['presentation']>(async () => {}), getSelection: vi.fn(async () => 'selected'), dispatch: vi.fn(async () => {}),
+    presentation: vi.fn<EditorDocument['presentation']>(async () => {}),
+    presentationFrame: vi.fn<EditorDocument['presentationFrame']>(async () => ({
+      width: 1, height: 1, pixels: Uint8Array.of(1, 2, 3, 4), revision: 0, part: 0, ended: false,
+    })), getSelection: vi.fn(async () => 'selected'), dispatch: vi.fn(async () => {}),
     input: vi.fn(async () => {}),
   } satisfies Partial<EditorDocument>
   return { document: document as Partial<EditorDocument> as EditorDocument, mock: document,
@@ -152,7 +155,7 @@ test.each([
   ['a conversion-only native engine', { officeKit: { runtime: { ...nativeRuntime, nativePreview: false } } }],
 ] as const)('%s leaves native preview unavailable to the renderer', async (_name, options) => {
   await using f = await fixture(options)
-  await expect(f.service.availability()).resolves.toEqual({ local: false })
+  await expect(f.service.availability()).resolves.toMatchObject({ local: false })
   await expect(f.open()).rejects.toThrow('Native Office preview is unavailable.')
 })
 
@@ -160,7 +163,7 @@ test('unexpected runtime discovery failures propagate without caching and re-pro
   await using f = await fixture()
   f.officeKit.discoverRuntime.mockRejectedValueOnce(new Error('broken discovery'))
   await expect(f.service.availability()).rejects.toThrow('broken discovery')
-  await expect(f.service.availability()).resolves.toEqual({ local: true })
+  await expect(f.service.availability()).resolves.toEqual({ local: true, delivery: 'shared' })
   expect(f.officeKit.discoverRuntime).toHaveBeenCalledTimes(2)
 
   // Replacing officeKit while a discovery rejects on an earlier instance must not clear the replacement's probe.
@@ -170,10 +173,10 @@ test('unexpected runtime discovery failures propagate without caching and re-pro
   f.ctx.set('officeKit', staleKit as never)
   const failedProbe = f.service.availability()
   f.ctx.set('officeKit', freshKit as never)
-  await expect(f.service.availability()).resolves.toEqual({ local: true })
+  await expect(f.service.availability()).resolves.toEqual({ local: true, delivery: 'shared' })
   pending.reject(new Error('stale kit failed'))
   await expect(failedProbe).rejects.toThrow('stale kit failed')
-  await expect(f.service.availability()).resolves.toEqual({ local: true })
+  await expect(f.service.availability()).resolves.toEqual({ local: true, delivery: 'shared' })
   expect(freshKit.discoverRuntime).toHaveBeenCalledOnce()
 })
 
@@ -182,35 +185,72 @@ test('document operations are published under the officePreview Remote namespace
   expect(f.service.typertRemote).toMatchObject({ serviceKey: 'officePreview', namespace: 'officePreview' })
   expect(remoteMethods(f.service).map(({ method, mode }) => [method, mode ?? 'unary'])).toEqual([
     ['availability', 'unary'], ['open', 'stream'], ['events', 'stream'], ['retain', 'stream'], ['info', 'unary'], ['viewport', 'unary'], ['part', 'unary'], ['paint', 'unary'],
-    ['pagePreview', 'unary'], ['values', 'unary'], ['presentation', 'unary'], ['selection', 'unary'], ['command', 'unary'],
+    ['pagePreview', 'unary'], ['values', 'unary'], ['presentation', 'unary'], ['presentationFrame', 'unary'], ['selection', 'unary'], ['command', 'unary'],
     ['input', 'unary'], ['reconnect', 'unary'], ['release', 'unary'],
   ])
 })
 
-test('availability reports local rendering only for a local workspace filesystem with frame forwarding', async () => {
+test('availability reports local rendering only for a local workspace filesystem, and pixel frames without shared textures', async () => {
   const f = await fixture()
   try {
-    await expect(f.service.availability()).resolves.toEqual({ local: true })
+    await expect(f.service.availability()).resolves.toEqual({ local: true, delivery: 'shared' })
     f.fs.processPathFromHostPath.mockReturnValueOnce(undefined)
-    await expect(f.service.availability()).resolves.toEqual({ local: false })
+    await expect(f.service.availability()).resolves.toEqual({ local: false, delivery: 'shared' })
   } finally { await f.dispose() }
-  for (const [capabilities, reason] of [
-    ['unsupported', 'unsupported-platform'], ['unsupported-without-reason', 'frame forwarding is unsupported'],
+  for (const [capabilities, failure] of [
+    ['unsupported', undefined], ['unsupported-without-reason', undefined],
     ['unavailable', 'Desktop frame forwarding is unavailable'], ['unavailable-non-error', 'channel closed'],
   ] as const) {
-    await using unavailable = await fixture({ capabilities })
-    await expect(unavailable.service.availability()).resolves.toEqual({ local: false })
-    expect(unavailable.warn).toHaveBeenCalledWith('Native Office preview is unavailable: %s', reason)
-    await expect(unavailable.open()).rejects.toThrow('Native Office preview is unavailable.')
+    await using without = await fixture({ capabilities })
+    await expect(without.service.availability()).resolves.toEqual({ local: true, delivery: 'pixels' })
+    if (failure === undefined) expect(without.warn).not.toHaveBeenCalled()
+    else expect(without.warn).toHaveBeenCalledWith('Office preview uses pixel frames: %s', failure)
+    expect((await without.open()).document!.nativeView!.pixels).toBeDefined()
+    expect(without.frameForwarding.channel).not.toHaveBeenCalled()
   }
 })
 
-test('a Host without Desktop frame forwarding reports native rendering unavailable without probing', async () => {
-  await using f = await fixture({ capabilities: 'absent' })
-  await expect(f.service.availability()).resolves.toEqual({ local: false })
-  expect(f.officeKit.discoverRuntime).not.toHaveBeenCalled()
-  expect(f.frameForwarding.capabilities).not.toHaveBeenCalled()
-  await expect(f.open()).rejects.toThrow('Native Office preview is unavailable.')
+test('a Host without frame forwarding draws documents on the CPU and gives each opened view its own identity', async () => {
+  await using f = await fixture({ capabilities: 'absent', documentInfo: { ...info, renderBackend: 'raster' }, config: { pixelPresentationFrameRate: 12 } })
+  await expect(f.service.availability()).resolves.toEqual({ local: true, delivery: 'pixels' })
+  const opened = (await f.open()).document!, native = f.documents[0]!.mock
+  expect(f.officeKit.openDocument).toHaveBeenCalledWith(expect.objectContaining({ renderBackend: 'raster' }))
+  expect(opened).toMatchObject({ info: { renderBackend: 'raster' }, nativeView: { frameTimeoutMs: 10000, pixels: { frameRate: 12 } } })
+  expect(native.attachSurfaceTransport).not.toHaveBeenCalled()
+  await expect(f.service.paint(opened.documentId, { ...area, pixelWidth: 1, pixelHeight: 1, frame })).rejects.toThrow()
+  expect(await f.service.reconnect(opened.documentId, 'automatic')).toMatchObject({ outcome: 'reconnected', status: { nativeView: opened.nativeView } })
+
+  // The same view opened again keeps its engine and gets a new identity, as a shared view gets a new channel.
+  const reopened = (await f.open()).document!
+  expect(reopened.documentId).toBe(opened.documentId)
+  expect(reopened.nativeView!.rx).not.toBe(opened.nativeView!.rx)
+  expect(f.officeKit.openDocument).toHaveBeenCalledOnce()
+  await f.service.release(opened.documentId)
+  expect(f.closed).toHaveBeenCalledOnce()
+  expect(native.detachSurfaceTransport).not.toHaveBeenCalled()
+})
+
+test('slideshow frames repeat their pixels only when they changed, on request, or after a restart', async () => {
+  await using f = await fixture({ capabilities: 'absent', documentInfo: { ...slideInfo, renderBackend: 'raster' } })
+  const id = (await f.open(slides)).document!.documentId, native = f.documents[0]!.mock
+  const show = (pixels: number[]) => {
+    native.presentationFrame.mockResolvedValue({ width: 1, height: 1, pixels: Uint8Array.from(pixels), revision: 0, part: 0, ended: false })
+  }
+  const read = async (force = false) => [...(await f.service.presentationFrame(id, { force })).rgba]
+  await f.service.presentation(id, startShow)
+  show([1, 2, 3, 255])
+  expect(await read()).toEqual([1, 2, 3, 255])
+  expect(await read()).toEqual([])
+  expect(await read(true)).toEqual([1, 2, 3, 255])
+  show([4, 5, 6, 255])
+  expect(await read()).toEqual([4, 5, 6, 255])
+  await f.service.presentation(id, { action: 'stop' })
+  await f.service.presentation(id, startShow)
+  expect(await read()).toEqual([4, 5, 6, 255])
+
+  await using shared = await fixture({ documentInfo: slideInfo })
+  const other = (await shared.open(slides)).document!.documentId
+  await expect(shared.service.presentationFrame(other, { force: true })).rejects.toThrow('Office pixel frames are unavailable.')
 })
 
 test('opens a Graphite document and preserves its backend in replies', async () => {
@@ -234,7 +274,7 @@ test('a stopped service opens no further documents', async () => {
 
 test('availability and opening reuse one runtime probe per officeKit instance and delegate opening to officeKit', async () => {
   await using f = await fixture()
-  await expect(f.service.availability()).resolves.toEqual({ local: true })
+  await expect(f.service.availability()).resolves.toEqual({ local: true, delivery: 'shared' })
   await f.open()
   expect(f.officeKit.discoverRuntime).toHaveBeenCalledOnce()
   expect(f.officeKit.openDocument).toHaveBeenCalledOnce()
@@ -387,7 +427,7 @@ test('file admission rejects remote paths, missing files and changing versions',
 
 test('unsupported frame forwarding and a failed channel connection close the document before the PDF fallback', async () => {
   await using f = await fixture()
-  await expect(f.service.availability()).resolves.toEqual({ local: true })
+  await expect(f.service.availability()).resolves.toEqual({ local: true, delivery: 'shared' })
   f.frameForwarding.capabilities.mockResolvedValueOnce({ supported: false })
   await expect(f.open()).rejects.toThrow('Office FrameForwarding is unavailable.')
   expect(f.frameForwarding.channel).not.toHaveBeenCalled()

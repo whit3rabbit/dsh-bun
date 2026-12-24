@@ -13,6 +13,8 @@ for (const [file, names] of [
   ['packages/subprocess/subprocess-local/package.json', ['node-pty', 'koffi']],
   ['packages/api/terminal-controller/package.json', ['@xterm/headless', '@xterm/addon-serialize']],
   ['packages/attachment/attachment-local/package.json', ['sharp']],
+  // Its engine for the target platform is an optional dependency, and both packages carry their license texts.
+  ['packages/document/office-kit/package.json', ['@deepseek-ai/libreoffice-kit']],
 ] as const) {
   const manifest = JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')) as { dependencies: Record<string, string> }
   for (const name of names) {

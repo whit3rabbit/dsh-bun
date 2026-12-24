@@ -12,13 +12,15 @@ export function isOccludedByFullscreen(target: Element): boolean {
 
 /**
  * Request fullscreen for `target`; rejects when another element already holds fullscreen so only one slideshow runs.
- * Call synchronously inside the user gesture handler before awaiting anything.
+ * Call synchronously inside the user gesture handler before awaiting anything. Where the browser offers no element
+ * fullscreen, as in the macOS Tauri window, it resolves at once and the slideshow fills the window instead.
  * @param target - The Office view element to show fullscreen.
  * @returns Completion of the fullscreen entry.
  */
 export function requestElementFullscreen(target: Element): Promise<void> {
   if (isOccludedByFullscreen(target)) return Promise.reject(new Error('Another view is already fullscreen.'))
-  return target.requestFullscreen()
+  // The DOM types declare the method as always present.
+  return 'requestFullscreen' in target ? target.requestFullscreen() : Promise.resolve()
 }
 
 /**

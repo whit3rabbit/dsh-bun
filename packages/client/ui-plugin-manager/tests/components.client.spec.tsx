@@ -1427,7 +1427,7 @@ describe('PluginManagerPage', () => {
     expect(document.querySelector('[data-plugin-count]')).toBeNull()
   })
 
-  it.each([false, true])('lists enabled Office preview and opens its details only in Desktop (desktop=%s)', (desktop) => {
+  it.each([false, true])('lists enabled Office preview and opens its details in a browser and in Desktop (desktop=%s)', (desktop) => {
     if (desktop) {
       vi.stubGlobal('dshDesktop', {})
       onTestFinished(() => { vi.unstubAllGlobals() })
@@ -1438,11 +1438,11 @@ describe('PluginManagerPage', () => {
       pkg({ name: '@deepseek-ai/dsh-timeline', optional: true, enabled: false }),
     ] })
     const card = `[data-plugin-package="${name}"]`
-    expect(document.querySelector(card) !== null).toBe(desktop)
+    expect(document.querySelector(card)).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: en.mineExpandMore.replace('{count}', '1') }))
-    expect(document.querySelector(card) !== null).toBe(desktop)
+    expect(document.querySelector(card)).not.toBeNull()
     act(() => { b.navigation.actions.setView({ kind: 'package', name }) })
-    expect(document.querySelector(`[data-plugin-detail="${name}"]`) !== null).toBe(desktop)
+    expect(document.querySelector(`[data-plugin-detail="${name}"]`)).not.toBeNull()
   })
 
   it.each([false, true])('offers persistent terminals after Timeline with enabled=%s', (enabled) => {

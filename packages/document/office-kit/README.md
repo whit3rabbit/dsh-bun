@@ -124,6 +124,7 @@ None; this service does not construct or modify model requests.
 
 - Conversion fidelity and installed native/WASM assets belong to `@deepseek-ai/libreoffice-kit`; this provider neither searches for system LibreOffice nor downloads an engine at runtime.
 - Queue waiting time is not bounded by `timeoutMs`, which starts only when kit conversion begins.
+- `openDocument()` gives the engine a rebuilt archive in which every external relationship target is `about:blank`, because the engine starts the operating system's media player for a linked video as soon as it draws the slide. An archive or relationship part outside the plain subset that Office programs write fails with `invalid-document`. PDF conversion receives the original file: on macOS, converting documents with linked images, media, templates, workbooks, and web queries sent no request.
 - The provider locates only the Kit installation it resolves itself; it does not search other locations or install Kit or engines.
 - Rendered images are returned as bytes. Converted and recalculated files are stored in the provider's output directory, not in the workspace; the caller copies each file to its destination.
 - Mapping a native path does not verify that the unpacked copy exists. Kit rejects missing manifests or assets instead of treating them as an absent native package.

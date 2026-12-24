@@ -221,7 +221,7 @@ Updated `packages/util/official-bundles/src/bundles.ts`, removed dependencies fr
 
 ### Shipped, switched off
 
-The compiled app carries the ten bundles in `OPTIONAL_BUNDLES` and lists them under **Plugins → Experimental**. All are off until you switch them on, and enabling them needs no download. None contacts a service of its own; these are worth knowing before you enable one:
+The compiled app carries the eleven bundles in `OPTIONAL_BUNDLES` and lists them under **Plugins → Experimental**. All are off until you switch them on, and enabling them needs no download. None contacts a service of its own; these are worth knowing before you enable one:
 
 | Add-on | What it does with your data |
 | --- | --- |
@@ -232,7 +232,7 @@ The compiled app carries the ten bundles in `OPTIONAL_BUNDLES` and lists them un
 | Custom plugin indexes | Reads only the index addresses you add |
 | Developer tools | Opens a NodeJS inspector on this computer only. While it is on, every program on this computer can run code inside the app, including commands the agent runs, so switch it off when you finish debugging. It records no requests until you turn on **Record Host fetch requests**; those records stay in memory and include credentials |
 
-Office read-only preview is not shipped, because it needs Electron.
+Office read-only preview runs the LibreOffice engine (`@deepseek-ai/libreoffice-kit`, MPL-2.0) on this computer. The desktop app and `dist/node_modules` contain the engine with its license notices; the standalone executable alone and the Docker images do not. A document cannot make the preview contact another computer: links to images, videos, templates and other files are removed before the engine reads it. Without that step the engine requests a linked video as soon as it draws the slide. PDF conversion, which the ordinary Office preview uses, sent no request for such documents on macOS. Step 7 of `test:clean-binary` opens and converts a presentation with links on each platform and fails if the engine requests one.
 
 (Existing on-demand bundles `@deepseek-ai/dsh-subagent-claude-code` and `@deepseek-ai/dsh-subagent-codex` remain in `ON_DEMAND_BUNDLES`.)
 

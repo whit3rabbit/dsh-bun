@@ -4,25 +4,25 @@ exports[`presents the preinstalled Desktop experiment with its document artwork 
 {
   "de": {
     "meta": {
-      "description": "Experimentelle native schreibgeschützte Office-Vorschau. Standardmäßig deaktiviert; rendert nur in Desktop.",
+      "description": "Experimentelle native schreibgeschützte Office-Vorschau. Standardmäßig deaktiviert; unter Linux bleibt die bisherige Vorschau.",
       "title": "Schreibgeschützte Office-Vorschau",
     },
   },
   "en": {
     "meta": {
-      "description": "Experimental native read-only Office preview. Disabled by default; renders only in Desktop.",
+      "description": "Experimental native read-only Office preview. Disabled by default; Linux keeps the existing preview.",
       "title": "Office read-only preview",
     },
   },
   "es": {
     "meta": {
-      "description": "Vista previa nativa experimental de Office de solo lectura. Desactivada de forma predeterminada; solo se renderiza en Desktop.",
+      "description": "Vista previa nativa experimental de Office de solo lectura. Desactivada de forma predeterminada; Linux conserva la vista previa existente.",
       "title": "Vista previa de Office de solo lectura",
     },
   },
   "fr": {
     "meta": {
-      "description": "Aperçu Office natif expérimental en lecture seule. Désactivé par défaut ; le rendu n'a lieu que dans Desktop.",
+      "description": "Aperçu Office natif expérimental en lecture seule. Désactivé par défaut ; Linux conserve l'aperçu existant.",
       "title": "Aperçu Office en lecture seule",
     },
   },
@@ -43,25 +43,25 @@ exports[`presents the preinstalled Desktop experiment with its document artwork 
 ",
   "ja": {
     "meta": {
-      "description": "実験的なネイティブ Office 読み取り専用プレビューです。既定では無効で、Desktop でのみ描画します。",
+      "description": "実験的なネイティブ Office 読み取り専用プレビューです。既定では無効です。Linux では既存のプレビューを使用します。",
       "title": "Office 読み取り専用プレビュー",
     },
   },
   "pt": {
     "meta": {
-      "description": "Visualização nativa experimental do Office somente leitura. Desativada por padrão; renderiza somente no Desktop.",
+      "description": "Visualização nativa experimental do Office somente leitura. Desativada por padrão; o Linux mantém a visualização existente.",
       "title": "Visualização do Office somente leitura",
     },
   },
   "ru": {
     "meta": {
-      "description": "Экспериментальный нативный предпросмотр Office только для чтения. По умолчанию отключён; отрисовывается только в Desktop.",
+      "description": "Экспериментальный нативный предпросмотр Office только для чтения. По умолчанию отключён; в Linux остаётся прежний предпросмотр.",
       "title": "Предпросмотр Office только для чтения",
     },
   },
   "zh": {
     "meta": {
-      "description": "实验性原生 Office 只读预览。默认关闭，仅在 Desktop 中渲染。",
+      "description": "实验性原生 Office 只读预览。默认关闭；Linux 沿用现有预览。",
       "title": "Office 只读预览",
     },
   },

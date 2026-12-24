@@ -50,6 +50,7 @@
 | 功能 | 单个可执行文件 | [桌面应用](#desktop) | [Docker](#docker) 或 Linux 运行时压缩包 |
 | --- | --- | --- | --- |
 | 终端和图片附件 | 不支持 | 支持 | 支持 |
+| Word 和 PowerPoint 预览 | 不支持 | 支持 | 不支持 |
 | 在 Windows 和 macOS 上以沙箱运行命令 | 支持 | 支持 | 不适用 |
 | 在 Linux 上以沙箱运行命令 | 仅在已安装 `bwrap` 时支持 | 需要 `bwrap` 或 Landlock | 需要 Landlock；压缩包也可使用 `bwrap` |
 

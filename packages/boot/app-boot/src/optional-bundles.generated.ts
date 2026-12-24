@@ -43,6 +43,40 @@ export const EMBEDDED_OPTIONAL_BUNDLES: Record<string, {
       "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNiIgaGVpZ2h0PSIzNiIgdmlld0JveD0iMCAwIDM2IDM2IiBmaWxsPSJub25lIj4KICA8cGF0aCBkPSJNMTAgMTBWMjYiIHN0cm9rZT0idXJsKCN0aW1lbGluZSkiIHN0cm9rZS13aWR0aD0iMi41IiAvPgogIDxnIGZpbGw9InVybCgjdGltZWxpbmUpIj4KICAgIDxjaXJjbGUgY3g9IjEwIiBjeT0iMTAiIHI9IjMiIC8+CiAgICA8Y2lyY2xlIGN4PSIxMCIgY3k9IjE4IiByPSIzIiAvPgogICAgPGNpcmNsZSBjeD0iMTAiIGN5PSIyNiIgcj0iMyIgLz4KICAgIDxyZWN0IHg9IjE2IiB5PSI4IiB3aWR0aD0iMTIiIGhlaWdodD0iNCIgcng9IjEuNSIgLz4KICAgIDxyZWN0IHg9IjE2IiB5PSIxNiIgd2lkdGg9IjgiIGhlaWdodD0iNCIgcng9IjEuNSIgLz4KICAgIDxyZWN0IHg9IjE2IiB5PSIyNCIgd2lkdGg9IjEyIiBoZWlnaHQ9IjQiIHJ4PSIxLjUiIC8+CiAgPC9nPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJ0aW1lbGluZSIgeDE9IjgiIHkxPSI4IiB4Mj0iMjgiIHkyPSIyOCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNjdDN0ZFIiAvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM0QTY1RTgiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KPC9zdmc+Cg=="
     }
   },
+  "@deepseek-ai/dsh-office-frame-forwarding-bundle": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "patches": [
+      {
+        "file": "@deepseek-ai/dsh-office-frame-forwarding-bundle/cordis.patch.yml",
+        "content": "- id: frame-forwarding\n  inject: []\n- insert:\n    - id: office-preview\n      name: '@deepseek-ai/dsh-client-ui-office-frame-forwarding'\n"
+      }
+    ],
+    "meta": {
+      "title": {
+        "en": "Office read-only preview",
+        "de": "Schreibgeschützte Office-Vorschau",
+        "es": "Vista previa de Office de solo lectura",
+        "fr": "Aperçu Office en lecture seule",
+        "ja": "Office 読み取り専用プレビュー",
+        "pt": "Visualização do Office somente leitura",
+        "ru": "Предпросмотр Office только для чтения",
+        "zh": "Office 只读预览"
+      },
+      "description": {
+        "en": "Experimental native read-only Office preview. Disabled by default; Linux keeps the existing preview.",
+        "de": "Experimentelle native schreibgeschützte Office-Vorschau. Standardmäßig deaktiviert; unter Linux bleibt die bisherige Vorschau.",
+        "es": "Vista previa nativa experimental de Office de solo lectura. Desactivada de forma predeterminada; Linux conserva la vista previa existente.",
+        "fr": "Aperçu Office natif expérimental en lecture seule. Désactivé par défaut ; Linux conserve l'aperçu existant.",
+        "ja": "実験的なネイティブ Office 読み取り専用プレビューです。既定では無効です。Linux では既存のプレビューを使用します。",
+        "pt": "Visualização nativa experimental do Office somente leitura. Desativada por padrão; o Linux mantém a visualização existente.",
+        "ru": "Экспериментальный нативный предпросмотр Office только для чтения. По умолчанию отключён; в Linux остаётся прежний предпросмотр.",
+        "zh": "实验性原生 Office 只读预览。默认关闭；Linux 沿用现有预览。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzYiIGhlaWdodD0iMzYiIHZpZXdCb3g9IjAgMCAzNiAzNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0ib2ZmaWNlLXBhZ2UiIHgxPSIxMCIgeTE9IjYiIHgyPSIyNiIgeTI9IjMwIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+CiAgICAgIDxzdG9wIHN0b3AtY29sb3I9IiM1NUI2QUQiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzI2OEI4NiIgLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxwYXRoIGQ9Ik0xMSA2SDIxTDI3IDEyVjI4QzI3IDI5LjEgMjYuMSAzMCAyNSAzMEgxMUM5LjkgMzAgOSAyOS4xIDkgMjhWOEM5IDYuOSA5LjkgNiAxMSA2WiIgZmlsbD0idXJsKCNvZmZpY2UtcGFnZSkiIC8+CiAgPHBhdGggZD0iTTIxIDZWMTBDMjEgMTEuMSAyMS45IDEyIDIzIDEySDI3TDIxIDZaIiBmaWxsPSIjQjZFMUQ4IiAvPgogIDxwYXRoIGQ9Ik0xMi41IDEzSDE3LjVNMTIuNSAxNkgxNiIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utb3BhY2l0eT0iMC44NSIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgLz4KICA8cmVjdCB4PSIxMi41IiB5PSIyMyIgd2lkdGg9IjIuNSIgaGVpZ2h0PSI0IiByeD0iMC42NSIgZmlsbD0iI0ZGRkZGRiIgZmlsbC1vcGFjaXR5PSIwLjc1IiAvPgogIDxyZWN0IHg9IjE3IiB5PSIyMC41IiB3aWR0aD0iMi41IiBoZWlnaHQ9IjYuNSIgcng9IjAuNjUiIGZpbGw9IiNGRkZGRkYiIGZpbGwtb3BhY2l0eT0iMC44OCIgLz4KICA8cmVjdCB4PSIyMS41IiB5PSIxOCIgd2lkdGg9IjIuNSIgaGVpZ2h0PSI5IiByeD0iMC42NSIgZmlsbD0iI0ZGRkZGRiIgLz4KPC9zdmc+Cg=="
+    }
+  },
   "@deepseek-ai/dsh-experimental-session-search": {
     "bundle": {
       "patch": "./cordis.patch.yml"

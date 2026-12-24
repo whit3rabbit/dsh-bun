@@ -15,9 +15,11 @@ import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-session'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { installedModule } from '@deepseek-ai/dsh-lazy-require'
 import { resolveKitModule } from './locate.ts'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { OfficeKitError } from './errors.ts'
+import { withoutExternalLinks } from './external-links.ts'
 import type { OfficeKitGeneration, OfficeSourceKey } from './identity.ts'
 import type {
   OfficeConversionRequest, OfficeFileResult, OfficeImageInputExtension, OfficeImagesRequest, OfficeImagesResult,
@@ -371,11 +373,13 @@ export class OfficeKit extends TypertRemoteService {
 
   /**
    * Open an interactive native Office document through the provider's Kit installation without using the conversion
-   * queue or cache. The caller owns the returned document and must call `close()` when finished.
+   * queue or cache. The engine receives the document without its external targets, because drawing linked media would
+   * request it from the network. The caller owns the returned document and must call `close()` when finished.
    * @param request - Document bytes, format, rendering backend, cancellation signal, progress callback, and optional
    * per-document limit overrides applied on top of this provider's configured Kit font and archive settings.
    * @returns Caller-owned interactive editor document.
-   * @throws {OfficeKitError} `unavailable` when the provider is disposed or Kit cannot be loaded; cancellation
+   * @throws {OfficeKitError} `unavailable` when the provider is disposed or Kit cannot be loaded, and
+   * `invalid-document` for an archive whose links cannot be checked; cancellation
    * rejects with its signal reason; engine opening failures propagate from Kit.
    */
   async openDocument(request: OfficeEditorRequest): Promise<EditorDocument> {
@@ -390,6 +394,7 @@ export class OfficeKit extends TypertRemoteService {
     checkActive()
     return openDocument({
       ...request,
+      bytes: withoutExternalLinks(request.bytes),
       options: { ...this.options, ...request.options, resolveEnginePackage },
     })
   }
@@ -503,7 +508,7 @@ export class OfficeKit extends TypertRemoteService {
 
   private async importKit(): Promise<LoadedKit> {
     const { module, resolveEnginePackage } = await this.importEntry(
-      () => import.meta.resolve('@deepseek-ai/libreoffice-kit'), 'LibreOffice Kit',
+      () => installedModule('@deepseek-ai/libreoffice-kit') ?? import.meta.resolve('@deepseek-ai/libreoffice-kit'), 'LibreOffice Kit',
     )
     return { module: module as KitModule, resolveEnginePackage }
   }
@@ -522,7 +527,8 @@ export class OfficeKit extends TypertRemoteService {
 
   private async importEditor(): Promise<KitEditorModule> {
     const { module } = await this.importEntry(
-      () => import.meta.resolve('@deepseek-ai/libreoffice-kit/editor'), 'LibreOffice Kit editor',
+      () => installedModule('@deepseek-ai/libreoffice-kit/editor') ?? import.meta.resolve('@deepseek-ai/libreoffice-kit/editor'),
+      'LibreOffice Kit editor',
     )
     return { openDocument: (module as KitEditorModule).openDocument }
   }

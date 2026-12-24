@@ -13,6 +13,7 @@ import { delimiter, join, resolve, sep } from 'node:path'
 import { platform, tmpdir } from 'node:os'
 import { zstdCompressSync } from 'node:zlib'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { composeEntries, parsePatchList } from '../packages/boot/app-boot/src/index.ts'
 import { EMBEDDED_OPTIONAL_BUNDLES } from '../packages/boot/app-boot/src/optional-bundles.generated.ts'
 import { PROFILE_TEMPLATES } from '../packages/util/official-bundles/src/bundles.ts'
@@ -268,6 +269,96 @@ export function apply(ctx) {
   const problems = results.filter(([, result]) => result !== true)
   if (problems.length > 0) throw new Error(problems.map(([name, result]) => `${name}: ${String(result)}`).join('; '))
   return `${String(names.length)} bundles, ${String(ids.length)} plugins`
+}
+
+/**
+ * Open real documents with the Office preview, check the colours it draws, and convert each one to PDF. A copy of the
+ * presentation links a video at a local server, which must receive no request: the engine would otherwise start the
+ * operating system's media player for it.
+ * @param executable - the binary to start, with the native modules beside it.
+ * @returns what was opened.
+ * @throws when a document does not open, lacks a colour, does not convert, or requests its link, or when a license
+ * notice is missing.
+ */
+async function verifyOffice(executable: string): Promise<string> {
+  const packages = join(executable, '..', 'node_modules', '@deepseek-ai')
+  const engine = readdirSync(packages).find(name => name.startsWith(`libreoffice-kit-${platform()}-`))
+  if (engine === undefined) throw new Error('The office engine is not beside the executable')
+  for (const notice of [
+    'libreoffice-kit/LICENSE', 'libreoffice-kit/NOTICE', 'libreoffice-kit/frame-forwarding/LICENSE',
+    `${engine}/licenses/LibreOffice-MPL-2.0.txt`, `${engine}/licenses/LibreOffice-third-party.html`, `${engine}/sources/core-source.json`,
+  ]) if (!existsSync(join(packages, notice))) throw new Error(`The office engine ships without ${notice}`)
+
+  const home = join(tempHome, 'office')
+  const workspace = join(home, 'workspace')
+  mkdirSync(workspace, { recursive: true })
+  const fixtures = resolve('scripts', 'fixtures', 'office-render')
+  const formats = ['docx', 'xlsx', 'pptx']
+  for (const format of formats) copyFileSync(join(fixtures, `color-blocks.${format}`), join(workspace, `plain.${format}`))
+
+  const requests: string[] = []
+  const linked = createServer((request, response) => { requests.push(request.url ?? ''); response.end() })
+  await new Promise<void>((done) => { linked.listen(0, '127.0.0.1', done) })
+  const origin = `http://127.0.0.1:${String((linked.address() as AddressInfo).port)}`
+  const relationships = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  const deck = unzipSync(readFileSync(join(fixtures, 'color-blocks.pptx')))
+  const slide = deck['ppt/slides/slide1.xml']
+  if (slide === undefined) throw new Error('The presentation fixture has no first slide')
+  deck['ppt/slides/slide1.xml'] = strToU8(strFromU8(slide).replace('</p:spTree>', `<p:pic><p:nvPicPr><p:cNvPr id="9" name="Video"/><p:cNvPicPr/><p:nvPr><a:videoFile xmlns:r="${relationships}" r:link="video"/></p:nvPr></p:nvPicPr><p:blipFill><a:blip xmlns:r="${relationships}" r:link="image"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="300000" cy="300000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic></p:spTree>`))
+  deck['ppt/slides/_rels/slide1.xml.rels'] = strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${['video', 'image']
+    .map(name => `<Relationship Id="${name}" Type="${relationships}/${name}" Target="${origin}/${name}.mp4" TargetMode="External"/>`).join('')}</Relationships>`)
+  writeFileSync(join(workspace, 'linked.pptx'), zipSync(deck))
+
+  installProbe(home, 'office-probe', `
+export const inject = ['officePreview', 'officeKit', 'workspaceFiles']
+export function apply(ctx) {
+  const scope = { sessionId: 'office-probe', workspaceRoot: ${JSON.stringify(workspace)} }
+  const signal = new AbortController().signal
+  const draw = async (path) => {
+    let opened
+    for await (const step of ctx.officePreview.open(scope, { address: path, owner: 'office-probe', revision: 0, path }, signal)) {
+      if (step.kind === 'opened') opened = step.document
+    }
+    const { width, height } = opened.info
+    const area = { x: 0, y: 0, width: Math.min(width, 12000), height: Math.min(height, 12000) }
+    const { rgba } = await ctx.officePreview.pagePreview(opened.documentId, { ...area, pixelWidth: 600, pixelHeight: 600 })
+    // The media player would start here, shortly after the slide is drawn.
+    if (path.startsWith('linked')) await new Promise(done => setTimeout(done, 3000))
+    await ctx.officePreview.release(opened.documentId)
+    const pixels = new Uint32Array(rgba.slice().buffer)
+    // #D73027 and #236FC2, in little-endian RGBA.
+    return [0xff2730d7, 0xffc26f23].every(color => pixels.filter(pixel => pixel === color).length > 1000) || 'colours missing'
+  }
+  const convert = async (path) => {
+    const { data } = await ctx.officeKit.render(scope, path, 'foreground', signal)
+    return Buffer.from(data.subarray(0, 5)).toString() === '%PDF-' || 'no PDF'
+  }
+  setTimeout(async () => {
+    const { local, delivery } = await ctx.officePreview.availability()
+    const results = [['availability', [local, delivery]]]
+    for (const path of ${JSON.stringify([...formats.map(format => `plain.${format}`), 'linked.pptx'])}) {
+      for (const [name, check] of Object.entries({ ...(local ? { draw } : {}), convert })) {
+        results.push([name + ' ' + path, await check(path).catch(String)])
+      }
+    }
+    console.log('office-probe:' + JSON.stringify(results))
+  }, 1000)
+}
+`)
+  writeFileSync(join(home, 'profiles', 'web', 'package.json'), JSON.stringify({
+    name: 'web', private: true,
+    dsh: { profile: { bundles: [...PROFILE_TEMPLATES.web.bundles, '@deepseek-ai/dsh-office-frame-forwarding-bundle'] } },
+  }))
+  try {
+    const [availability, ...results] = JSON.parse(await runProbe(executable, home, 'office-probe')) as [string, unknown][]
+    // The Linux engine converts documents and has no interactive renderer.
+    const expected = JSON.stringify([platform() !== 'linux', 'pixels'])
+    const problems = results.filter(([, result]) => result !== true).map(([name, result]) => `${name}: ${String(result)}`)
+    if (JSON.stringify(availability?.[1]) !== expected) problems.push(`availability ${JSON.stringify(availability?.[1])} instead of ${expected}`)
+    if (requests.length > 0) problems.push(`the engine requested ${requests.join(', ')}`)
+    if (problems.length > 0) throw new Error(problems.join('; '))
+    return `${results.map(([name]) => name).join(', ')}; no link requested, licenses present`
+  } finally { linked.close() }
 }
 
 /**
@@ -598,6 +689,7 @@ try {
     ['embedded files', verifyEmbeddedFiles(binPath)],
     ['optional bundles', verifyOptionalBundles(binPath)],
     ['inspector', verifyInspector(binPath)],
+    ['office', verifyOffice(builtPath)],
   ]
   const outcomes = await Promise.all(checks.map(async ([name, check]) => ({
     name, ...await check.then(detail => ({ ok: true, detail }), (error: unknown) => ({ ok: false, detail: String(error) })),

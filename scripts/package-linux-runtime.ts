@@ -44,6 +44,7 @@ export function pruneNativeModules(modules: string, npm: string): void {
     `@koromix/koffi-${npm}/${npm.replace('-', '_')}/koffi.node`,
     `@deepseek-ai/node-addon-system-${npm}/bin/glibc/system.node`,
     `@deepseek-ai/node-addon-system-${npm}/bin/landlock-run`,
+    `@deepseek-ai/libreoffice-kit-${npm}-glibc/bin/dsoffice`,
   ]) {
     if (!existsSync(join(modules, required))) throw new Error(`The native modules for ${npm} lack ${required}`)
   }
@@ -72,6 +73,10 @@ async function main(): Promise<void> {
     copyTargetRipgrep(root, triple, [join(staging, 'rg')])
     run(process.execPath, [join(root, 'scripts/package-native-system.ts'), staging], { BUN_TARGET: target.bun })
     pruneNativeModules(join(staging, 'node_modules'), target.npm)
+    // The office engine is larger than the rest of the slim image. Without it, office previews report that they are unavailable.
+    for (const name of ['libreoffice-kit', `libreoffice-kit-${target.npm}-glibc`]) {
+      rmSync(join(staging, 'node_modules/@deepseek-ai', name), { recursive: true })
+    }
 
     const name = `dsh-runtime-${triple}.tar.gz`
     // COPYFILE_DISABLE keeps macOS metadata files out of archives built on a Mac.

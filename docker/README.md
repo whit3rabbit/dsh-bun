@@ -54,6 +54,7 @@ Chromium runs without its own sandbox, because Docker's default seccomp profile 
 ## Limits
 
 - There is no Node.js or Python. For MCP servers documented with `npx`, use `bunx`. To add packages, build an image `FROM followthewhit3rabbit/dsh-bun` and switch to `USER root` for the installation.
+- Word and PowerPoint previews are unavailable: the images leave out the LibreOffice engine, which would add about 250 MB.
 - The workflow tool has not been tested in the compiled executable, inside or outside Docker.
 
 ## Build

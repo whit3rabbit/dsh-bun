@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  CONNECTOR_BUNDLES, HIDDEN_BUNDLES, OFFICIAL_CONNECTOR_CATALOG,
+  CONNECTOR_BUNDLES, DESKTOP_ONLY_BUNDLES, EXPERIMENTAL_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES, OFFICIAL_CONNECTOR_CATALOG,
   OFFICIAL_ON_DEMAND_CATALOG, ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES, PROFILE_TEMPLATES,
 } from '../src/index.ts'
 
@@ -37,11 +37,17 @@ describe('Official catalogs', () => {
   })
 })
 
-describe('Office preview bundle', () => {
-  it('is not shipped, because it needs the Electron Desktop', () => {
+describe('Optional Office bundle', () => {
+  it('ships disabled by default and appears in More with the Experimental badge', () => {
     const office = '@deepseek-ai/dsh-office-frame-forwarding-bundle'
-    expect(OPTIONAL_BUNDLES).not.toContain(office)
-    for (const template of Object.values(PROFILE_TEMPLATES)) expect(template.bundles).not.toContain(office)
+    expect(OPTIONAL_BUNDLES).toContain(office)
+    expect(MORE_BUNDLES).toContain(office)
+    expect(EXPERIMENTAL_BUNDLES.has(office)).toBe(true)
+    expect(HIDDEN_BUNDLES.has(office)).toBe(false)
+    expect(DESKTOP_ONLY_BUNDLES.has(office)).toBe(false)
+    for (const template of Object.values(PROFILE_TEMPLATES)) {
+      expect(template.bundles).not.toContain(office)
+    }
   })
 })
 

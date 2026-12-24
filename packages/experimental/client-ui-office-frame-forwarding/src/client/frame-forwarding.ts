@@ -1,4 +1,4 @@
-/** Office ownership of a document and slideshow video mounts. */
+/** Office ownership of a document and slideshow frame mounts. */
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import type { FrameContentView, FrameRx } from '@deepseek-ai/dsh-frame-forwarding/client'
 import type { FrameForwardingViewport } from '@deepseek-ai/dsh-frame-forwarding/types'
@@ -23,7 +23,11 @@ export interface FrameForwardingOfficePlayback {
   stop(): Promise<void>
 }
 
-/** One receive channel bound to one producer; FrameRx alone owns viewport versions. */
+/** The receive-channel operations a session uses, served by frame forwarding or by a pixel view. */
+export type OfficeFrameReceiver = Pick<FrameRx, 'rx' | 'closed' | 'connectionId' | 'viewport' | 'submittedWindow' | 'setVisible'
+  | 'setContentView' | 'setContentWindow' | 'ready' | 'mount' | 'onEvent' | 'close'>
+
+/** One receive channel bound to one producer; the receiver alone owns viewport versions. */
 export class FrameForwardingOfficeSession {
   private unmount: (() => void) | undefined
   private mountFailure: Error | undefined
@@ -34,7 +38,7 @@ export class FrameForwardingOfficeSession {
   private detachPlayback: (() => void) | undefined
 
   /** @param rx - Connected document channel. @param frameTimeoutMs - Readiness and visibility deadline. */
-  constructor(readonly rx: FrameRx, readonly frameTimeoutMs: number) {}
+  constructor(readonly rx: OfficeFrameReceiver, readonly frameTimeoutMs: number) {}
 
   private syncVisible(): void {
     if (this.unmount !== undefined) this.rx.setVisible(this.surfaceVisible && !this.trimming)

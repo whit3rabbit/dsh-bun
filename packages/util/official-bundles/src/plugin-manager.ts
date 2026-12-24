@@ -35,10 +35,8 @@ export const HIDDEN_BUNDLES: ReadonlySet<string> = new Set([
   '@deepseek-ai/dsh-client-ui-exec-host',
 ])
 
-/** Bundles whose plugin manager cards and details require the Desktop renderer. */
-export const DESKTOP_ONLY_BUNDLES: ReadonlySet<string> = new Set([
-  '@deepseek-ai/dsh-office-frame-forwarding-bundle',
-])
+/** Bundles whose plugin manager cards and details require the Desktop renderer; none does while Office preview also draws pixels. */
+export const DESKTOP_ONLY_BUNDLES: ReadonlySet<string> = new Set()
 
 /**
  * The optional bundles the plugin manager's main and More lists rank first, in this order. {@link MORE_BUNDLES}, not

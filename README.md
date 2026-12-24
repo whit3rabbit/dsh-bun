@@ -50,6 +50,7 @@ Choose your system under **Assets**. Rename the file to `dsh-bun` (`dsh-bun.exe`
 | Feature | Single executable | [Desktop app](#desktop) | [Docker](#docker) or Linux runtime archive |
 | --- | --- | --- | --- |
 | Terminals and image attachments | No | Yes | Yes |
+| Word and PowerPoint previews | No | Yes | No |
 | Sandboxed commands on Windows and macOS | Yes | Yes | n/a |
 | Sandboxed commands on Linux | Only with `bwrap` installed | With `bwrap` or Landlock | With Landlock; the archive can also use `bwrap` |
 

@@ -17,9 +17,9 @@ export class OfficePreviewClient {
   /**
    * Subscribe to engine events for this renderer until the plugin scope is disposed.
    * @param ctx - Client plugin scope with the mounted `officePreview` Remote namespace.
-   * @param frames - Renderer-side frame forwarding.
+   * @param frames - Renderer-side frame forwarding; absent where documents deliver pixel frames.
    */
-  constructor(ctx: Context, frames: FrameForwardingClient) {
+  constructor(ctx: Context, frames: FrameForwardingClient | undefined) {
     const remote = ctx.remote.officePreview
     const clientId = brandString<OfficeClientId>(randomUUID())
     const connection = new OfficeConnection(frames, remote, (documentId, carrierFailed) => ctx.remote.$stream<OfficeRetentionFrame>({
