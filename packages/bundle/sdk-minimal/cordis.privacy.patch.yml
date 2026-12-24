@@ -39,3 +39,23 @@
 - insert:
     - id: llm-pi-ai
       name: '@deepseek-ai/dsh-llm-pi-ai'
+      # The same providers the base bundle hides from the catalog.
+      config:
+        excludedCatalogProviders:
+          - deepseek
+          - ant-ling
+          - kimi-coding
+          - minimax
+          - minimax-cn
+          - moonshotai
+          - moonshotai-cn
+          - qwen-token-plan
+          - qwen-token-plan-cn
+          - qwen-token-plan-individual
+          - qwen-token-plan-individual-cn
+          - xiaomi
+          - xiaomi-token-plan-ams
+          - xiaomi-token-plan-cn
+          - xiaomi-token-plan-sgp
+          - zai
+          - zai-coding-cn

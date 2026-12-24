@@ -1,4 +1,4 @@
-/** The Models settings page: default model, saved endpoints, and the add or edit form. */
+/** The Models settings page: default and auxiliary model, saved endpoints, and the add or edit form. */
 
 import { useCallback, useEffect, useId, type ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -27,38 +27,77 @@ function modelCount(row: EndpointRow, t: T): string {
   return row.models.length === 1 ? t('oneModel') : t('modelCount', { count: row.models.length })
 }
 
+/** Option value of one provider's model. */
+function valueOf(provider: string, model: string): string {
+  return JSON.stringify([provider, model])
+}
+
+/** The provider and model behind an option value, or undefined for an option that names none. */
+function routeOf(selectable: EndpointsState['selectable'], value: string): { provider: string; model: string } | undefined {
+  return selectable.flatMap(group => group.models.map(model => ({ provider: group.id, model: model.id })))
+    .find(route => valueOf(route.provider, route.model) === value)
+}
+
+/** Every selectable model, grouped by endpoint. */
+function ModelOptions({ selectable }: { selectable: EndpointsState['selectable'] }): ReactNode {
+  return selectable.map(group => (
+    <optgroup key={group.id} label={group.name}>
+      {group.models.map(model => <option key={model.id} value={valueOf(group.id, model.id)}>{model.name}</option>)}
+    </optgroup>
+  ))
+}
+
 /** The model new sessions start with. */
 function DefaultModel({ state, actions, t }: { state: EndpointsState; actions: EndpointsActions; t: T }): ReactNode {
   const id = useId()
   const { selectable, defaultModel } = state
-  const options = selectable.flatMap(group => group.models.map(model => ({ provider: group.id, model: model.id })))
-  const valueOf = (provider: string, model: string): string => JSON.stringify([provider, model])
   const unusable = defaultModel.provider === '' && defaultModel.model === ''
     ? t('defaultModelNone')
-    : t('defaultModelUnavailable', defaultModel)
+    : t('defaultModelUnavailable', { ...defaultModel })
   const selected = defaultModel.usable ? valueOf(defaultModel.provider, defaultModel.model) : ''
   return (
     <div className={css.field}>
       <label className={css.heading} htmlFor={id}>{t('defaultModel')}</label>
-      {options.length === 0 ? <p className={css.hint}>{t('defaultModelEmpty')}</p> : (
+      {selectable.every(group => group.models.length === 0) ? <p className={css.hint}>{t('defaultModelEmpty')}</p> : (
         <>
           <select id={id} className={clsx(css.input, css.select)} disabled={!state.writable} aria-describedby={`${id}-note`}
             value={selected}
             onChange={(event) => {
-              const chosen = options.find(option => valueOf(option.provider, option.model) === event.target.value)
+              const chosen = routeOf(selectable, event.target.value)
               if (chosen !== undefined) actions.setDefault(chosen.provider, chosen.model)
             }}>
             {!defaultModel.usable && <option value="" disabled>{unusable}</option>}
-            {selectable.map(group => (
-              <optgroup key={group.id} label={group.name}>
-                {group.models.map(model => <option key={model.id} value={valueOf(group.id, model.id)}>{model.name}</option>)}
-              </optgroup>
-            ))}
+            <ModelOptions selectable={selectable} />
           </select>
           <p id={`${id}-note`} className={css.hint}>{t('defaultModelHint')}</p>
         </>
       )}
       {state.defaultError !== undefined && <p className={css.error} role="alert">{t('defaultFailed', { error: state.defaultError })}</p>}
+    </div>
+  )
+}
+
+/** The model shared by session titles and other small tasks. */
+function AuxiliaryModel({ state, auxiliary, actions, t }: {
+  state: EndpointsState
+  auxiliary: NonNullable<EndpointsState['auxiliary']>
+  actions: EndpointsActions
+  t: T
+}): ReactNode {
+  const id = useId()
+  const { chosen, followsConversation } = auxiliary
+  const selected = chosen === undefined ? '' : valueOf(chosen.provider, chosen.model)
+  return (
+    <div className={css.field}>
+      <label className={css.heading} htmlFor={id}>{t('auxiliaryModel')}</label>
+      <select id={id} className={clsx(css.input, css.select)} disabled={!state.writable} aria-describedby={`${id}-note`}
+        value={selected} onChange={(event) => { actions.setAuxiliary(routeOf(state.selectable, event.target.value)) }}>
+        <option value="">{t(followsConversation ? 'auxiliaryConversation' : 'auxiliaryAutomatic')}</option>
+        {chosen?.usable === false && <option value={selected} disabled>{t('defaultModelUnavailable', { ...chosen })}</option>}
+        <ModelOptions selectable={state.selectable} />
+      </select>
+      <p id={`${id}-note`} className={css.hint}>{t('auxiliaryHint')}</p>
+      {state.auxiliaryError !== undefined && <p className={css.error} role="alert">{t('auxiliaryFailed', { error: state.auxiliaryError })}</p>}
     </div>
   )
 }
@@ -135,6 +174,7 @@ export function EndpointsSection(props: EndpointsSectionProps): ReactNode {
         <>
           {!writable && <p className={css.hint} role="status">{t('readOnly')}</p>}
           <DefaultModel state={state} actions={actions} t={t} />
+          {state.auxiliary !== undefined && <AuxiliaryModel state={state} auxiliary={state.auxiliary} actions={actions} t={t} />}
           <div className={css.group}>
             <h3 className={css.heading}>{t('endpoints')}</h3>
             {state.endpoints.length === 0 && form === undefined && <p className={css.hint}>{t('empty')}</p>}

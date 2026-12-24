@@ -10,6 +10,14 @@ function packageName(specifier: string): string {
   return specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]!
 }
 
+/** The providers the base bundle hides, which this standalone composition must hide too. */
+function baseExclusions(): unknown {
+  const base = parseEntryYaml(readFileSync(new URL('../../base/cordis.privacy.patch.yml', import.meta.url), 'utf8')) as Array<{ id?: string; config?: Record<string, unknown> }>
+  const exclusions = base.find(row => row.id === 'llm-pi-ai')?.config?.['excludedCatalogProviders']
+  expect(exclusions).toContain('deepseek')
+  return exclusions
+}
+
 describe('dsh-sdk-minimal bundle', () => {
   it('declares one standalone allowlisted tree with every row dependency', () => {
     const root = fileURLToPath(new URL('..', import.meta.url))
@@ -106,7 +114,7 @@ describe('dsh-sdk-minimal bundle', () => {
       { id: 'plugin-package-inventory-deepseek', disabled: true },
       { id: 'deepseek-auth', disabled: true },
       { id: 'llm-deepseek', disabled: true },
-      { insert: [{ id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai' }] },
+      { insert: [{ id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: { excludedCatalogProviders: baseExclusions() } }] },
     ])
     const base = parseEntryYaml(readFileSync(resolve(root, 'cordis.patch.yml'), 'utf8')) as Array<{
       insert?: { id?: string }[]

@@ -8,14 +8,18 @@
  * `desktop` starts the binary as the Tauri shell does, in an empty directory like an installed app. Its window can
  * also load remote content by itself, so its page must carry the policy that forbids that.
  *
+ * `headless` answers one message from a mock model on loopback, so work that starts with a conversation, such as
+ * session titles and telemetry, is included. A `DEEPSEEK_API_KEY` is set there, because one left in a user's
+ * environment must not turn anything on.
+ *
  * Usage: `bun scripts/verify-no-callouts.ts`, after `bun run build:binary`.
  */
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { SIDECAR_ARGS, SIDECAR_ENV } from './desktop-shell.ts'
+import { MOCK_REPLY, mockModelPatch, serveMockModel, SIDECAR_ARGS, SIDECAR_ENV } from './desktop-shell.ts'
 
 const root = resolve(import.meta.dir, '..')
 const binary = join(root, 'dist', process.platform === 'win32' ? 'dsh-bun.exe' : 'dsh-bun')
@@ -24,7 +28,7 @@ const OBSERVE_MS = 12_000
 const source = [process.execPath, join(root, 'apps/cli/src/bin.ts')]
 /**
  * Launch command of each profile that serves until stopped. The binary embeds only the `web` and `headless`
- * bundles, so the others run from source. `headless` needs a task and a model; `web` covers its `base` rows.
+ * bundles, so the others run from source.
  */
 const PROFILES: Record<string, string[]> = {
   'web': [binary, 'web', '--no-open', '--port', '0'],
@@ -69,22 +73,49 @@ async function pagePolicyFailure(output: string): Promise<string | undefined> {
   return undefined
 }
 
+/** Environment of a user who has never run the app, with every request sent to the recorder. */
+function freshEnv(home: string, proxyUrl: string): Record<string, string | undefined> {
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:DSH_|DEEPSEEK_|no_proxy$)/iu.test(key)))
+  return {
+    ...inherited, HOME: home, USERPROFILE: home, DSH_HOME: join(home, '.dsh'),
+    HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl, ALL_PROXY: proxyUrl,
+    http_proxy: proxyUrl, https_proxy: proxyUrl, all_proxy: proxyUrl,
+    NO_PROXY: 'localhost,127.0.0.1,::1',
+  }
+}
+
+/** Answer one message with the mock model and return the requests attempted besides those to the model. */
+async function observeMessage(): Promise<{ requests: string[]; failure?: string }> {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-no-callouts-'))
+  const proxy = await recordingProxy()
+  const model = serveMockModel()
+  try {
+    const patch = join(home, 'mock.patch.yml')
+    writeFileSync(patch, mockModelPatch(model.port ?? 0))
+    const child = Bun.spawn([binary, '--profile', 'headless', '--patch', patch, 'hello'], {
+      cwd: home, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: 60_000,
+      env: { ...freshEnv(home, proxy.url), MOCK_KEY: 'mock', DEEPSEEK_API_KEY: 'sk-not-a-real-key' },
+    })
+    const [output, log, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+    const answered = code === 0 && output.includes(MOCK_REPLY)
+    return { requests: proxy.requests, ...answered ? {} : { failure: `did not answer a message (exit ${String(code)}):\n${output}${log.slice(-2000)}` } }
+  } finally {
+    await model.stop(true)
+    proxy.close()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+}
+
 /** Boot one profile and return the requests it attempted, or why it did not stay up. */
 async function observe(name: string, command: string[]): Promise<{ requests: string[]; failure?: string }> {
   const desktop = name === 'desktop'
   const home = mkdtempSync(join(tmpdir(), 'dsh-no-callouts-'))
   const proxy = await recordingProxy()
-  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:DSH_|DEEPSEEK_|no_proxy$)/iu.test(key)))
   // A pipe that stays open keeps the stdio profiles serving.
   const child = Bun.spawn(command, {
     // Bun reads bunfig.toml, which turns off package auto-install, from the working directory.
     cwd: desktop ? home : root, stdin: 'pipe', stdout: desktop ? 'pipe' : 'ignore', stderr: 'pipe',
-    env: {
-      ...inherited, ...(desktop ? SIDECAR_ENV : {}), HOME: home, USERPROFILE: home, DSH_HOME: join(home, '.dsh'),
-      HTTP_PROXY: proxy.url, HTTPS_PROXY: proxy.url, ALL_PROXY: proxy.url,
-      http_proxy: proxy.url, https_proxy: proxy.url, all_proxy: proxy.url,
-      NO_PROXY: 'localhost,127.0.0.1,::1',
-    },
+    env: { ...freshEnv(home, proxy.url), ...(desktop ? SIDECAR_ENV : {}) },
   })
   const stderr = new Response(child.stderr).text()
   let output = ''
@@ -130,7 +161,10 @@ if (!existsSync(binary)) {
   process.exit(1)
 }
 await checkRecorder()
-const results = await Promise.all(Object.entries(PROFILES).map(async ([name, command]) => ({ name, ...await observe(name, command) })))
+const results = await Promise.all([
+  ...Object.entries(PROFILES).map(async ([name, command]) => ({ name, ...await observe(name, command) })),
+  observeMessage().then(result => ({ name: 'headless', ...result })),
+])
 let failed = false
 for (const { name, requests, failure } of results) {
   if (failure !== undefined) console.error(`[-] ${name}: ${failure}`)

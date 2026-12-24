@@ -41,6 +41,8 @@ kind: "package-reference"
 
 页面顶部的**默认模型**用于新会话。保存第一个端点时会一并设置。
 
+**辅助模型**用于生成会话标题等小任务。在你选择其他模型之前，它使用会话自己的模型；选择之后，该模型的端点会收到这些任务所需的文本。如果 `cordis.patch.yml` 为 [`auxiliary-model`](../../llm/auxiliary-model/README.zh.md) 行列出了候选模型，则显示**自动**。
+
 **移除**会删除端点以及为它填写的密钥。如果密钥保存在并非由本页选定的名称下，则会保留，因为其他功能可能正在使用它。
 
 -----
@@ -53,7 +55,7 @@ kind: "package-reference"
 
 宿主半侧是一个空的 `apply`，只为让本包占一条 Loader 行。浏览器半侧以 id `models` 注册进 `settings.section`，`ui-settings-models` 也使用该 id，因此一个组合只启用两者之一。它还注册 `settings.onboarding` 步骤 `model-endpoint`；已保存端点、已有可用模型、设置只读或读取失败时，该步骤直接完成，不显示任何内容。
 
-端点是 `llm-pi-ai` 命名空间 `providers` 字典中的条目。页面逐字段写入，因此请求头、超时等未显示的字段在编辑后保持不变。默认模型是 `agent-default-model` 命名空间。
+端点是 `llm-pi-ai` 命名空间 `providers` 字典中的条目。页面逐字段写入，因此请求头、超时等未显示的字段在编辑后保持不变。默认模型是 `agent-default-model` 命名空间，辅助模型是 `auxiliary-model` 命名空间。选择辅助模型会清除其推理强度，因为新模型可能不提供该强度。
 
 保存时依次写入密钥、端点和默认模型。密钥最先写入，端点因此不会在没有密钥时变为可选。如果后面的步骤被拒绝，表单保持打开，再次保存会继续处理同一个端点。端点写入携带打开表单时的设置修订号，因此别处的更改会先报告，再被覆盖。
 
@@ -86,6 +88,7 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 
 - **两个托管服务**——已安装目录中的其他提供方在 `cordis.patch.yml` 中配置，之后会出现在本页供编辑。
+- **所有任务共用一个辅助模型**——单个任务的模型和辅助模型的推理强度在 `cordis.patch.yml` 中设置。
 - **中英文文案**——其他界面语言显示英文。
 - **固定的推理强度**——开关提供 low、medium 和 high；其他强度在 `cordis.patch.yml` 中配置，不改动开关时保持不变。
 

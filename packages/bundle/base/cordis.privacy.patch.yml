@@ -73,6 +73,13 @@
     provider: ''
     model: ''
 
+# Titles and other small tasks use the conversation's model. The default candidates are
+# the two DeepSeek routes, which would take these requests from every other model's
+# conversations as soon as one of the routes is enabled.
+- id: auxiliary-model
+  config:
+    candidates: []
+
 # Search without DeepSeek: a query goes to DuckDuckGo when a search runs, or to
 # Parallel, Exa, Firecrawl, or Keenable when DuckDuckGo refuses or is busy.
 # The pin keeps search working when another provider is installed. A patch replaces

@@ -63,6 +63,7 @@ Config overrides:
     - `zai-coding-cn`
 
 - `agent-default-model`: empty `provider` and `model`, so no DeepSeek model is preselected.
+- `auxiliary-model`: `candidates: []`, so session titles and other small tasks use the conversation's model. The default candidates are the two DeepSeek routes: with one of them enabled, titles of conversations on every other model would go to DeepSeek too.
 - `web`: `searchProvider: duckduckgo`, with the base row's `fetchProvider: http` repeated because a patch replaces the whole config.
 
 Added row:
@@ -92,7 +93,7 @@ Config overrides:
 
 Added row:
 
-- `ui-settings-endpoints` ([`dsh-client-ui-settings-endpoints`](packages/client/ui-settings-endpoints/README.md)): the Models page of this branch. It connects OpenAI, Anthropic, and compatible endpoints and sets the default model. On first run, a prompt that names no other vendor leads to it. The page contacts a server only for **Fetch models**, at the address in the form.
+- `ui-settings-endpoints` ([`dsh-client-ui-settings-endpoints`](packages/client/ui-settings-endpoints/README.md)): the Models page of this branch. It connects OpenAI, Anthropic, and compatible endpoints and sets the default and auxiliary models. On first run, a prompt that names no other vendor leads to it. The page contacts a server only for **Fetch models**, at the address in the form.
 
 The two Models pages share one place in Settings. To use the official page, enable `ui-settings-models` and disable `ui-settings-endpoints` in a later patch layer:
 
@@ -110,7 +111,7 @@ The two Models pages share one place in Settings. To use the official page, enab
 `sdk-minimal` does not layer over `dsh-base`, so it carries its own overrides:
 
 - Disables the 3 telemetry/extension rows `deepseek-llm-api-extensions`, `session-log-deepseek`, and `plugin-package-inventory-deepseek`.
-- Disables `deepseek-auth` and `llm-deepseek`, and adds `llm-pi-ai` in their place.
+- Disables `deepseek-auth` and `llm-deepseek`, and adds `llm-pi-ai` in their place, with the same `excludedCatalogProviders` as the base layer.
 
 It has no web tools, so no search provider applies.
 
@@ -191,7 +192,11 @@ The desktop app runs the `web` profile in its own window, so every web override 
 
 ## Checking for Outbound Requests
 
-The privacy layers are a denylist: a plugin added by an upstream sync is on until a layer disables it. After `bun run build:binary`, `bun run test:no-callouts` boots `web` from the binary, once as `dsh web` and once as the desktop app starts it, and `acp`, `sdk`, `sdk-preset`, and `sdk-minimal` from source behind a recording proxy; CI runs it on every platform. It covers the first 12 seconds after boot, and does not see connections that ignore the proxy variables, requests that need user interaction, or requests made by the page. For the desktop start it also checks that the page policy is sent.
+The privacy layers are a denylist: a plugin added by an upstream sync is on until a layer disables it. Two checks cover this.
+
+`bun run test:enabled-plugins` needs no build. It compares the plugins that every shipped profile enables, and the enabled plugins whose configuration or source names a DeepSeek or China-hosted service, with the reviewed list in `scripts/enabled-plugins.baseline.json`. Anything new fails until someone disables it or accepts it with `--update`. It reads each plugin's own package, not the packages that one imports.
+
+After `bun run build:binary`, `bun run test:no-callouts` boots `web` from the binary, once as `dsh web` and once as the desktop app starts it, and `acp`, `sdk`, `sdk-preset`, and `sdk-minimal` from source behind a recording proxy; CI runs it on every platform. It also answers one message in `headless` with a mock model and a `DEEPSEEK_API_KEY` in the environment. It covers the first 12 seconds after boot and that one message, and does not see connections that ignore the proxy variables, requests that need user interaction, or requests made by the page. For the desktop start it also checks that the page policy is sent.
 
 Run source commands from the repository root: Bun reads `bunfig.toml` from the working directory, so a source run started elsewhere can query npm.
 
@@ -319,9 +324,9 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 
 | Category | File | Summary |
 | --- | --- | --- |
-| Privacy overlays | `packages/bundle/base/cordis.privacy.patch.yml` | Disables 12 rows; clears registries/CDNs; sets 17 `excludedCatalogProviders`; clears the default model; selects DuckDuckGo search |
+| Privacy overlays | `packages/bundle/base/cordis.privacy.patch.yml` | Disables 12 rows; clears registries/CDNs; sets 17 `excludedCatalogProviders`; clears the default model and the DeepSeek auxiliary candidates; selects DuckDuckGo search |
 | Privacy overlays | `packages/bundle/web-app/cordis.privacy.patch.yml` | Disables 9 UI/telemetry rows, including the official Models page; adds `ui-settings-endpoints`; disables registry probing; sets the desktop page policy |
-| Privacy overlays | `packages/bundle/sdk-minimal/cordis.privacy.patch.yml` | Disables 3 telemetry/extension rows; replaces `llm-deepseek` with `llm-pi-ai` |
+| Privacy overlays | `packages/bundle/sdk-minimal/cordis.privacy.patch.yml` | Disables 3 telemetry/extension rows; replaces `llm-deepseek` with `llm-pi-ai` and its 17 excluded providers |
 | Privacy overlays | `packages/bundle/acp-app/cordis.privacy.patch.yml` | Clears the pinned DeepSeek route |
 | Privacy overlays | `packages/bundle/sdk-app/cordis.privacy.patch.yml` | Disables `plugin-recommendations` |
 | Presets | `packages/bundle/{web-app,sdk-preset}/presets/{chat,cordis}.patch.yml` | Neutral persona lines |
@@ -362,8 +367,10 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 | Bundles & packaging | `apps/cli/package.json` | Removes the 8 moved on-demand bundle dependencies |
 | Build & constraints | `scripts/excluded-assets.ts` | Lists the on-demand, connector, IM, and external-calling experimental packages left out by `package-builtin-assets.ts` and `build-sidecar.ts` |
 | Build & constraints | `bunfig.toml` | Turns off Bun's package auto-install, which queried npm during source runs |
-| Build & constraints | `scripts/verify-no-callouts.ts` | `bun run test:no-callouts`: boots each profile and fails on any outbound request |
-| Build & constraints | `.github/workflows/ci.yml` | Runs `test:no-callouts` on every platform |
+| Build & constraints | `scripts/verify-no-callouts.ts` | `bun run test:no-callouts`: boots each profile, answers one message, and fails on any outbound request |
+| Build & constraints | `scripts/verify-enabled-plugins.ts`, `scripts/enabled-plugins.baseline.json` | `bun run test:enabled-plugins`: fails on an enabled plugin or vendor reference nobody has reviewed |
+| Build & constraints | `scripts/verify-fixes.ts` | Removed: it posted to `platform.deepseek.com` and nothing ran it |
+| Build & constraints | `.github/workflows/ci.yml` | Runs `test:no-callouts` on every platform and `test:enabled-plugins` on Linux |
 | Build & constraints | `.github/workflows/plugin-compat-publish.yml` | Skips publishing outside the upstream repository |
 | Build & constraints | `scripts/check-workspace-constraints.ts` | Allowlists `cordis.privacy.patch.yml` for `@deepseek-ai/dsh-desktop-host` |
 | Tests | `packages/bundle/base/tests/base.spec.ts` | Verifies base privacy overlay defaults |

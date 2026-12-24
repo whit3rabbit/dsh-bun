@@ -216,7 +216,8 @@ The port keeps the [Cordis kernel and plugin interfaces](docs/architecture.md).
 | `bun run check:types` | Run `bun check` on host and client sources. New diagnostics above the per-file baseline fail the check. |
 | `bun run test:boot` | Start Cordis and Elysia and test the login token and authenticated page. |
 | `bun run test:plugins` | Refresh the [plugin compatibility report](https://github.com/whit3rabbit/dsh-bun/blob/privacy/docs/PLUGIN_COMPATIBILITY.md). |
-| `bun run test:no-callouts` | After the binary build, observe six profiles (including desktop) for 12 seconds each. The check only sees requests that use the recording proxy and verifies the desktop page policy. |
+| `bun run test:enabled-plugins` | Fail when a profile enables a plugin, or an enabled plugin names a DeepSeek or China-hosted service, that nobody has reviewed. Needs no build. |
+| `bun run test:no-callouts` | After the binary build, observe six profiles (including desktop) for 12 seconds each and answer one message with a mock model. The check only sees requests that use the recording proxy and verifies the desktop page policy. |
 | `bun run benchmark` | Measure the local build after `build:binary`. |
 
 To reproduce the Windows comparison, use DSH 0.3.0-rc.5, Bun 1.5.0 and Node.js 26.13.0. Run these commands from the repository root. Run each benchmark twice and record both the DSH and runtime versions.

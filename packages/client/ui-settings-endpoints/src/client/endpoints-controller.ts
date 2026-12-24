@@ -10,8 +10,8 @@ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
-  DEFAULT_MODEL_NS, ENDPOINTS_NS, HOSTED_SERVICES, UNKNOWN_CONTEXT_WINDOW,
-  defaultModelEdits, describeModels, endpointEdits, hostOf, keyRefFor, normalizeBaseURL, problemsOf, routeIdFor,
+  AUXILIARY_NS, DEFAULT_MODEL_NS, ENDPOINTS_NS, HOSTED_SERVICES, UNKNOWN_CONTEXT_WINDOW,
+  auxiliaryModelEdits, defaultModelEdits, describeModels, endpointEdits, hostOf, keyRefFor, normalizeBaseURL, problemsOf, routeIdFor,
   type EndpointDraft, type EndpointModel, type EndpointProblem, type EndpointService,
 } from './endpoint.ts'
 
@@ -37,6 +37,21 @@ export interface SelectableEndpoint {
   readonly id: string
   readonly name: string
   readonly models: readonly { readonly id: string; readonly name: string }[]
+}
+
+/** A chosen provider and model; `usable` is false when no endpoint offers it. */
+export interface ModelChoice {
+  readonly provider: string
+  readonly model: string
+  readonly usable: boolean
+}
+
+/** The model shared by session titles and other small tasks. */
+export interface AuxiliaryModelState {
+  /** Pinned model; absent while the choice is automatic. */
+  readonly chosen: ModelChoice | undefined
+  /** Whether the automatic choice is the conversation's own model, rather than a candidate set in configuration. */
+  readonly followsConversation: boolean
 }
 
 /** The open form. */
@@ -71,10 +86,14 @@ export interface EndpointsState {
   /** Hosted services without a saved endpoint. */
   readonly available: readonly string[]
   readonly selectable: readonly SelectableEndpoint[]
-  /** Default for new sessions; `usable` is false when no endpoint offers it. */
-  readonly defaultModel: { readonly provider: string; readonly model: string; readonly usable: boolean }
+  /** Default for new sessions. */
+  readonly defaultModel: ModelChoice
   /** Refusal of the last default-model change. */
   readonly defaultError: string | undefined
+  /** Absent when the profile has no auxiliary model service. */
+  readonly auxiliary: AuxiliaryModelState | undefined
+  /** Refusal of the last auxiliary-model change. */
+  readonly auxiliaryError: string | undefined
   readonly form: EndpointForm | undefined
   readonly removal: { readonly row: EndpointRow; readonly busy: boolean; readonly error: string | undefined } | undefined
 }
@@ -103,6 +122,8 @@ export interface EndpointsActions {
   readonly save: () => void
   /** Make a model the default for new sessions. */
   readonly setDefault: (provider: string, model: string) => void
+  /** Pin the auxiliary model, or make the choice automatic when none is given. */
+  readonly setAuxiliary: (route?: { readonly provider: string; readonly model: string }) => void
   /** Ask to remove an endpoint. */
   readonly askRemove: (row: EndpointRow) => void
   /** Dismiss the removal question. */
@@ -116,7 +137,8 @@ const DESCRIBE_LIMIT = 64
 
 const EMPTY_STATE: EndpointsState = {
   status: 'idle', error: undefined, writable: false, endpoints: [], available: [], selectable: [],
-  defaultModel: { provider: '', model: '', usable: false }, defaultError: undefined, form: undefined, removal: undefined,
+  defaultModel: { provider: '', model: '', usable: false }, defaultError: undefined,
+  auxiliary: undefined, auxiliaryError: undefined, form: undefined, removal: undefined,
 }
 
 /** The named member of a plain object, or undefined. */
@@ -214,17 +236,24 @@ export class EndpointsController {
         error: entry.error,
       }
     })
-    const { default: selection, groups } = catalog.value
+    const { default: selection, groups, auxiliaryAutomatic } = catalog.value
+    const choice = (provider: string, model: string): ModelChoice => ({
+      provider, model, usable: groups.some(group => group.id === provider && group.models.some(item => item.id === model)),
+    })
+    const auxiliaryRow = mirrored.view.namespaces.find(namespace => namespace.ns === AUXILIARY_NS)
+    const pinned = memberOf(auxiliaryRow?.value, 'model')
+    const pinnedProvider = text(memberOf(pinned, 'provider'))
+    const pinnedModel = text(memberOf(pinned, 'model'))
     return {
       writable: mirrored.view.writable && row !== undefined,
       endpoints,
       available: HOSTED_SERVICES.filter(service => directory.value.some(entry => entry.provider === service)
         && !endpoints.some(endpoint => endpoint.id === service)),
       selectable: groups,
-      defaultModel: {
-        provider: selection.provider,
-        model: selection.model,
-        usable: groups.some(group => group.id === selection.provider && group.models.some(model => model.id === selection.model)),
+      defaultModel: choice(selection.provider, selection.model),
+      auxiliary: auxiliaryRow === undefined ? undefined : {
+        chosen: pinnedProvider === undefined || pinnedModel === undefined ? undefined : choice(pinnedProvider, pinnedModel),
+        followsConversation: auxiliaryAutomatic === 'primary',
       },
     }
   }
@@ -261,6 +290,7 @@ export class EndpointsController {
       },
       save: () => { void this.save() },
       setDefault: (provider, model) => { void this.setDefault(provider, model) },
+      setAuxiliary: (route) => { void this.setAuxiliary(route) },
       askRemove: (row) => { this.patch({ removal: { row, busy: false, error: undefined } }) },
       cancelRemove: () => { if (this.store.getSnapshot().removal?.busy !== true) this.patch({ removal: undefined }) },
       confirmRemove: () => { void this.confirmRemove() },
@@ -423,6 +453,14 @@ export class EndpointsController {
     this.patch({ defaultError: undefined })
     const failure = await this.writeDefault(provider, model)
     if (failure !== undefined) this.patch({ defaultError: failure.message })
+    await this.load()
+  }
+
+  private async setAuxiliary(route: { readonly provider: string; readonly model: string } | undefined): Promise<void> {
+    this.patch({ auxiliaryError: undefined })
+    const written = await this.ctx.remote.settings.mutate(AUXILIARY_NS, auxiliaryModelEdits(route), undefined)
+    if (written.ok) this.settings.acceptView(written.value)
+    else this.patch({ auxiliaryError: written.error.message })
     await this.load()
   }
 

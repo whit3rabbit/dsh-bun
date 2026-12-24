@@ -218,7 +218,8 @@ bun run build:binary
 | `bun run check:types` | 对主机和客户端源码运行 `bun check`。诊断数量超过各文件基线时检查失败。 |
 | `bun run test:boot` | 启动 Cordis 和 Elysia，测试登录令牌和验证后的页面。 |
 | `bun run test:plugins` | 更新[插件兼容性报告](https://github.com/whit3rabbit/dsh-bun/blob/privacy/docs/PLUGIN_COMPATIBILITY.md)。 |
-| `bun run test:no-callouts` | 构建后观察六个配置（含桌面端），每个观察 12 秒。检查只能看到经记录代理发送的请求，并验证桌面端页面策略。 |
+| `bun run test:enabled-plugins` | 如果某个配置启用了未经审核的插件，或已启用的插件引用了未经审核的 DeepSeek 或中国托管服务，则检查失败。无需构建。 |
+| `bun run test:no-callouts` | 构建后观察六个配置（含桌面端），每个观察 12 秒，并用模拟模型回答一条消息。检查只能看到经记录代理发送的请求，并验证桌面端页面策略。 |
 | `bun run benchmark` | 在 `build:binary` 后测量本地构建。 |
 
 复现 Windows 对比时，请使用 DSH 0.3.0-rc.5、Bun 1.5.0 和 Node.js 26.13.0。在仓库根目录运行以下命令。每个基准测试运行两次，同时记录 DSH 版本和运行时版本。

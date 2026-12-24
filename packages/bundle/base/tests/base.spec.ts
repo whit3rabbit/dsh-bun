@@ -110,6 +110,7 @@ describe('dsh-base bundle', () => {
         },
       },
       { id: 'agent-default-model', config: { provider: '', model: '' } },
+      { id: 'auxiliary-model', config: { candidates: [] } },
       { id: 'web', config: { searchProvider: 'duckduckgo', fetchProvider: 'http' } },
       { insert: [{ id: 'web-search-keyless', name: '@deepseek-ai/dsh-web-search-keyless' }] },
     ])

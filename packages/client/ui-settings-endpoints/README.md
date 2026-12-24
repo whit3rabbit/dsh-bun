@@ -41,6 +41,8 @@ Each model of a compatible endpoint has a context window, a maximum output, and 
 
 **Default model** at the top of the page applies to new sessions. The first endpoint sets it on save.
 
+**Auxiliary model** writes session titles and does other small tasks. It follows the conversation's model until you choose another one; the endpoint of a chosen model then receives the text those tasks need. **Automatic** appears instead when `cordis.patch.yml` lists candidates for the [`auxiliary-model`](../../llm/auxiliary-model/README.md) row.
+
 **Remove** deletes the endpoint and the key entered for it. A key stored under a name this page did not choose stays, because another feature may use it.
 
 -----
@@ -53,7 +55,7 @@ Each model of a compatible endpoint has a context window, a maximum output, and 
 
 The Host half is an empty `apply`, present only so the package holds a Loader row. The browser half registers into `settings.section` under the id `models`, which `ui-settings-models` also uses, so a composition enables one of the two. It also registers the `settings.onboarding` step `model-endpoint`, which completes without showing anything once an endpoint is saved, a model is available, settings are read-only, or the read fails.
 
-Endpoints are entries of the `llm-pi-ai` namespace's `providers` dictionary. The page writes individual fields, so headers, timeouts, and other fields it does not show survive an edit. The default model is the `agent-default-model` namespace.
+Endpoints are entries of the `llm-pi-ai` namespace's `providers` dictionary. The page writes individual fields, so headers, timeouts, and other fields it does not show survive an edit. The default model is the `agent-default-model` namespace, and the auxiliary model is the `auxiliary-model` namespace. Choosing an auxiliary model clears its reasoning effort, because the new model may not offer that level.
 
 A save stores the key, then the endpoint, then the default model. The key goes first so that an endpoint never becomes selectable without one. If a later step is refused, the form stays open and a second save continues with the same endpoint. The endpoint write names the settings revision the form was opened at, so a change made elsewhere is reported before it is overwritten.
 
@@ -86,6 +88,7 @@ None; this package neither assembles nor sends a provider request.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Two hosted services** — other providers in the installed catalog are configured in `cordis.patch.yml` and then appear here for editing.
+- **One auxiliary model for every task** — the model of a single task and the auxiliary reasoning effort are set in `cordis.patch.yml`.
 - **English and Chinese copy** — other interface languages show English.
 - **Fixed reasoning levels** — the switch offers low, medium, and high; other levels are configured in `cordis.patch.yml` and are kept while the switch is untouched.
 
