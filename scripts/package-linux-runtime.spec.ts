@@ -14,7 +14,6 @@ beforeEach(() => {
     ...['darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-x64'].map(name => `node-pty/prebuilds/${name}/pty.node`),
     ...['colour', 'sharp-linux-x64', 'sharp-libvips-linux-x64', 'sharp-linuxmusl-x64', 'sharp-libvips-linuxmusl-x64'].map(name => `@img/${name}/package.json`),
     ...['linux_x64', 'musl_x64'].map(name => `@koromix/koffi-linux-x64/${name}/koffi.node`),
-    '@deepseek-ai/libreoffice-kit-linux-x64-glibc/bin/dsoffice',
     ...['glibc/system.node', 'musl/system.node', 'landlock-run'].map(name => `@deepseek-ai/node-addon-system-linux-x64/bin/${name}`),
   ]) {
     mkdirSync(dirname(join(modules, file)), { recursive: true })

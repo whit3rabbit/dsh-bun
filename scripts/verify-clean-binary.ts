@@ -285,7 +285,7 @@ async function verifyOffice(executable: string): Promise<string> {
   const engine = readdirSync(packages).find(name => name.startsWith(`libreoffice-kit-${platform()}-`))
   if (engine === undefined) throw new Error('The office engine is not beside the executable')
   for (const notice of [
-    'libreoffice-kit/LICENSE', 'libreoffice-kit/NOTICE', 'libreoffice-kit/frame-forwarding/LICENSE',
+    'libreoffice-kit/LICENSE', 'libreoffice-kit/NOTICE', 'libreoffice-kit/THIRD-PARTY-NOTICES.txt', 'libreoffice-kit/frame-forwarding/LICENSE',
     `${engine}/licenses/LibreOffice-MPL-2.0.txt`, `${engine}/licenses/LibreOffice-third-party.html`, `${engine}/sources/core-source.json`,
   ]) if (!existsSync(join(packages, notice))) throw new Error(`The office engine ships without ${notice}`)
 
