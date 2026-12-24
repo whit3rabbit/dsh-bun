@@ -230,7 +230,7 @@ bun run benchmark:upstream
 
 [CI](.github/workflows/ci.yml) 构建一次客户端和 Web 界面，随后由 `build:binary:prebuilt` 复用。[同步工作流](.github/workflows/upstream-sync.yml) 检查上游发行版并发起从 master 到 privacy 的合并请求。
 
-编译后的可执行文件可以运行 PTC 程序。工作流工具使用同一运行时，但尚未在可执行文件中测试。
+编译后的可执行文件可以运行 PTC 程序。
 
 </details>
 

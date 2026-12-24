@@ -242,6 +242,63 @@ function updateTauriVersion(dshVersion: string | undefined): void {
   writeFileSync(confPath, JSON.stringify(conf, null, 2) + '\n', 'utf8')
 }
 
+const UPSTREAM_GUARD = "github.repository == 'deepseek-ai/deepseek-harness'"
+
+/** Restrict one job's `if` value to the upstream repository, keeping a YAML anchor, quotes and `${{ }}`. */
+function guardCondition(value: string): string {
+  const match = /^(&\S+\s+)?(.*)$/su.exec(value.trim())
+  const anchor = match?.[1] ?? ''
+  let condition = (match?.[2] ?? '').trim()
+  condition = /^"(.*)"$/su.exec(condition)?.[1] ?? condition
+  condition = (/^\$\{\{(.*)\}\}$/su.exec(condition)?.[1] ?? condition).trim()
+  return `${anchor}\${{ ${UPSTREAM_GUARD} && (${condition}) }}`
+}
+
+/**
+ * Add the upstream-only guard to every job of an inherited workflow that starts by itself.
+ *
+ * Taking upstream's version of a conflicted workflow drops the fork's guards, and new workflows never had them.
+ * Without a guard, this repository queues jobs for runners and secrets that only upstream has.
+ */
+function guardUpstreamWorkflow(file: string): boolean {
+  const lines = readFileSync(file, 'utf8').split('\n')
+  const jobsLine = lines.indexOf('jobs:')
+  if (jobsLine < 0) return false
+  const triggers = lines.slice(0, jobsLine).join('\n')
+  const startsByItself = /^ {2}(?:push|pull_request\w*|issues|issue_comment|schedule|workflow_run):/mu.test(triggers)
+  if (!startsByItself) return false
+  const out = lines.slice(0, jobsLine + 1)
+  let changed = false
+  for (let i = jobsLine + 1; i < lines.length;) {
+    let end = i + 1
+    if (!/^ {2}[\w-]+:\s*(?:#.*)?$/u.test(lines[i] ?? '')) {
+      out.push(lines[i++] ?? '')
+      continue
+    }
+    while (end < lines.length && !/^ {0,2}[^\s#]/u.test(lines[end] ?? '')) end++
+    const job = lines.slice(i, end)
+    i = end
+    const at = job.findIndex(line => /^ {4}if:/u.test(line))
+    if (at < 0) {
+      job.splice(1, 0, `    if: ${UPSTREAM_GUARD}`)
+    } else {
+      let until = at + 1
+      while (/^ {6,}\S/u.test(job[until] ?? '')) until++
+      const text = job.slice(at, until).join(' ')
+      if (text.includes('github.repository ==') || /if:\s*\*/u.test(text)) {
+        out.push(...job)
+        continue
+      }
+      const value = text.replace(/^ {4}if:\s*/u, '').replace(/^>-?\s+/u, '').replace(/\s+/gu, ' ')
+      job.splice(at, until - at, `    if: ${guardCondition(value)}`)
+    }
+    changed = true
+    out.push(...job)
+  }
+  if (changed) writeFileSync(file, out.join('\n'), 'utf8')
+  return changed
+}
+
 function listUnmergedWithStatus(): Array<{ status: string; file: string }> {
   const out = git(['status', '--porcelain'], true)
   if (!out) return []
@@ -315,6 +372,14 @@ function main(): void {
   if (theirsFiles.length > 0) {
     git(['checkout', '--theirs', '--', ...theirsFiles])
     git(['add', '--', ...theirsFiles])
+  }
+  const addedWorkflows = git(['diff', '--cached', '--name-only', '--diff-filter=A', '--', '.github/workflows'], true)
+  const inherited = [...theirsFiles, ...addedWorkflows.split('\n')].filter(file => file.startsWith('.github/workflows/'))
+  for (const file of inherited) {
+    if (guardUpstreamWorkflow(file)) {
+      git(['add', '--', file])
+      console.log(`Limited ${file} to the upstream repository`)
+    }
   }
   if (removeFiles.length > 0) {
     git(['rm', '-f', '--', ...removeFiles])

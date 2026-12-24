@@ -77,7 +77,6 @@ const extraPlugins = [
   '@deepseek-ai/dsh-web-app/startup',
   '@deepseek-ai/dsh-web',
   '@deepseek-ai/dsh-web-app',
-  '@deepseek-ai/dsh-workflow-ptc',
   // The MCP client is a runtime dependency of the MCP manager rather than a
   // profile row, so no profile template names it; the standalone binary still
   // loads it from the embedded registry.

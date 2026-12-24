@@ -31,7 +31,7 @@ const NS = 'settings.endpoints'
 
 /** Required services (cordis fiber inject). */
 export const inject = [
-  'slots', 'locale', 'remote', 'remote.credentials', 'remote.llm', 'remote.settings', 'remote.models', 'configForms',
+  'slots', 'locale', 'remote', 'remote:credentials', 'remote:llm', 'remote:settings', 'remote:models', 'configForms',
 ]
 
 /**

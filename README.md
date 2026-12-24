@@ -228,7 +228,7 @@ bun run benchmark:upstream
 
 [CI](.github/workflows/ci.yml) builds the client and Web UI once, then reuses them with `build:binary:prebuilt`. The [sync workflow](.github/workflows/upstream-sync.yml) checks upstream releases and proposes merges from master into privacy.
 
-The compiled executable runs PTC programs. The workflow tool uses the same runtime but has not been tested in the executable.
+The compiled executable runs PTC programs.
 
 </details>
 
