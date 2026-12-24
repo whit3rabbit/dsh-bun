@@ -1,0 +1,6 @@
+# Rows this edition adds to the upstream Web composition, kept apart so an upstream sync leaves them alone.
+
+# A person can point plugin installs at their own npm registry.
+- insert:
+    - id: ui-settings-plugin-registry
+      name: '@deepseek-ai/dsh-client-ui-settings-plugin-registry'

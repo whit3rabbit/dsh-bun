@@ -63,6 +63,7 @@ kind: "package-bundle"
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- **本版本仅支持云端识别** — [`cordis.bun.patch.yml`](cordis.bun.patch.yml) 关闭本地识别器，因为它以独立进程运行包内文件，而编译后的可执行文件没有这些文件。上文关于本地识别的说明，仅适用于具备这些文件、且由 profile 补丁重新开启 `speech-to-text-sensevoice` 的安装。
 - 此 Bundle 提供一个云端识别器和一个本地识别器。额外 Provider 使用不同 id 注册到同一服务。Bundle 不增加模型工具或修改智能体循环。
 - 安装 dsh 时会一并安装 `sherpa-onnx-node` 及其平台原生运行时（含 ONNX Runtime），即使此 Bundle 处于禁用状态。运行时的磁盘占用和下载量独立于“下载并准备”所下载的模型；原生包体积随平台和版本变化。
 

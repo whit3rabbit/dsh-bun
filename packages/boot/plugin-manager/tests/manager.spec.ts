@@ -1,10 +1,10 @@
 /** Persistent manager behavior through a real profile Include and Loader. */
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { Socket } from 'node:net'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execa } from 'execa'
@@ -16,7 +16,7 @@ import {
   type ProfileContext, type RuntimeResolution,
 } from '@deepseek-ai/dsh-app-boot'
 import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG } from '@deepseek-ai/dsh-official-bundles'
-import PluginManager, { type Config, type PluginChange, type PluginInstallLogChunk, type PluginInstallProgress, type PluginInstallRequestId } from '../src/index.ts'
+import PluginManager, { type BundleInfo, type PluginChange, type PluginInstallLogChunk, type PluginInstallProgress, type PluginInstallRequestId } from '../src/index.ts'
 import type { PluginEntryId, PluginOperation } from '../src/types.ts'
 import Hmr from '@deepseek-ai/dsh-hmr'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
@@ -47,7 +47,7 @@ let restoreGitCommandLineConfig: () => void
 beforeAll(() => { restoreGitCommandLineConfig = isolateGitCommandLineConfig() })
 afterAll(() => { restoreGitCommandLineConfig() })
 
-async function fixture(reload: 'live' | 'startup' = 'live', overlay = false, prepare?: (ctx: Context) => void, config: Config = {}, packageManager?: ProfileContext['packageManager'], prepareFiles?: (dir: string) => void, sourceInstallation = false) {
+async function fixture(reload: 'live' | 'startup' = 'live', overlay = false, prepare?: (ctx: Context) => void, config: Parameters<typeof PluginManager.Config>[0] = {}, packageManager?: ProfileContext['packageManager'], prepareFiles?: (dir: string) => void, sourceInstallation = false) {
   const temporaryHome = mkdtempSync(join(tmpdir(), 'plugin-manager-'))
   let owner: Context | undefined
   onTestFinished(async () => { await owner?.fiber.dispose(); rmSync(temporaryHome, { recursive: true, force: true }) })
@@ -106,6 +106,11 @@ async function fixture(reload: 'live' | 'startup' = 'live', overlay = false, pre
     await ctx.hmr.runExclusive(async () => {})
   }
   return { ctx, dir, manager: ctx.pluginManager, bundle, profile, stopHmr, overlayPath, connection, gitConnection }
+}
+
+/** The listed bundles that come from the fixture: neither offered for download nor embedded in the executable. */
+function profileOwn(bundles: BundleInfo[]): BundleInfo[] {
+  return bundles.filter(bundle => bundle.installTarget === undefined && !OPTIONAL_BUNDLES.some(name => name === bundle.name))
 }
 
 it.each(['live', 'startup'] as const)('refuses an unsupported bundle before saving or applying it with %s reload', async (reload) => {
@@ -431,7 +436,7 @@ it('lists bundle versions and current-profile plugin targets', async () => {
   const plugins = await manager.listPlugins()
   expect(plugins.find(row => row.entryId === 'include:managed')).toMatchObject({ patchId: 'managed', enabled: true })
   expect(plugins.find(row => row.entryId === 'include:manager')?.readOnlyReason).toBe('management-required')
-  expect((await manager.listBundles()).filter(bundle => bundle.installTarget === undefined)).toEqual([
+  expect(profileOwn(await manager.listBundles())).toEqual([
     {
       name: 'core', version: '1.0.0', enabled: true, installed: false, official: false, availability: 'profile', optional: false, removable: false, readOnlyReason: 'management-required',
       meta: { title: 'core' },
@@ -1054,10 +1059,10 @@ it('reports a selected plain dependency as a problem, omits an unselected one, a
   writeFileSync(join(dir, 'node_modules', 'core', 'package.json'), '{"name":"core","dsh":{"bundle":{"patch":"./cordis.patch.yml"}}}')
   expect((await manager.listBundles())[0]?.version).toBeUndefined()
   writeFileSync(join(dir, 'package.json'), '{}')
-  expect((await manager.listBundles()).filter(bundle => bundle.installTarget === undefined)).toEqual([])
+  expect(profileOwn(await manager.listBundles())).toEqual([])
   expect(await manager.setBundleEnabled('unknown', false)).toMatchObject({ application: 'failed' })
   writeFileSync(profile.installAnchor, '{"dependencies":{"missing-builtin":"1"}}')
-  expect((await manager.listBundles()).filter(bundle => bundle.installTarget === undefined)).toEqual([])
+  expect(profileOwn(await manager.listBundles())).toEqual([])
 })
 
 it('refuses management bundle disablement and permits repeated bundle selections', async () => {
@@ -1785,8 +1790,31 @@ it('answers the configured registries in pnpm\'s comparison form with what pnpm 
   expect(await (await fixture()).manager.registries()).toEqual({ registry: null, fallbackRegistries: [MIRROR], resolved: OFFICIAL })
   const { manager } = await fixture(undefined, false, undefined, { registry: 'https://NPM.corp.example', fallbackRegistries: [] })
   expect(await manager.registries()).toEqual({ registry: 'https://npm.corp.example/', fallbackRegistries: [], resolved: OFFICIAL })
+  const named = await fixture(undefined, false, undefined, { registry: 'https://npm.corp.example/', fallbackRegistries: [MIRROR] })
+  expect(await named.manager.registries()).toMatchObject({ fallbackRegistries: [MIRROR] })
   expect(() => PluginManager.Config({ registry: 'npm.corp.example' })).toThrow()
   expect(() => PluginManager.Config({ fallbackRegistries: ['ftp://npm.corp.example/'] })).toThrow()
+})
+
+it('asks a registry changed in Settings without being mounted again, and no public one after it', async () => {
+  const { ctx, manager } = await fixture(undefined, false, undefined, { registry: 'https://npm.old.example/' })
+  const install = vi.spyOn(operations, 'runProfilePnpm').mockResolvedValue({ exitCode: 1, output: 'ECONNREFUSED', truncated: false, logPath: '' })
+  onTestFinished(() => { install.mockRestore() })
+  const entry = [...ctx.loader.entries()].find(row => row.options.name === 'cordis:manager')!
+  const update = async (registry?: string) => {
+    await entry.update({ config: registry === undefined ? {} : { registry } })
+  }
+
+  const { fiber } = entry
+  await update('https://NPM.corp.example')
+  expect(entry.fiber === fiber).toBe(true)
+  expect(await manager.registries()).toMatchObject({ registry: 'https://npm.corp.example/' })
+  // The configured registry is private, so nothing else is asked when it fails.
+  expect(await manager.installBundle('dsh-x')).toMatchObject({ application: 'failed', registries: ['https://npm.corp.example/'] })
+  expect(install.mock.calls.map(call => call[1])).toEqual([['add', 'dsh-x', '--registry=https://npm.corp.example/']])
+
+  await update()
+  expect(await manager.registries()).toMatchObject({ registry: null, fallbackRegistries: [MIRROR] })
 })
 
 it.each(['live', 'startup'] as const)('requires exact risk acknowledgement and preserves exemptions in a %s profile', async (mode) => {
@@ -2671,6 +2699,38 @@ it('lists an embedded bundle as part of the installation and never offers to rem
   expect(bundle).not.toHaveProperty('error')
   expect(bundle!.rows.length).toBeGreaterThan(0)
   expect(await manager.readBundleDetail(name, 'en')).toEqual({ status: 'none' })
+})
+
+it.each([false, true])('offers every optional bundle with its title and icon (another copy on the search path: %s)', async (copy) => {
+  const { manager, dir } = await fixture()
+  if (copy) {
+    const timeline = join(dir, 'node_modules/@deepseek-ai/dsh-timeline')
+    mkdirSync(dirname(timeline), { recursive: true })
+    cpSync(fileURLToPath(new URL('../../../experimental/timeline/', import.meta.url)), timeline, {
+      recursive: true, filter: path => !path.includes('node_modules', timeline.length),
+    })
+  }
+  const offered = (await manager.listBundles()).filter(bundle => bundle.optional)
+  expect(offered.map(bundle => bundle.name)).toEqual([...OPTIONAL_BUNDLES])
+  for (const bundle of offered) {
+    expect(bundle).toMatchObject({ availability: 'installation', enabled: false, removable: false })
+    expect(bundle.meta?.title).toHaveProperty('en')
+    expect(bundle.meta?.icon).toMatch(/^data:image/u)
+    expect(bundle).not.toHaveProperty('error')
+  }
+})
+
+it('offers an optional bundle embedded in the executable, switched off, under its display name', async () => {
+  const { manager, dir } = await fixture()
+  const name = '@deepseek-ai/dsh-experimental-plugin-market-bundle'
+  const offered = (await manager.listBundles()).find(bundle => bundle.name === name)
+  expect(offered).toMatchObject({
+    availability: 'installation', official: true, optional: true, enabled: false, installed: false, removable: false,
+    meta: { title: { en: 'Custom plugin indexes' } }, rows: [{ rowId: 'plugin-market' }, { rowId: 'ui-plugin-market' }],
+  })
+  expect(offered).not.toHaveProperty('error')
+  await manager.setBundleEnabled(name, true)
+  expect(readProfileManifest('test', dir).dsh?.profile?.bundles).toContain(name)
 })
 
 it('omits the profile support dependency from the listing unless it is selected', async () => {

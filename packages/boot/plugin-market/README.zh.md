@@ -38,7 +38,7 @@ kind: "package-reference"
 | `detailCacheMaxBytes` | `524288000` | 所有部分克隆的最大总大小；每次获取后，超出时删除最近最少使用的部分克隆。 |
 | `detailCacheDir` | `.plugin-market/repositories` | 部分克隆所在的目录，相对于 profile 目录；服务在 dsh profile 之外运行时必须以绝对路径配置。 |
 | `detailGitTimeoutMs` | `60000` | 通过 Git 完整读取索引文件的时限（含排队和等待锁），以及读取索引或详细介绍文件时单条 Git 命令的时限。 |
-| `detailNpmFileSources` | `['jsdelivr', 'unpkg', 'npmmirror']` | 按顺序读取的 npm 文件 CDN；一次读取的 `npmFileSources` 把其中列出的 CDN 移到最前，本列表未列出的 CDN 不会被请求。 |
+| `detailNpmFileSources` | `['jsdelivr', 'unpkg', 'npmmirror']` | 按顺序读取的 npm 文件 CDN；一次读取的 `npmFileSources` 把其中列出的 CDN 移到最前，本列表未列出的 CDN 不会被请求。空列表表示不请求任何 CDN。 |
 | `detailGitlabHosts` | `['gitlab.com']` | 通过 GitLab 仓库文件 API 提供公开仓库的主机，比较时不区分大小写。 |
 
 索引源可以是直接返回 JSON 的地址，例如 `https://example.com/index.json`，也可以是 Git 仓库，例如 `git+https://github.com/acme/plugins.git` 或 `git+ssh://git@git.example.com/platform/plugins.git`。直接返回 JSON 的地址使用 HTTP 或 HTTPS，且不含凭据或片段。Git 源读取默认分支上仓库根目录的 `index.json`。添加 `?path=market%2Findex.json&ref=main` 可指定相对于仓库根目录的其他路径或引用。引用可以是分支名或完整的小写 SHA-1 提交 ID。
