@@ -126,7 +126,7 @@ jobs:
             Zero Node.js. Zero Electron. Powered by Bun, Elysia, Cordis, and Tauri v2.
 
             ### Downloads
-            - **Windows (x64):** `.msi` or `-setup.exe` (plus standalone `dsh-bun-windows-x64.exe` CLI)
+            - **Windows (x64):** `.msi` or `-setup.exe` (plus standalone `dsh-bun-x86_64-pc-windows-msvc.exe` CLI)
             - **macOS (Apple Silicon):** `_aarch64.dmg`
             - **macOS (Intel):** `_x64.dmg`
             - **Linux (x64):** `.AppImage` or `.deb`

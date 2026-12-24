@@ -2512,6 +2512,8 @@ describe('Plugin compatibility workflows', () => {
   const CHECK_ACTION = 'deepseek-harness/deepseek-harness-check/plugin-compat@master'
   const NODE_VERSION = '${{ env.PRIMARY_NODE_VERSION }}'
   const ANALYZED_RUN = "github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && !contains(fromJSON('[\"skipped\", \"cancelled\", \"action_required\"]'), github.event.workflow_run.conclusion)"
+  /** Fork guard: the publisher writes comments and refs that only the upstream repository owns. */
+  const UPSTREAM_ONLY = "github.repository == 'deepseek-ai/deepseek-harness'"
 
   /** The one step of a plugin-compat job, which calls the check action with a job command. */
   function onlyStep(workflow: Record<string, unknown>, name: string): unknown {
@@ -2573,7 +2575,7 @@ describe('Plugin compatibility workflows', () => {
     // Runs that analyzed nothing (skipped, superseded, awaiting approval) leave the comments alone.
     const publish = workflowJob(publisher, 'publish')
     expect(publish).toMatchObject({
-      'if': ANALYZED_RUN,
+      'if': `${UPSTREAM_ONLY} && ${ANALYZED_RUN}`,
       'permissions': { 'contents': 'write', 'pull-requests': 'write', 'actions': 'read' },
       'concurrency': { 'group': 'plugin-compat-publish-${{ github.event.workflow_run.display_title }}', 'cancel-in-progress': false },
       'runs-on': 'ubuntu-24.04',
@@ -2584,7 +2586,7 @@ describe('Plugin compatibility workflows', () => {
     // The plugin index secrets live in a default-branch-only environment and reach only the internal job's action call.
     const internal = workflowJob(publisher, 'internal')
     expect(internal).toMatchObject({
-      'if': `false && ${ANALYZED_RUN}`,
+      'if': `false && ${UPSTREAM_ONLY} && ${ANALYZED_RUN}`,
       'environment': 'plugin-compat-internal',
       'permissions': { contents: 'read', actions: 'read' },
       'runs-on': ['self-hosted', 'linux', 'x64', 'vm-backup'],
@@ -2607,7 +2609,7 @@ describe('Plugin compatibility workflows', () => {
     const publishInternal = workflowJob(publisher, 'publish-internal')
     expect(publishInternal).toMatchObject({
       'needs': 'internal',
-      'if': "${{ !cancelled() && needs.internal.result != 'skipped' }}",
+      'if': "${{ !cancelled() && github.repository == 'deepseek-ai/deepseek-harness' && needs.internal.result != 'skipped' }}",
       'permissions': publish.permissions,
       'concurrency': { 'group': 'plugin-compat-publish-internal-${{ github.event.workflow_run.display_title }}', 'cancel-in-progress': false },
       'runs-on': publish['runs-on'],
@@ -2621,7 +2623,7 @@ describe('Plugin compatibility workflows', () => {
 
     // The daily run only deletes expired preview refs, with the contents token alone.
     const prune = workflowJob(publisher, 'prune-previews')
-    expect(prune).toMatchObject({ if: "github.event_name == 'schedule'", permissions: { contents: 'write' } })
+    expect(prune).toMatchObject({ if: "github.repository == 'deepseek-ai/deepseek-harness' && github.event_name == 'schedule'", permissions: { contents: 'write' } })
     expect(onlyStep(publisher, 'prune-previews')).toEqual({ uses: CHECK_ACTION, with: { 'command': 'prune', 'node-version': NODE_VERSION } })
   })
 })
