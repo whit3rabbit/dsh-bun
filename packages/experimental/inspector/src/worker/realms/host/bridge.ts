@@ -2,11 +2,13 @@
 
 import { Session } from 'node:inspector'
 import type { NativeProtocolNotification } from '../../../shared/cdp/realm.ts'
+import { BunInspectorSession } from './bun-session.ts'
 
 /** Notification emitted by Node's native inspector session. */
 export type HostInspectorNotification = NativeProtocolNotification
 
-interface DynamicInspectorSession {
+/** Callback protocol of `node:inspector`'s `Session`, limited to what the Worker uses. */
+export interface NativeInspectorSession {
   connectToMainThread(): void
   disconnect(): void
   on(event: 'inspectorNotification', listener: (message: HostInspectorNotification) => void): this
@@ -19,12 +21,19 @@ interface DynamicInspectorSession {
 
 /** Connection-local carrier for requests and notifications from the Host V8 inspector. */
 export class HostInspectorSession {
-  private readonly session = new Session() as DynamicInspectorSession
+  private readonly session: NativeInspectorSession
   private readonly listeners = new Set<(message: HostInspectorNotification) => void>()
   private connected = false
   private failure: string | undefined
 
-  constructor(private readonly contextName: string) {
+  /**
+   * @param contextName - Name shown for the default execution context.
+   * @param inspectorUrl - Bun inspector address opened by the Host, or `null` to attach through `node:inspector`.
+   */
+  constructor(private readonly contextName: string, inspectorUrl: string | null) {
+    this.session = inspectorUrl === null
+      ? new Session()
+      : new BunInspectorSession(inspectorUrl)
     this.session.on('inspectorNotification', (message) => {
       const rewritten = this.rewriteContextName(message)
       for (const listener of [...this.listeners]) {

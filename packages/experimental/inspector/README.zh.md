@@ -11,7 +11,7 @@ kind: "package-reference"
 
 在 Chrome DevTools 中检查一个运行中的 dsh Host 及其浏览器 Client：Host 与 Client Console context、Host Sources 与调试、Host fetch 采集和共享 Cordis 树，全部 CDP 状态都在 Worker 中。它还把 Host 主线程卡顿记录为 CPU profile，可在 DevTools Performance 面板中打开。
 
-可选的[开发者工具组合包](../inspector-profile/README.zh.md) 同时启用 NodeJS 诊断和会话数据诊断，并开启 Host fetch 采集。Web startup 不需要也不接受 `--inspect`。
+可选的[开发者工具组合包](../inspector-profile/README.zh.md) 同时启用 NodeJS 诊断和会话数据诊断；Host fetch 采集保持关闭，直到你开启它。Web startup 不需要也不接受 `--inspect`。
 
 ## 目录
 
@@ -35,7 +35,7 @@ kind: "package-reference"
 
 可信本地开发可通过 `pnpm run demo:inspector`，经普通 Web profile 显式挂载源码 overlay。Host 会打印调试链接，检查该目标需要 Chrome。fetch 采集包含密钥等敏感信息，本地调试端口允许执行任意代码。
 
-组合包将 `experimental-inspector` 设置为 `disabled: false`，并设置 `captureFetch: true`。Host 可选的 `--inspect` 参数处理仅负责打开外部 Chrome 窗口，不控制 Inspector 是否运行。
+组合包将 `experimental-inspector` 设置为 `disabled: false`，其 Bun 层设置 `captureFetch: false`。Host 可选的 `--inspect` 参数处理仅负责打开外部 Chrome 窗口，不控制 Inspector 是否运行。
 
 启用此组件后，按 **Ctrl/Cmd+Shift+.** 可展开或收起整宽底部面板中的 **NodeJS 诊断**，无需选中 Session。头部是带无障碍语义的标签页栏：内置的 NodeJS 诊断标签页默认选中，其他插件贡献的标签页按 slot 记录顺序排列，采样请求会选中 NodeJS 标签页。拖动上边缘可调整面板高度，占用上方内容的可用空间；收起和切换页面时保留所选高度。聚焦分隔条后也可使用上/下方向键、Home 和 End。iframe 首次展开时加载，并在收起、切换标签页、切换 Session 或主面板时保持挂载；未激活的贡献标签页会卸载内容，卸载此组件会重置前端。X 按钮和快捷键会在原打开控件仍连接时恢复其焦点。iframe 自动连接当前 Host 并打开 Console；不包含手动 Connection 面板。每个内嵌前端的 Console、Sources 和 Cordis 树只显示 Host 与嵌入它的页面所对应的 Client；打印的 `devtools://` 链接仍显示全部 Client。
 
@@ -84,7 +84,7 @@ Host 在相对于应用根目录的 `inspector/devtools/devtools_app.html` 路�
 
 Worker 不访问实时 Cordis 对象；共享 Host/Client collector 会在传输前把它们投影成已验证快照。Cordis 负责插件组合、注册 `ctx.inspector`、注入 bootstrap 和 dispose（资源释放）。后加载的 Client 通过已鉴权的 Host 路由获取 bootstrap。Host 在启动 Worker 之前注册该路由，请求会等到 Worker 就绪后返回 bootstrap，启动失败时返回 `503`；即使启动期间发生垃圾回收，请求中止时也立即停止等待。当前平台无法运行 Worker 并报告 Node 的 `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` 时（例如浏览器预览的 Worker host），Host 记录一条警告，插件仍照常启动，只保留该路由并返回 `503`，不提供 `ctx.inspector`、DevTools 路由、bootstrap 注入或 `devtools://` URL；其他任何启动错误仍使插件启动失败。初始注入与主动获取两条路径中，bootstrap 传输或 source 建立失败均记录警告并保留连接重置后的重试；bootstrap 数据非法或服务注册失败则使启动失败。替换 source 会等待旧服务消费者清理完成，再申请新 source；卸载已激活插件会取消其未完成的 bootstrap 刷新。
 
-Host 插件启动 Worker 并连接专用 `MessagePort`。启动之后，Host 只向 Worker 发送两种控制消息：替换卡顿限制，以及关闭。Client 使用注入或主动获取的浏览器 source 参数，直接向 Worker 打开带鉴权的 WebSocket，不接收 DevTools URL。Chrome DevTools 连接 Worker 的 CDP WebSocket。每条 DevTools 连接在 Worker 中独占一个连接 Host 主线程的 `node:inspector.Session`，因此 Host JavaScript 暂停时仍可调试 Host。
+Host 插件启动 Worker 并连接专用 `MessagePort`。启动之后，Host 只向 Worker 发送两种控制消息：替换卡顿限制，以及关闭。Client 使用注入或主动获取的浏览器 source 参数，直接向 Worker 打开带鉴权的 WebSocket，不接收 DevTools URL。Chrome DevTools 连接 Worker 的 CDP WebSocket。每条 DevTools 连接在 Worker 中独占一个连接 Host 主线程的 `node:inspector.Session`，因此 Host JavaScript 暂停时仍可调试 Host。在 Bun 上该会话无法求值，因此 Host 会在操作系统选择的 loopback 端口上打开 Bun 自带的调试器，Worker 为每条 DevTools 连接打开一个到它的 WebSocket；该端口随插件关闭。
 
 源码树遵循这些执行环境：`client/` 与 `host/` 提供镜像的适配器 entry path，`worker/` 只包含 Worker thread orchestration 与 Chrome protocol 状态，`shared/` 包含与环境无关的 Cordis 和 network model、规范化 realm 后端接口及内部 bridge protocol。Worker 侧 Client 与 Host 适配器镜像放在 `worker/realms/` 下；其中的 Client 适配器仍然在 Worker 中执行。
 
@@ -127,14 +127,14 @@ Host 插件注入 `webServer` 和 `connection`，接受以下字段：
 | `maxClientSourceBytes` | 8 MiB | 否 | 单个 Client script 或 source map 允许读取的最大编码字节数 |
 | `maxCordisNodes` | `2048` | 否 | 一个 realm 快照截断前允许的 Context 与 Fiber 节点数 |
 | `maxDisconnectedCordisTrees` | `8` | 否 | 作为非实时快照保留的最近断联 realm 树数量 |
-| `profileStalls` | `true` | 是 | 持续滚动采集 Host 主线程 CPU profile，并保留覆盖每次卡顿的 profile |
+| `profileStalls` | `true`；Bun 上为 `false` | 是 | 持续滚动采集 Host 主线程 CPU profile，并保留覆盖每次卡顿的 profile；Bun 拒绝 `true` |
 | `stallThresholdMs` | 200 ms | 是 | 计为卡顿的 Host 心跳间隔 |
 | `stallHeartbeatIntervalMs` | 50 ms | 是 | Host 心跳与 Worker 轮询间隔；须小于 `stallThresholdMs`。时长短于 `stallThresholdMs` 与该间隔之和的卡顿可能不被采样，报告的持续时长最多可比卡顿时长多出两个间隔 |
 | `stallSamplingIntervalUs` | 5000 µs | 否 | 卡顿 profile 的 V8 采样间隔 |
 | `stallWindowMs` | 10 秒 | 是 | 无卡顿时 profile 重启前的时长 |
 | `stallMaxCaptureMs` | 10 秒 | 是 | 持续中的卡顿被采样时的卡顿时长 |
 | `maxStallProfiles` | `20` | 是 | Worker 保留的采样数量，最多 20 |
-| `traceSkill` | `true` | 是 | 存在 skill 注册表时注册 `inspector-trace` skill |
+| `traceSkill` | `true` | 是 | 存在 skill 注册表时注册 `inspector-trace` skill；在 Bun 上不生效 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-experimental-inspector)是全部已接受字段及其声明的详尽来源。
 
@@ -214,7 +214,7 @@ Web Client 在距窗口右边缘 16px 处添加一个悬浮按钮，该按钮在
 
 Client 选择只限制一条 DevTools 连接的 realm session、DOM 投影和诊断查询，不停止采集，也不改变共享观测 API。它是显示筛选，不是授权机制：可信调试用户可以打开不带筛选的连接，Host 求值仍拥有原有权限。
 
-CDP target 通过 `Runtime.evaluate` 提供 Host 和已连接 Client realm 中的任意代码执行能力，Host Debugger 操作还会提供额外控制，完整 fetch 采集也包含敏感信息。因此 Worker 只接受 `127.0.0.1` 监听地址。Client ingest 还要求 Host 注入的随机 WebSocket subprotocol token；除非配置明确允许，否则拒绝非 loopback origin。CDP socket 本身不携带 token，loopback 监听是它唯一的访问控制。
+CDP target 通过 `Runtime.evaluate` 提供 Host 和已连接 Client realm 中的任意代码执行能力，Host Debugger 操作还会提供额外控制，完整 fetch 采集也包含敏感信息。因此 Worker 只接受 `127.0.0.1` 监听地址。Client ingest 还要求 Host 注入的随机 WebSocket subprotocol token；除非配置明确允许，否则拒绝非 loopback origin。CDP socket 本身不携带 token：它与发现路由只接受目标主机名为 `127.0.0.1` 或 `localhost` 的请求，因此网页无法通过自己的域名访问，但本机上的任何程序都可以访问，包括 Agent 运行的命令。在 Bun 上，Bun 自带调试器的端口同样如此，它还会在 `/json` 列出自己的地址。请仅在调试时启用 Inspector。
 
 <a id="model-experience"></a>
 ## 模型体验
@@ -229,6 +229,7 @@ CDP target 通过 `Runtime.evaluate` 提供 Host 和已连接 Client realm 中�
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- **Bun 缺少部分协议** — Bun Host 没有卡顿采集、CPU 分析和堆快照，因为这些功能需要 V8，Memory 与 Performance 面板也无法录制它。输入表达式时 DevTools 不显示预览，因为 Bun 会执行其副作用。同一 Host 的所有连接共享对象 id。
 - **Memory 和 Performance 检查 Host** — Memory 抓取 Host 堆快照，Performance 记录 Host CPU 采样。Client Runtime context 不提供浏览器堆快照或渲染轨迹。
 - **同源转发运行在 Host 主线程** — 暂停 Host JavaScript 也会暂停转发。断点调试和恢复执行应使用启动时打印的 Worker 直连 DevTools 端点。
 - **Client active debugging 不受支持**——Console event、Runtime 求值、RemoteObject 访问和只读 `lib/client.js` Sources 可用。Client script debugger request 返回明确的 unsupported error；target-wide pause 与 resume 只控制 Host。

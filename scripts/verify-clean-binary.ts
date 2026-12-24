@@ -271,6 +271,91 @@ export function apply(ctx) {
 }
 
 /**
+ * Start the web server with extra bundles, sign in, and hand the session to a check.
+ * @param executable - the binary to start.
+ * @param name - directory for this server's home.
+ * @param bundles - optional bundles added to the web profile.
+ * @param check - receives the server origin and session cookie while the server runs.
+ * @returns what the check returns.
+ */
+async function withWebServer(
+  executable: string, name: string, bundles: readonly string[], check: (origin: string, cookie: string) => Promise<string>,
+): Promise<string> {
+  const home = join(tempHome, name)
+  const profile = join(home, 'profiles', 'web')
+  mkdirSync(profile, { recursive: true })
+  writeFileSync(join(profile, 'package.json'), JSON.stringify({
+    name: 'web', private: true, dsh: { profile: { bundles: [...PROFILE_TEMPLATES.web.bundles, ...bundles] } },
+  }))
+  const child = spawn(executable, ['web', '--no-open', '--port', '0'], { cwd: home, env: { ...cleanEnv, DSH_HOME: home } })
+  let output = ''
+  try {
+    const signIn = await new Promise<string>((done, reject) => {
+      const timer = setTimeout(() => { reject(new Error('the server printed no sign-in URL')) }, 60000)
+      const read = (data: Buffer): void => {
+        output += data.toString()
+        const url = /http:\/\/127\.0\.0\.1:\d+\/\S*token=[\w-]+/.exec(output)?.[0]
+        if (url !== undefined) { clearTimeout(timer); done(url) }
+      }
+      child.stdout.on('data', read)
+      child.stderr.on('data', read)
+      child.once('error', (error) => { clearTimeout(timer); reject(error) })
+      child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`the server exited ${String(code)}`)) })
+    })
+    const response = await fetch(signIn, { redirect: 'manual' })
+    return await check(new URL(signIn).origin, response.headers.get('set-cookie')?.split(';', 1)[0] ?? '')
+  } catch (error) {
+    throw new Error(`${String(error)}\n${output}`, { cause: error })
+  } finally { child.kill() }
+}
+
+/**
+ * Evaluate expressions in the running app through the NodeJS inspector, over the connection its panel uses.
+ * @param executable - the binary to start, with no package files beside it.
+ * @returns what was checked.
+ * @throws when the DevTools page is missing, an evaluation gives a wrong result, or Host requests are recorded unasked.
+ */
+function verifyInspector(executable: string): Promise<string> {
+  return withWebServer(executable, 'inspector', ['@deepseek-ai/dsh-experimental-inspector-profile'], async (origin, cookie) => {
+    const page = await fetch(`${origin}/inspector/devtools/devtools_app.html`, { headers: { cookie } })
+    if (page.status !== 200) throw new Error(`DevTools page: HTTP ${String(page.status)}`)
+    const script = /src="([^"]+entrypoints[^"]+)"/.exec(await page.text())?.[1]
+    if (script === undefined) throw new Error('The DevTools page loads no entry script')
+    const entry = await fetch(new URL(script, page.url), { headers: { cookie } })
+    if (entry.status !== 200) throw new Error(`DevTools entry script: HTTP ${String(entry.status)}`)
+
+    const BunWebSocket = WebSocket as typeof WebSocket & (new (url: string, options: Bun.WebSocketOptions) => WebSocket)
+    const socket = new BunWebSocket(`${origin.replace('http:', 'ws:')}/inspector/devtools/cdp`, { headers: { Cookie: cookie, Origin: origin } })
+    const results = await new Promise<Record<number, { result?: { value?: unknown }; exceptionDetails?: unknown }>>((done, reject) => {
+      const answers: Record<number, { result?: { value?: unknown }; exceptionDetails?: unknown }> = {}
+      const timer = setTimeout(() => { reject(new Error(`The inspector did not answer: ${JSON.stringify(answers)}`)) }, 20000)
+      socket.onerror = () => { clearTimeout(timer); reject(new Error('The inspector connection failed')) }
+      socket.onopen = () => {
+        const expressions = [
+          '6 * 7', 'Bun.isStandaloneExecutable', 'await Promise.resolve("awaited")', 'fetch.toString().includes("[native code]")', 'throw new Error("expected")',
+        ]
+        for (const [index, expression] of expressions.entries()) {
+          socket.send(JSON.stringify({ id: index + 1, method: 'Runtime.evaluate', params: { expression, replMode: true } }))
+        }
+      }
+      socket.onmessage = ({ data }) => {
+        const message = JSON.parse(String(data)) as { id?: number; result?: { result?: { value?: unknown }; exceptionDetails?: unknown } }
+        if (message.id === undefined) return
+        answers[message.id] = message.result ?? {}
+        if (Object.keys(answers).length === 5) { clearTimeout(timer); done(answers) }
+      }
+    }).finally(() => { socket.close() })
+    const values = [1, 2, 3].map(id => results[id]?.result?.value)
+    if (JSON.stringify(values) !== JSON.stringify([42, true, 'awaited']) || results[5]?.exceptionDetails === undefined) {
+      throw new Error(`Unexpected evaluation results: ${JSON.stringify(results)}`)
+    }
+    // The fetch observer replaces the native function while it records.
+    if (results[4]?.result?.value !== true) throw new Error('Host requests are recorded without being asked for')
+    return 'DevTools page served, expressions evaluated, requests not recorded'
+  })
+}
+
+/**
  * Run PTC programs and shell commands through a plugin loaded by the binary, with and without the sandbox. Each one
  * writes a file inside the workspace and tries to write one outside it.
  * @param executable - the binary to start.
@@ -512,6 +597,7 @@ try {
     ['installed', verifySandboxedRuns(builtPath, 'installed')],
     ['embedded files', verifyEmbeddedFiles(binPath)],
     ['optional bundles', verifyOptionalBundles(binPath)],
+    ['inspector', verifyInspector(binPath)],
   ]
   const outcomes = await Promise.all(checks.map(async ([name, check]) => ({
     name, ...await check.then(detail => ({ ok: true, detail }), (error: unknown) => ({ ok: false, detail: String(error) })),

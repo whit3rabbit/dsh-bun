@@ -1,7 +1,5 @@
-# Bun does not implement the debugger methods the NodeJS inspector calls: every evaluation
-# fails. It would still record each request unredacted, so it stays off, together with the
-# Slots tab, which only that inspector's panel can show.
+# The shipped row records every Host request with its credentials and bodies. Here that is a choice:
+# "Record Host fetch requests" in the settings of the NodeJS inspector turns it on.
 - id: experimental-inspector
-  disabled: true
-- id: slot-inspector
-  disabled: true
+  config:
+    captureFetch: false

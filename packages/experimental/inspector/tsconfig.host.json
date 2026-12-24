@@ -6,6 +6,7 @@
     "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
   },
   "files": [
+    "src/host/bridge/bun-inspector.ts",
     "src/host/bridge/controller.ts",
     "src/host/bridge/dispatcher.ts",
     "src/host/bridge/lifecycle.ts",
@@ -134,6 +135,7 @@
     "src/worker/realms/client/sources.ts",
     "src/worker/realms/client/values.ts",
     "src/worker/realms/host/bridge.ts",
+    "src/worker/realms/host/bun-session.ts",
     "src/worker/realms/host/console.ts",
     "src/worker/realms/host/debugger.ts",
     "src/worker/realms/host/index.ts",
@@ -168,6 +170,9 @@
     },
     {
       "path": "../../util/error"
+    },
+    {
+      "path": "../../util/lazy-require"
     }
   ]
 }

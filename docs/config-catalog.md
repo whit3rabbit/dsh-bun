@@ -2013,7 +2013,7 @@ export interface HostPluginConfig extends Omit<InspectorOptions, 'clientOrigins'
   captureFetch: Volatile<boolean>
   /**
    * Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall;
-   * switching it off drops the retained captures.
+   * switching it off drops the retained captures. Bun has no V8 profiler and rejects `true`.
    */
   profileStalls: Volatile<boolean>
   /** Host main-thread heartbeat gap, in milliseconds, that counts as a stall. */
@@ -2026,7 +2026,10 @@ export interface HostPluginConfig extends Omit<InspectorOptions, 'clientOrigins'
   stallMaxCaptureMs: Volatile<number>
   /** Captured stall profiles retained for DevTools connections; lowering it evicts the oldest captures. */
   maxStallProfiles: Volatile<number>
-  /** Whether to register the `inspector-trace` skill, which adds one entry to every Agent's skill catalog. */
+  /**
+   * Whether to register the `inspector-trace` skill, which adds one entry to every Agent's skill catalog.
+   * No effect on Bun, which has no stall captures for the skill to read.
+   */
   traceSkill: Volatile<boolean>
 }
 
@@ -2080,7 +2083,10 @@ export interface InspectorOptions {
   readonly maxCordisNodes?: number
   /** Disconnected Cordis snapshots retained after their live realm closes. */
   readonly maxDisconnectedCordisTrees?: number
-  /** Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall. */
+  /**
+   * Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall.
+   * Off by default and rejected on Bun, which has no V8 profiler.
+   */
   readonly profileStalls?: boolean
   /** Host main-thread heartbeat gap, in milliseconds, that counts as a stall. */
   readonly stallThresholdMs?: number

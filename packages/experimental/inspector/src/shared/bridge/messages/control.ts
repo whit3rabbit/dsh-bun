@@ -18,6 +18,8 @@ export interface InspectorWorkerConfig {
   readonly maxDisconnectedCordisTrees: number
   /** Host main-thread stall profiling limits at startup; `null` starts with stall profiling off. */
   readonly stall: InspectorStallConfig | null
+  /** Loopback address of the inspector the Host opened on Bun; `null` when the Worker attaches through `node:inspector`. */
+  readonly hostInspectorUrl: string | null
 }
 
 /** Stall profiling limits shared by the Host heartbeat and the Worker profiler. */

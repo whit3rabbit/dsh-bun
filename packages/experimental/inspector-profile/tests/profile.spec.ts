@@ -1,11 +1,11 @@
-/** The optional Developer Tools bundle declares both inspectors and turns off what Bun cannot run. */
+/** The optional Developer Tools bundle enables both inspectors without recording Host requests. */
 
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 
 describe('Inspector profile bundle', () => {
-  it('declares both inspectors and the Statistics view, and turns off the parts that need the Node debugger', () => {
+  it('publishes both inspectors and the Statistics view, with fetch capture turned off by the later layer', () => {
     const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
       publishConfig: { access: string }
       dsh: { bundle: { patch: string[] } }
@@ -20,7 +20,7 @@ describe('Inspector profile bundle', () => {
       '@deepseek-ai/dsh-experimental-session-inspector': 'workspace:*',
     })
     const [shipped, bun] = manifest.dsh.bundle.patch.map(file => parseEntryYaml(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')))
-    expect(bun).toEqual([{ id: 'experimental-inspector', disabled: true }, { id: 'slot-inspector', disabled: true }])
+    expect(bun).toEqual([{ id: 'experimental-inspector', config: { captureFetch: false } }])
     expect(shipped).toEqual([{ insert: [
       {
         id: 'experimental-inspector', name: '@deepseek-ai/dsh-experimental-inspector',

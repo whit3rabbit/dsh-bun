@@ -24,11 +24,13 @@ const COMPILE_FLAGS = ['--bytecode', '--format=esm', '--no-compile-autoload-dote
 /** Worker Thread entries. They need their own entry points: a Worker cannot start from a module inside the CLI bundle. */
 const EMBEDDED_WORKERS = [
   'packages/boot/plugin-market/src/worker.ts',
+  'packages/experimental/inspector/src/worker/entry.ts',
   'packages/session/session-persistence-jsonl/src/worker.ts',
 ]
 
 /** Files that packages read at run time through `embeddedFile()`. */
 const EMBEDDED_FILES = [
+  'packages/experimental/inspector/lib/devtools',
   'packages/experimental/skill-badge/assets',
   'packages/extensions/creation-recommendations/skills',
   'packages/extensions/plugin-recommendations/skills',

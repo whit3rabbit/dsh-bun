@@ -230,8 +230,9 @@ The compiled app carries the ten bundles in `OPTIONAL_BUNDLES` and lists them un
 | Session auto-resume | Starts new model calls after a restart for sessions that were still working |
 | DSH badge skill | Tells the agent to add a badge to pull requests that links to the DeepSeek repository and loads an image from `img.shields.io` |
 | Custom plugin indexes | Reads only the index addresses you add |
+| Developer tools | Opens a NodeJS inspector on this computer only. While it is on, every program on this computer can run code inside the app, including commands the agent runs, so switch it off when you finish debugging. It records no requests until you turn on **Record Host fetch requests**; those records stay in memory and include credentials |
 
-Developer tools comes without its NodeJS inspector, which does not work on Bun and would record requests unredacted. Office read-only preview is not shipped, because it needs Electron.
+Office read-only preview is not shipped, because it needs Electron.
 
 (Existing on-demand bundles `@deepseek-ai/dsh-subagent-claude-code` and `@deepseek-ai/dsh-subagent-codex` remain in `ON_DEMAND_BUNDLES`.)
 

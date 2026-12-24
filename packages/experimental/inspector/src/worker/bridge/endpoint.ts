@@ -104,6 +104,11 @@ export class InspectorEndpoint {
   }
 
   private handleHttp(request: IncomingMessage, response: import('node:http').ServerResponse): void {
+    if (!isLoopbackHost(request)) {
+      response.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' })
+      response.end('forbidden')
+      return
+    }
     const pathname = new URL(request.url ?? '/', 'http://inspector.invalid').pathname
     if (pathname === '/json' || pathname === '/json/list') {
       this.json(response, [this.target()])
@@ -130,6 +135,10 @@ export class InspectorEndpoint {
       url = new URL(request.url ?? '/', 'http://inspector.invalid')
     } catch {
       socket.destroy()
+      return
+    }
+    if (!isLoopbackHost(request)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
       return
     }
     if (url.pathname === `/devtools/page/${this.config.targetId}`) {
@@ -283,6 +292,13 @@ export class InspectorEndpoint {
     response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     response.end(JSON.stringify(value))
   }
+}
+
+// A page can point its own domain name at 127.0.0.1. Its requests still carry that name, and without this check it could
+// read the target id from `/json` and evaluate code in the Host.
+function isLoopbackHost(request: IncomingMessage): boolean {
+  const hostname = URL.parse(`http://${request.headers.host ?? ''}`)?.hostname
+  return hostname === '127.0.0.1' || hostname === 'localhost'
 }
 
 function listen(server: Server, port: number, host: string): Promise<AddressInfo> {

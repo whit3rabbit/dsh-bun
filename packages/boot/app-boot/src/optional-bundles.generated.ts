@@ -227,7 +227,7 @@ export const EMBEDDED_OPTIONAL_BUNDLES: Record<string, {
       },
       {
         "file": "@deepseek-ai/dsh-experimental-inspector-profile/cordis.bun.patch.yml",
-        "content": "# Bun does not implement the debugger methods the NodeJS inspector calls: every evaluation\n# fails. It would still record each request unredacted, so it stays off, together with the\n# Slots tab, which only that inspector's panel can show.\n- id: experimental-inspector\n  disabled: true\n- id: slot-inspector\n  disabled: true\n"
+        "content": "# The shipped row records every Host request with its credentials and bodies. Here that is a choice:\n# \"Record Host fetch requests\" in the settings of the NodeJS inspector turns it on.\n- id: experimental-inspector\n  config:\n    captureFetch: false\n"
       }
     ],
     "meta": {
@@ -242,14 +242,14 @@ export const EMBEDDED_OPTIONAL_BUNDLES: Record<string, {
         "zh": "开发者工具"
       },
       "description": {
-        "en": "For troubleshooting: view what DSH recorded for a session in Session log, and inspect per-turn and per-step statistics in the Statistics tab.",
-        "de": "Zur Fehlersuche: Sehen Sie in „Sitzungsprotokoll“, was DSH für eine Sitzung aufgezeichnet hat, und prüfen Sie im Tab „Statistik“ Kontext, Dauer, Cache und Werkzeugkosten pro Runde und Schritt.",
-        "es": "Para solucionar problemas: vea en «Registro de sesión» lo que DSH registró de una sesión y consulte el contexto, los tiempos, la caché y el coste de herramientas por turno y paso en la pestaña «Estadísticas».",
-        "fr": "Pour le dépannage : consultez dans « Journal de session » ce que DSH a enregistré pour une session et examinez le contexte, les durées, le cache et le coût des outils par tour et étape dans l’onglet « Statistiques ».",
-        "ja": "トラブルシューティング用です。「セッションログ」で DSH がセッションについて記録した内容を確認し、「統計」タブでターン/ステップごとのコンテキスト、時間、キャッシュ、ツールコストを確認できます。",
-        "pt": "Para solução de problemas: veja em «Registro da sessão» o que o DSH registrou de uma sessão e consulte contexto, tempos, cache e custo de ferramentas por turno e etapa na aba «Estatísticas».",
-        "ru": "Для диагностики: просматривайте на вкладке «Журнал сессии», что DSH записал для сессии, и смотрите контекст, время, кэш и стоимость инструментов по ходам и шагам на вкладке «Статистика».",
-        "zh": "用于排查问题：在「会话数据诊断」中查看 DSH 为会话记录的内容，并在「统计」页签查看每轮/每步的上下文、耗时、缓存和工具成本。"
+        "en": "For troubleshooting: view what DSH recorded for a session in Session log, inspect per-turn and per-step statistics in the Statistics tab, browse the live Slot tree in the Slots tab, and debug the DSH backend in Chrome DevTools.",
+        "de": "Zur Fehlersuche: Sehen Sie in „Sitzungsprotokoll“, was DSH für eine Sitzung aufgezeichnet hat, prüfen Sie im Tab „Statistik“ Kontext, Dauer, Cache und Werkzeugkosten pro Runde und Schritt, durchsuchen Sie im Tab „Slots“ den Live-Slot-Baum und debuggen Sie das DSH-Backend in Chrome DevTools.",
+        "es": "Para solucionar problemas: vea en «Registro de sesión» lo que DSH registró de una sesión, consulte el contexto, los tiempos, la caché y el coste de herramientas por turno y paso en la pestaña «Estadísticas», explore el árbol de Slots en vivo en la pestaña «Slots» y depure el backend de DSH en Chrome DevTools.",
+        "fr": "Pour le dépannage : consultez dans « Journal de session » ce que DSH a enregistré pour une session, examinez le contexte, les durées, le cache et le coût des outils par tour et étape dans l’onglet « Statistiques », parcourez l’arbre des Slots en direct dans l’onglet « Slots » et déboguez le backend de DSH dans Chrome DevTools.",
+        "ja": "トラブルシューティング用です。「セッションログ」で DSH がセッションについて記録した内容を確認し、「統計」タブでターン/ステップごとのコンテキスト、時間、キャッシュ、ツールコストを確認し、「スロット」タブでライブ Slot ツリーを閲覧し、Chrome DevTools で DSH バックエンドをデバッグできます。",
+        "pt": "Para solução de problemas: veja em «Registro da sessão» o que o DSH registrou de uma sessão, consulte contexto, tempos, cache e custo de ferramentas por turno e etapa na aba «Estatísticas», explore a árvore de Slots ao vivo na aba «Slots» e depure o backend do DSH no Chrome DevTools.",
+        "ru": "Для диагностики: просматривайте на вкладке «Журнал сессии», что DSH записал для сессии, смотрите контекст, время, кэш и стоимость инструментов по ходам и шагам на вкладке «Статистика», изучайте дерево слотов в реальном времени на вкладке «Слоты» и отлаживайте бэкенд DSH в Chrome DevTools.",
+        "zh": "用于排查问题：在「会话数据诊断」中查看 DSH 为会话记录的内容，在「统计」页签查看每轮/每步的上下文、耗时、缓存和工具成本，在「插槽」页签浏览实时 Slot 树，并在 Chrome DevTools 中调试 DSH 后端。"
       },
       "icon": "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzYiIGhlaWdodD0iMzYiIHZpZXdCb3g9IjAgMCAzNiAzNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8ZyBtYXNrPSJ1cmwoI2RhdGEtbGVucy1jdXRvdXQpIj4KICAgIDxyZWN0IHg9IjExIiB5PSI3IiB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHJ4PSIyIiBmaWxsPSIjN0ZCN0ZDIiBmaWxsLW9wYWNpdHk9IjAuNTUiIC8+CiAgICA8cmVjdCB4PSI3IiB5PSIxMSIgd2lkdGg9IjE3IiBoZWlnaHQ9IjE1IiByeD0iMiIgZmlsbD0idXJsKCNkYXRhLXBhbmVsKSIgLz4KICAgIDxwYXRoIGQ9Ik0xMCAxNUgxOE0xMCAxOEgxNSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjEuNSIgLz4KICA8L2c+CiAgPHBhdGggZD0iTTI2IDI2TDMwIDMwIiBzdHJva2U9IiM2NThFRkYiIHN0cm9rZS13aWR0aD0iMyIgLz4KICA8Y2lyY2xlIGN4PSIyMyIgY3k9IjIzIiByPSI0LjUiIHN0cm9rZT0idXJsKCNkYXRhLWxlbnMpIiBzdHJva2Utd2lkdGg9IjIuNSIgLz4KICA8ZGVmcz4KICAgIDxtYXNrIGlkPSJkYXRhLWxlbnMtY3V0b3V0IiBtYXNrVW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4PSIwIiB5PSIwIiB3aWR0aD0iMzYiIGhlaWdodD0iMzYiPgogICAgICA8cmVjdCB3aWR0aD0iMzYiIGhlaWdodD0iMzYiIGZpbGw9IiNGRkZGRkYiIC8+CiAgICAgIDxjaXJjbGUgY3g9IjIzIiBjeT0iMjMiIHI9IjMuMjUiIGZpbGw9IiMwMDAwMDAiIC8+CiAgICA8L21hc2s+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImRhdGEtcGFuZWwiIHgxPSI5IiB5MT0iMTEiIHgyPSIyMyIgeTI9IjI2IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+CiAgICAgIDxzdG9wIHN0b3AtY29sb3I9IiM2REI5RkIiIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzM2NTBERSIgLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImRhdGEtbGVucyIgeDE9IjE5IiB5MT0iMTkiIHgyPSIyNyIgeTI9IjI3IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+CiAgICAgIDxzdG9wIHN0b3AtY29sb3I9IiM0NUQ5RTciIC8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzY3QzdGRSIgLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgo8L3N2Zz4K"
     }

@@ -327,8 +327,8 @@ describe('optional bundles embedded in the executable', () => {
       .toBe(renderEmbeddedBundles(readEmbeddedBundles(root)))
   })
 
-  it('run no Node debugger', () => {
+  it('run the NodeJS inspector without recording Host requests', () => {
     const rows = composeEntries([bundle('@deepseek-ai/dsh-experimental-inspector-profile').patches])
-    expect(rows.filter(row => row.disabled !== true).map(row => row.id)).toEqual(['session-inspector', 'client-ui-stats'])
+    expect(rows.find(row => row.id === 'experimental-inspector')).toMatchObject({ disabled: false, config: { captureFetch: false } })
   })
 })
