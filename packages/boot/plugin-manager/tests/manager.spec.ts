@@ -1790,17 +1790,19 @@ it('answers the configured registries in pnpm\'s comparison form with what pnpm 
   expect(await (await fixture()).manager.registries()).toEqual({ registry: null, fallbackRegistries: [MIRROR], resolved: OFFICIAL })
   const { manager } = await fixture(undefined, false, undefined, { registry: 'https://NPM.corp.example', fallbackRegistries: [] })
   expect(await manager.registries()).toEqual({ registry: 'https://npm.corp.example/', fallbackRegistries: [], resolved: OFFICIAL })
+  const named = await fixture(undefined, false, undefined, { registry: 'https://npm.corp.example/', fallbackRegistries: [MIRROR] })
+  expect(await named.manager.registries()).toMatchObject({ fallbackRegistries: [MIRROR] })
   expect(() => PluginManager.Config({ registry: 'npm.corp.example' })).toThrow()
   expect(() => PluginManager.Config({ fallbackRegistries: ['ftp://npm.corp.example/'] })).toThrow()
 })
 
-it('asks a registry changed in Settings without being mounted again', async () => {
-  const { ctx, manager } = await fixture(undefined, false, undefined, { registry: 'https://npm.old.example/', fallbackRegistries: [] })
+it('asks a registry changed in Settings without being mounted again, and no public one after it', async () => {
+  const { ctx, manager } = await fixture(undefined, false, undefined, { registry: 'https://npm.old.example/' })
   const install = vi.spyOn(operations, 'runProfilePnpm').mockResolvedValue({ exitCode: 1, output: 'ECONNREFUSED', truncated: false, logPath: '' })
   onTestFinished(() => { install.mockRestore() })
   const entry = [...ctx.loader.entries()].find(row => row.options.name === 'cordis:manager')!
   const update = async (registry?: string) => {
-    await entry.update({ config: { fallbackRegistries: [], ...registry === undefined ? {} : { registry } } })
+    await entry.update({ config: registry === undefined ? {} : { registry } })
   }
 
   const { fiber } = entry
@@ -1812,7 +1814,7 @@ it('asks a registry changed in Settings without being mounted again', async () =
   expect(install.mock.calls.map(call => call[1])).toEqual([['add', 'dsh-x', '--registry=https://npm.corp.example/']])
 
   await update()
-  expect(await manager.registries()).toMatchObject({ registry: null })
+  expect(await manager.registries()).toMatchObject({ registry: null, fallbackRegistries: [MIRROR] })
 })
 
 it.each(['live', 'startup'] as const)('requires exact risk acknowledgement and preserves exemptions in a %s profile', async (mode) => {

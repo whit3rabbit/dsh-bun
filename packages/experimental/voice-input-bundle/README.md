@@ -63,6 +63,7 @@ No direct effect; ordinary submission owns the message content.
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- **Cloud recognition only in this edition** — [`cordis.bun.patch.yml`](cordis.bun.patch.yml) turns the local recognizer off, because it runs as a separate process from package files that the compiled executable does not have. The descriptions of local recognition above apply once a profile patch turns `speech-to-text-sensevoice` back on in an installation that has those files.
 - The bundle supplies one cloud and one local recognizer. Additional providers register with the same service under distinct ids. The bundle does not add a model tool or change the agent loop.
 - Installing dsh also installs `sherpa-onnx-node` and its platform-specific native runtime, including ONNX Runtime, even when this bundle is disabled. Runtime installation adds disk and download costs separate from the models downloaded by Download and prepare; the native package size varies by platform and version.
 

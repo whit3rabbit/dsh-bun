@@ -81,7 +81,9 @@ export interface Config {
   /**
    * Registries asked in turn, as http(s) URLs, while the one before is unreachable or holds no copy of the package.
    * A registry outside this set and `registry` is asked alone, and so is the one pnpm's own configuration names
-   * unless that is npm's own registry or one of these.
+   * unless that is npm's own registry or one of these. Absent, npmmirror backs up the public registry, and a
+   * configured `registry` has no fallback: its private package names must not reach a public registry, which could
+   * also answer with somebody else's package of that name.
    */
   fallbackRegistries?: string[]
   /** How many of the newest versions above the installed one a version listing reads and returns. */
@@ -350,7 +352,7 @@ export class PluginManager extends TypertRemoteService {
     gitTransportTimeoutMs: z.number().step(1).min(1000).default(5000),
     idleTimeoutMs: z.number().step(1).min(1000).default(600000),
     registry: z.string().pattern(REGISTRY_URL).volatile(),
-    fallbackRegistries: z.array(z.string().pattern(REGISTRY_URL)).default([NPMMIRROR_REGISTRY]),
+    fallbackRegistries: z.array(z.string().pattern(REGISTRY_URL)).default(undefined as never),
     versionListLimit: z.number().step(1).min(1).default(20),
     versionLookupConcurrency: z.number().step(1).min(1).default(4),
     detailMaxBytes: z.natural().min(1).default(1024 * 1024),
@@ -378,7 +380,7 @@ export class PluginManager extends TypertRemoteService {
   private readonly versionListLimit: number
   private readonly versionLookupConcurrency: number
   private readonly configuredRegistry: Volatile<string | undefined>
-  private readonly fallbackRegistries: string[]
+  private readonly fallbackRegistries: string[] | undefined
   private readonly ownerContext: Context
   private readonly abort = new AbortController()
   /** Installations by request id, from their call until it settles. */
@@ -408,7 +410,7 @@ export class PluginManager extends TypertRemoteService {
     this.versionListLimit = (config as Required<Config>).versionListLimit
     this.versionLookupConcurrency = (config as Required<Config>).versionLookupConcurrency
     this.configuredRegistry = config.registry
-    this.fallbackRegistries = (config as Required<Config>).fallbackRegistries.map(normalizeRegistry)
+    this.fallbackRegistries = config.fallbackRegistries?.map(normalizeRegistry)
     const required = config as Required<Config>
     this.detail = {
       profile: this.profile, maxDocumentBytes: required.detailMaxBytes, maxImageBytes: required.detailImageMaxBytes,
@@ -700,8 +702,9 @@ export class PluginManager extends TypertRemoteService {
    */
   @Remote
   async registries(): Promise<PluginRegistries> {
+    const registry = this.firstRegistry()
     return {
-      registry: this.firstRegistry(), fallbackRegistries: [...this.fallbackRegistries],
+      registry, fallbackRegistries: [...this.fallbackRegistries ?? (registry === null ? [NPMMIRROR_REGISTRY] : [])],
       resolved: await readProfileRegistry(this.profile.dir, {
         ...this.profile.packageManager ?? { command: this.pnpmCommand }, timeoutMs: this.inspectTimeoutMs,
       }),

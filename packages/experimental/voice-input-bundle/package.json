@@ -23,6 +23,7 @@
     "./src/*": "./src/*",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
+    "./cordis.bun.patch.yml": "./cordis.bun.patch.yml",
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
@@ -31,6 +32,7 @@
     "docs",
     "lib/index.js",
     "cordis.patch.yml",
+    "cordis.bun.patch.yml",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -55,7 +57,10 @@
   },
   "dsh": {
     "bundle": {
-      "patch": "./cordis.patch.yml"
+      "patch": [
+        "./cordis.patch.yml",
+        "./cordis.bun.patch.yml"
+      ]
     }
   }
 }

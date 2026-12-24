@@ -30,7 +30,6 @@ it('disables DeepSeek, telemetry, notification, recommendation, and probing rows
     { id: 'plugin-recommendations', disabled: true },
     { id: 'client-ui-plugin-recommendations', disabled: true },
     { id: 'ui-plugin-manager', config: { registryProbeEnabled: false } },
-    { insert: [{ id: 'ui-settings-plugin-registry', name: '@deepseek-ai/dsh-client-ui-settings-plugin-registry' }] },
     { id: 'ui-settings-models', disabled: true },
     { insert: [{ id: 'ui-settings-endpoints', name: '@deepseek-ai/dsh-client-ui-settings-endpoints' }] },
   ])
@@ -114,6 +113,7 @@ it('declares the privacy layer in the bundle manifest and the published files', 
     './presets/ptc.patch.yml',
     './presets/minimal.patch.yml',
     './presets/cordis.patch.yml',
+    './cordis.bun.patch.yml',
     './cordis.privacy.patch.yml',
   ])
   expect(manifest.files).toContain('cordis.privacy.patch.yml')

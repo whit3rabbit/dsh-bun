@@ -25,11 +25,13 @@ Open **Plugins → Plugin registry** to install plugins from your own npm regist
 <a id="use-this-package"></a>
 ## Use this package
 
-Enter the address under **Default npm registry**, such as `http://localhost:4873/`, and save. The next installation uses it, in the app and in `dsh plugin`; no restart is needed. When that registry fails or does not have a package, the public registry is not asked instead, unless `fallbackRegistries` of [plugin-manager](../../boot/plugin-manager/README.md) lists it; the privacy build lists none. **Reset to default**, or an empty field, returns to the registry configured for npm on the machine running the app.
+Enter the address under **Default npm registry**, such as `http://localhost:4873/`, and save. The next installation uses it, in the app and in `dsh plugin`; no restart is needed. When that registry fails or does not have a package, the public registry is not asked instead, unless `fallbackRegistries` of [plugin-manager](../../boot/plugin-manager/README.md) lists it. **Reset to default**, or an empty field, returns to the registry configured for npm on the machine running the app.
 
 The address must start with `http://` or `https://` and carry no user name, password, query, or fragment. A registry that needs a login reads its token from `~/.npmrc` on that machine.
 
-[PRIVACY.md](../../../PRIVACY.md#own-registry) covers what a self-hosted registry must hold and how to redirect only the `@deepseek-ai` packages.
+To redirect only the `@deepseek-ai` packages, add `@deepseek-ai:registry=https://npm.example.com/` to that `~/.npmrc` instead; a scope rule takes precedence over this page.
+
+A self-hosted registry must either fetch missing packages from npmjs, which Verdaccio does by default, or hold the plugins you install with their dependencies, plus `@deepseek-ai/schemastery`, `@deepseek-ai/cosmokit`, and `@standard-schema/spec`, which every profile depends on. An official add-on is requested at exactly the running DSH version.
 
 -----
 

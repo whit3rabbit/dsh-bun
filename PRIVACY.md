@@ -93,8 +93,9 @@ Config overrides:
 
 Added rows:
 
-- `ui-settings-plugin-registry` ([`dsh-client-ui-settings-plugin-registry`](packages/client/ui-settings-plugin-registry/README.md)): sets the npm registry plugins are installed from. It contacts nothing itself. See [Use your own npm registry or plugin index](#own-registry).
 - `ui-settings-endpoints` ([`dsh-client-ui-settings-endpoints`](packages/client/ui-settings-endpoints/README.md)): the Models page of this branch. It connects OpenAI, Anthropic, and compatible endpoints and sets the default and auxiliary models. On first run, a prompt that names no other vendor leads to it. The page contacts a server only for **Fetch models**, at the address in the form.
+
+The plugin registry page, `ui-settings-plugin-registry` ([`dsh-client-ui-settings-plugin-registry`](packages/client/ui-settings-plugin-registry/README.md)), comes from `cordis.bun.patch.yml`, which this branch shares with `master`. It sets the npm registry plugins are installed from. It contacts nothing itself. See [Use your own npm registry or plugin index](#own-registry).
 
 The two Models pages share one place in Settings. To use the official page, enable `ui-settings-models` and disable `ui-settings-endpoints` in a later patch layer:
 

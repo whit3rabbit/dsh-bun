@@ -4021,7 +4021,9 @@ export interface Config {
   /**
    * Registries asked in turn, as http(s) URLs, while the one before is unreachable or holds no copy of the package.
    * A registry outside this set and `registry` is asked alone, and so is the one pnpm's own configuration names
-   * unless that is npm's own registry or one of these.
+   * unless that is npm's own registry or one of these. Absent, npmmirror backs up the public registry, and a
+   * configured `registry` has no fallback: its private package names must not reach a public registry, which could
+   * also answer with somebody else's package of that name.
    */
   fallbackRegistries?: string[]
   /** How many of the newest versions above the installed one a version listing reads and returns. */

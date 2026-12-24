@@ -25,11 +25,13 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在**默认 npm 源**中填写地址，例如 `http://localhost:4873/`，然后保存。下一次安装即使用该地址，应用内和 `dsh plugin` 均生效，无需重启。该源失败或没有某个包时，不会改为询问公共源，除非 [plugin-manager](../../boot/plugin-manager/README.zh.md) 的 `fallbackRegistries` 列出了公共源；隐私构建未列出任何源。**恢复默认**或清空输入框，会恢复为运行本应用的机器上为 npm 配置的源。
+在**默认 npm 源**中填写地址，例如 `http://localhost:4873/`，然后保存。下一次安装即使用该地址，应用内和 `dsh plugin` 均生效，无需重启。该源失败或没有某个包时，不会改为询问公共源，除非 [plugin-manager](../../boot/plugin-manager/README.zh.md) 的 `fallbackRegistries` 列出了公共源。**恢复默认**或清空输入框，会恢复为运行本应用的机器上为 npm 配置的源。
 
 地址必须以 `http://` 或 `https://` 开头，且不含用户名、密码、查询参数或片段。需要登录的源从那台机器的 `~/.npmrc` 读取令牌。
 
-自建源必须包含哪些包，以及如何只重定向 `@deepseek-ai` 的包，见 [PRIVACY.md](../../../PRIVACY.md#own-registry)。
+如需只重定向 `@deepseek-ai` 的包，请改为在该 `~/.npmrc` 中添加 `@deepseek-ai:registry=https://npm.example.com/`；作用域规则优先于本页设置。
+
+自建源要么能从 npmjs 获取缺失的包（Verdaccio 默认如此），要么必须包含你安装的插件及其依赖，以及每个 profile 都依赖的 `@deepseek-ai/schemastery`、`@deepseek-ai/cosmokit` 和 `@standard-schema/spec`。官方附加组件按正在运行的 DSH 的确切版本请求。
 
 -----
 
