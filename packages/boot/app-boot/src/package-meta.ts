@@ -80,7 +80,7 @@ export function resolvePluginResource(specifier: string, parentURL: string): str
     return fileURLToPath(result.url)
   }
   // Fallback for Bun / standalone runtime:
-  for (const base of [parentURL, join(process.cwd(), 'package.json'), import.meta.url]) {
+  for (const base of [parentURL, import.meta.url]) {
     try {
       const parentPath = base.startsWith('file:') ? fileURLToPath(base) : base
       return createRequire(parentPath).resolve(specifier)

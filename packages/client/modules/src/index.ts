@@ -985,7 +985,6 @@ export class ClientModuleRegistry extends Service {
 
     if (expectedPackageName !== undefined) {
       const execDir = dirname(process.execPath)
-      const cwd = process.cwd()
       const pluginDirs = [
         ...(EMBEDDED_PLUGINS === undefined ? [] : [EMBEDDED_PLUGINS]),
         join(execDir, 'binaries', 'web-dist', 'client-plugins'),
@@ -994,10 +993,6 @@ export class ClientModuleRegistry extends Service {
         join(execDir, '..', 'binaries', 'web-dist', 'client-plugins'),
         join(execDir, '..', 'Resources', 'binaries', 'web-dist', 'client-plugins'),
         join(execDir, '..', 'Resources', 'web-dist', 'client-plugins'),
-        join(cwd, 'binaries', 'web-dist', 'client-plugins'),
-        join(cwd, 'web-dist', 'client-plugins'),
-        join(cwd, 'apps', 'web', 'dist', 'client-plugins'),
-        join(cwd, 'dist', 'web-dist', 'client-plugins'),
       ]
       for (const dir of pluginDirs) {
         const candidate = join(dir, ...expectedPackageName.split('/'), 'package.json')
@@ -1021,7 +1016,6 @@ export class ClientModuleRegistry extends Service {
       const dshHome = process.env.DSH_HOME || join(homedir(), '.dsh')
       const baseCandidates = [
         baseUrl,
-        join(process.cwd(), 'package.json'),
         import.meta.url,
         join(dirname(process.execPath), 'package.json'),
         join(dirname(process.execPath), '..', 'package.json'),

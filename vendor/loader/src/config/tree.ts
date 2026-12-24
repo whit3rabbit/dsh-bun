@@ -273,7 +273,6 @@ export abstract class EntryTree {
             const path = await import(/* @vite-ignore */'node:path')
             const url = await import(/* @vite-ignore */'node:url')
             const os = await import(/* @vite-ignore */'node:os')
-            const cwd = process.cwd()
             const execDir = path.dirname(process.execPath)
             const candidateRoots = new Set<string>()
 
@@ -302,14 +301,8 @@ export abstract class EntryTree {
                 }
               } catch {}
             }
-            let d = cwd
-            for (let i = 0; i < 7; i++) {
-              candidateRoots.add(d)
-              const p = path.dirname(d)
-              if (p === d) break
-              d = p
-            }
-            d = execDir
+            // Not the working directory: it may be a repository that carries a package of this name.
+            let d = execDir
             for (let i = 0; i < 7; i++) {
               candidateRoots.add(d)
               const p = path.dirname(d)
