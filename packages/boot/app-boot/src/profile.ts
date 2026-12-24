@@ -12,7 +12,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import type { DshBundleManifest, DshPackageManifest } from '@deepseek-ai/dsh-package-manifest'
+import type { DshBundleManifest, DshPackageManifest, PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
 import { INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { migrateCuaBundle } from './migrate-cua.ts'
 import { assertBundlePlatform } from './bundle-platform.ts'
@@ -72,6 +72,15 @@ function embeddedBundle(packageDir: string): BuiltinBundleDef | undefined {
  */
 export function isEmbeddedBundleDir(packageDir: string): boolean {
   return embeddedBundle(packageDir) !== undefined
+}
+
+/**
+ * Read the display text an embedded bundle carries.
+ * @param packageDir - directory from {@link resolveBundleDir}.
+ * @returns the display text, or undefined for a bundle with files on disk or without any.
+ */
+export function embeddedBundleMeta(packageDir: string): PluginLocalizedMeta | undefined {
+  return embeddedBundle(packageDir)?.meta
 }
 
 /**

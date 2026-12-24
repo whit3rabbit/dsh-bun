@@ -222,6 +222,7 @@
     "ui-settings-agent-loop @deepseek-ai/dsh-client-ui-settings-agent-loop": ["web"],
     "ui-settings-endpoints @deepseek-ai/dsh-client-ui-settings-endpoints": ["web"],
     "ui-settings-general @deepseek-ai/dsh-client-ui-settings-general": ["web"],
+    "ui-settings-plugin-registry @deepseek-ai/dsh-client-ui-settings-plugin-registry": ["web"],
     "ui-settings-shell @deepseek-ai/dsh-client-ui-settings-shell": ["web"],
     "ui-settings-subagent @deepseek-ai/dsh-client-ui-settings-subagent": ["web"],
     "ui-settings-web-search @deepseek-ai/dsh-client-ui-settings-web-search": ["web"],

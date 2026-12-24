@@ -1,7 +1,8 @@
 /**
  * Keep experimental packages outside default installations, runtime imports, and shipped compositions.
  * The one declared exception is a bundle the launcher names in `OPTIONAL_BUNDLES`: shipped for the person to
- * switch on, selected by no shipped template, its own dependency graph outside the default product's.
+ * switch on, selected by no shipped template, its own dependency graph outside the default product's. The
+ * standalone executable has no files beside it, so `EMBEDDED_BUNDLES_SOURCE` may read such a bundle's data files.
  */
 
 import { existsSync, globSync, readFileSync, statSync } from 'node:fs'
@@ -24,6 +25,7 @@ import { isExperimentalPackageName } from './experimental-package-policy.ts'
 // The independently published entry package owns platform-engine dependencies.
 const EXTERNAL_KIT_PACKAGES = new Set(['@deepseek-ai/libreoffice-kit'])
 const PROFILE_SOURCE = 'packages/util/official-bundles/src/bundles.ts'
+const EMBEDDED_BUNDLES_SOURCE = 'packages/boot/app-boot/src/builtin-bundles.ts'
 const PRESET_PATTERN = 'packages/bundle/web-app/presets/*.patch.yml'
 const RUNTIME_SECTIONS = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const
 
@@ -174,7 +176,9 @@ export function verifyDefaultProductIsolation(root: string): ProductIsolationRes
       const target = resolveSource(local)
       const resolved = target ?? local
       const owner = directories.get(resolved) ?? ownerOf(resolved)
-      if (owner !== undefined && isExperimental(owner)) add(owner, display(path))
+      const embedsOptional = display(path) === EMBEDDED_BUNDLES_SOURCE && /\.(?:json|ya?ml)$/.test(resolved)
+        && owner !== undefined && optionalBundles.has(owner.manifest.name)
+      if (owner !== undefined && isExperimental(owner) && !embedsOptional) add(owner, display(path))
       if (/cordis[^/]*\.ya?ml$/.test(basename(resolved))) scanConfig(resolved)
       if (followLocal && target !== undefined) scanSource(target, true)
     }

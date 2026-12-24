@@ -8,7 +8,7 @@ import { boot, getDshRuntimeVersion, initProfile, loadProfileDirectory, readProf
 import { OFFICIAL_ON_DEMAND_CATALOG } from '@deepseek-ai/dsh-official-bundles'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
-import PluginManager, { type Config } from '../src/index.ts'
+import PluginManager from '../src/index.ts'
 import * as operations from '../src/operations.ts'
 
 afterEach(() => { vi.unstubAllGlobals() })
@@ -31,7 +31,7 @@ class RecordingConnection extends Service {
   }
 }
 
-async function fixture(config: Config = {}) {
+async function fixture(config: Parameters<typeof PluginManager.Config>[0] = {}) {
   const home = await realpath(mkdtempSync(join(tmpdir(), 'plugin-manager-detail-')))
   let owner: Context | undefined
   onTestFinished(async () => { await owner?.fiber.dispose(); rmSync(home, { recursive: true, force: true }) })

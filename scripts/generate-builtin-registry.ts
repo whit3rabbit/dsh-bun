@@ -2,7 +2,8 @@
  * Generates apps/cli/src/builtin-plugins.generated.js by scanning:
  * 1. All official profile templates (web, acp, headless, sdk, sdk-minimal)
  * 2. All official agent presets (standard, ptc, minimal, cordis) in packages/bundle/web-app/presets
- * 3. Essential host runtime and directory picker plugins
+ * 3. Bundles embedded in the executable, including optional ones
+ * 4. Essential host runtime and directory picker plugins
  *
  * Also embeds the runtime dependency exports external plugins import from the host.
  *
@@ -13,7 +14,8 @@ import { writeFileSync, existsSync, globSync, readdirSync, readFileSync } from '
 import { dirname, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { createRequire } from 'node:module'
-import { loadProfile, readProfilePatches } from '@deepseek-ai/dsh-app-boot'
+import { loadBundlePatches, loadProfile, readProfilePatches, resolveBundleDir } from '@deepseek-ai/dsh-app-boot'
+import { BUILTIN_BUNDLES } from '../packages/boot/app-boot/src/builtin-bundles.ts'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { INSTALL_ANCHOR } from '../apps/cli/src/profile-boot.ts'
 
@@ -50,6 +52,13 @@ for (const profileName of Object.keys(PROFILE_TEMPLATES)) {
     }
   } catch (err) {
     console.warn(`Warning loading profile ${profileName}:`, err)
+  }
+}
+
+// Embedded bundles no template selects are switched on later, when nothing but the executable can supply their plugins.
+for (const [name, { manifest }] of Object.entries(BUILTIN_BUNDLES)) {
+  for (const patch of loadBundlePatches('dsh', resolveBundleDir('dsh', name, INSTALL_ANCHOR, root), manifest.dsh?.bundle ?? { patch: [] })) {
+    for (const row of patch.insert ?? []) if (row.name && !row.name.startsWith('cordis:')) allPlugins.add(row.name)
   }
 }
 

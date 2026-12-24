@@ -644,15 +644,19 @@ function specAgain(install: InstallState): InstallState {
 /**
  * The choice as the dialog can show it once the Host has answered: nothing remembered starts from the registry the
  * Host asks first; a remembered registry the Host now asks under another entry takes that entry, and one it no
- * longer offers is kept as a typed one.
+ * longer offers is kept as a typed one. Once the Host configures a registry, a remembered offer it no longer makes
+ * gives way to it, and so does pnpm's own: every install remembers its registry, so an older one would otherwise
+ * outlive the new default.
  */
 function reconciled(remembered: RegistryChoice | null, registries: PluginRegistries): RegistryChoice {
   if (remembered === null) return { kind: 'offered', registry: registries.registry }
-  if (remembered.kind === 'custom' || remembered.registry === null) return remembered
+  if (remembered.kind === 'custom') return remembered
+  if (remembered.registry === null) return registries.registry === null ? remembered : { kind: 'offered', registry: registries.registry }
   const key = registryKey(remembered.registry, registries.resolved)
   const offered = offeredRegistries(registries)
     .find(registry => registryKey(registry, registries.resolved) === key)
-  return offered === undefined ? { kind: 'custom', url: remembered.registry } : { kind: 'offered', registry: offered }
+  if (offered !== undefined) return { kind: 'offered', registry: offered }
+  return registries.registry === null ? { kind: 'custom', url: remembered.registry } : { kind: 'offered', registry: registries.registry }
 }
 
 interface RegistryRead {

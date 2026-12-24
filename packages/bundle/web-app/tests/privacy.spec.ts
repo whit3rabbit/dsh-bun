@@ -30,6 +30,7 @@ it('disables DeepSeek, telemetry, notification, recommendation, and probing rows
     { id: 'plugin-recommendations', disabled: true },
     { id: 'client-ui-plugin-recommendations', disabled: true },
     { id: 'ui-plugin-manager', config: { registryProbeEnabled: false } },
+    { insert: [{ id: 'ui-settings-plugin-registry', name: '@deepseek-ai/dsh-client-ui-settings-plugin-registry' }] },
     { id: 'ui-settings-models', disabled: true },
     { insert: [{ id: 'ui-settings-endpoints', name: '@deepseek-ai/dsh-client-ui-settings-endpoints' }] },
   ])

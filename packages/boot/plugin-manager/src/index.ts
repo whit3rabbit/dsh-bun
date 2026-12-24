@@ -5,7 +5,7 @@ import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, type Volatile } from '@deepseek-ai/cordis'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import type { PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import z from '@deepseek-ai/schemastery'
@@ -18,7 +18,7 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import { readBundleDocument, readBundleImage, type BundleDetailOptions } from './bundle-detail.ts'
 import { pluginEntryId, readPluginInventory } from '@deepseek-ai/dsh-host-plugin-inventory'
 import {
-  readPluginMeta, readProfileManifest, resolveBundleDir, isEmbeddedBundleDir, loadBundlePatches, composeEntries,
+  readPluginMeta, readProfileManifest, resolveBundleDir, embeddedBundleMeta, isEmbeddedBundleDir, loadBundlePatches, composeEntries,
   readProfilePatches, PROFILE_SUPPORT_DEPENDENCIES,
   evaluatePluginCompatibility, readProfileCompatibility, readProfileVersionExemptions,
   setProfileVersionExemption, validatePluginVersionExemption, PROFILE_COMPATIBILITY_FILENAME,
@@ -72,8 +72,11 @@ export interface Config {
   gitTransportTimeoutMs?: number
   /** Maximum time one captured package run may print nothing before the manager terminates it, in milliseconds. */
   idleTimeoutMs?: number
-  /** The registry lookups and installations ask first, as an http(s) URL; absent, the one pnpm's own configuration names. */
-  registry?: string
+  /**
+   * The registry lookups and installations ask first, as an http(s) URL; absent, the one pnpm's own configuration names.
+   * Settings can change it without remounting this service; operations started afterwards use the new one.
+   */
+  registry: Volatile<string | undefined>
   /**
    * Registries asked in turn, as http(s) URLs, while the one before is unreachable or holds no copy of the package.
    * A registry outside this set and `registry` is asked alone, and so is the one pnpm's own configuration names
@@ -337,7 +340,7 @@ declare module '@deepseek-ai/cordis' {
 /** Manage profile files and apply their declared reload lifecycle. */
 export class PluginManager extends TypertRemoteService {
   static inject = ['loader', 'profileContext']
-  static Config: z<Config> = z.object({
+  static Config: z<Partial<Omit<Config, 'registry'>> & { registry?: string }, Config> = z.object({
     pnpmCommand: z.string().default(defaultPackageManager()),
     outputBytes: z.number().step(1).min(1).default(16384),
     lockWaitMs: z.number().step(1).min(0).default(120000),
@@ -345,7 +348,7 @@ export class PluginManager extends TypertRemoteService {
     githubConnectionTimeoutMs: z.number().step(1).min(1000).default(5000),
     gitTransportTimeoutMs: z.number().step(1).min(1000).default(5000),
     idleTimeoutMs: z.number().step(1).min(1000).default(600000),
-    registry: z.string().pattern(REGISTRY_URL),
+    registry: z.string().pattern(REGISTRY_URL).volatile(),
     fallbackRegistries: z.array(z.string().pattern(REGISTRY_URL)).default([NPMMIRROR_REGISTRY]),
     versionListLimit: z.number().step(1).min(1).default(20),
     versionLookupConcurrency: z.number().step(1).min(1).default(4),
@@ -373,7 +376,8 @@ export class PluginManager extends TypertRemoteService {
   private readonly pnpmCommand: string
   private readonly versionListLimit: number
   private readonly versionLookupConcurrency: number
-  private readonly configuredRegistries: Omit<PluginRegistries, 'resolved'>
+  private readonly configuredRegistry: Volatile<string | undefined>
+  private readonly fallbackRegistries: string[]
   private readonly ownerContext: Context
   private readonly abort = new AbortController()
   /** Installations by request id, from their call until it settles. */
@@ -402,10 +406,8 @@ export class PluginManager extends TypertRemoteService {
     this.pnpmCommand = (config as Required<Config>).pnpmCommand
     this.versionListLimit = (config as Required<Config>).versionListLimit
     this.versionLookupConcurrency = (config as Required<Config>).versionLookupConcurrency
-    this.configuredRegistries = {
-      registry: config.registry === undefined ? null : normalizeRegistry(config.registry),
-      fallbackRegistries: (config as Required<Config>).fallbackRegistries.map(normalizeRegistry),
-    }
+    this.configuredRegistry = config.registry
+    this.fallbackRegistries = (config as Required<Config>).fallbackRegistries.map(normalizeRegistry)
     const required = config as Required<Config>
     this.detail = {
       profile: this.profile, maxDocumentBytes: required.detailMaxBytes, maxImageBytes: required.detailImageMaxBytes,
@@ -591,7 +593,10 @@ export class PluginManager extends TypertRemoteService {
     const recorded = manifest.dependencies ?? {}
     const dependencies = Object.keys(recorded)
     const catalog = new Map(OFFICIAL_ON_DEMAND_CATALOG.map(entry => [entry.packageName, entry]))
-    const names = [...new Set([...selected, ...dependencies, ...Object.keys(installation.dependencies ?? {}), ...catalog.keys()])]
+    // A standalone executable has no installation manifest to name the optional bundles embedded in it.
+    const embedded = OPTIONAL_BUNDLES.filter(name => this.isEmbedded(name))
+    const installationNames = [...Object.keys(installation.dependencies ?? {}), ...embedded]
+    const names = [...new Set([...selected, ...dependencies, ...installationNames, ...catalog.keys()])]
       .filter(name => only?.has(name) ?? true)
       .filter(name => selected.includes(name) || !Object.hasOwn(PROFILE_SUPPORT_DEPENDENCIES, name))
     const bundles: Omit<BundleInfo, 'update'>[] = []
@@ -650,7 +655,7 @@ export class PluginManager extends TypertRemoteService {
         if (compatibility !== undefined && !compatibility.exempted) throw new ManagementFailure('incompatible-version', [incompatiblePlugin(compatibility)])
         const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
         const [metaName, metaBase] = [info.name ?? name, pathToFileURL(join(dir, 'package.json')).href]
-        const read: BundleInfo['meta'] = offered?.meta
+        const read: BundleInfo['meta'] = offered?.meta ?? embeddedBundleMeta(dir)
           ?? (this.ctx.get('pluginPackages') === undefined ? readPluginMeta(metaName, metaBase) : this.metaOf(metaName, metaBase))
         const meta = listingDiagnostic === undefined
           ? read
@@ -679,13 +684,19 @@ export class PluginManager extends TypertRemoteService {
     return bundles
   }
 
+  /** The configured first registry as of now, or null for the one pnpm's own configuration names. */
+  private firstRegistry(): Registry {
+    const registry = this.configuredRegistry.get()
+    return registry === undefined ? null : normalizeRegistry(registry)
+  }
+
   /** Read the registries this manager asks: the configured first one, its fallbacks in order, and what pnpm's own configuration names.
    * @returns The registries in pnpm's comparison form; null is the one pnpm's own configuration names, `resolved` as pnpm reads it now.
    */
   @Remote
   async registries(): Promise<PluginRegistries> {
     return {
-      ...this.configuredRegistries, fallbackRegistries: [...this.configuredRegistries.fallbackRegistries],
+      registry: this.firstRegistry(), fallbackRegistries: [...this.fallbackRegistries],
       resolved: await readProfileRegistry(this.profile.dir, {
         ...this.profile.packageManager ?? { command: this.pnpmCommand }, timeoutMs: this.inspectTimeoutMs,
       }),
@@ -1274,7 +1285,7 @@ export class PluginManager extends TypertRemoteService {
       })
       if (!installed) return
       // A package installed before this process started is removed with the registry an installation asks first.
-      const registry = this.installedFrom.has(name) ? this.installedFrom.get(name) ?? null : this.configuredRegistries.registry
+      const registry = this.installedFrom.has(name) ? this.installedFrom.get(name) ?? null : this.firstRegistry()
       result.packageResult = await this.runPnpm(['remove', name, ...removalRegistryArguments(this.profile.packageManager ?? { command: this.pnpmCommand }, registry)])
       if (result.packageResult.exitCode !== 0 || result.packageResult.timedOut === true) {
         throw new Error(result.packageResult.output)

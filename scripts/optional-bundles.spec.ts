@@ -129,13 +129,13 @@ describe('optional bundles', () => {
     // replacing the layer that declared the id first.
     const topLevelIds = composed.flatMap(entry => typeof entry.id === 'string' ? [entry.id] : [])
     expect(topLevelIds).toHaveLength(new Set(topLevelIds).size)
-    // A patch may address a row inside a group; each target keeps its shipped package identity.
-    const shippedComposed = composeEntries([...shipped])
+    // A patch may address a row inside a group; each target keeps the package identity it was shipped or inserted with.
+    const declared = flattenRows([...composeEntries([...shipped]), ...patches.flatMap(patch => patch.insert ?? [])])
     for (const patch of patches) {
       if (patch.insert !== undefined || typeof patch.id !== 'string') continue
       const matches = flattenRows(composed).filter(entry => entry.id === patch.id)
       expect(matches).toHaveLength(1)
-      expect(matches[0]?.name).toBe(flattenRows(shippedComposed).find(entry => entry.id === patch.id)?.name)
+      expect(matches[0]?.name).toBe(declared.find(entry => entry.id === patch.id)?.name)
     }
   })
 

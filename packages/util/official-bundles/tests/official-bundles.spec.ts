@@ -14,7 +14,6 @@ describe('Official catalogs', () => {
       '@deepseek-ai/dsh-experimental-voice-input-bundle',
       '@deepseek-ai/dsh-read-aloud-bundle',
       '@deepseek-ai/dsh-experimental-cot-translation-bundle',
-      '@deepseek-ai/dsh-experimental-plugin-market-bundle',
       '@deepseek-ai/dsh-client-ui-connectors',
       '@deepseek-ai/dsh-client-ui-exec-host',
       '@deepseek-ai/dsh-experimental-liveshare',

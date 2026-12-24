@@ -34,6 +34,11 @@
   config:
     registryProbeEnabled: false
 
+# A person can point plugin installs at their own npm registry.
+- insert:
+    - id: ui-settings-plugin-registry
+      name: '@deepseek-ai/dsh-client-ui-settings-plugin-registry'
+
 # The desktop page loads nothing from the network. Without this policy, a remote
 # image in a model reply is fetched as soon as the reply is shown, which can also
 # carry conversation text out in its address. `DSH_DESKTOP` is set by the desktop

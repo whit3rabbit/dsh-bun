@@ -1,6 +1,10 @@
 /** Profile package management and explicit, exact-version compatibility approvals. */
 import { runPluginCommand, runProfilePnpm, setProfileVersionExemption, type PackageOperationOptions } from '@deepseek-ai/dsh-plugin-manager/operations'
-import { initProfile, readProfileCompatibility, resolveProfileDir, ensurePackageRootIndices, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
+import {
+  composeEntries, initProfile, readProfileCompatibility, readProfilePatches, resolveProfileDir, ensurePackageRootIndices,
+  PROFILE_PATCH_FILENAME, type ProfileContext,
+} from '@deepseek-ai/dsh-app-boot'
+import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { PROFILE_TEMPLATES, DEFAULT_PROFILE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { INSTALL_ANCHOR } from './profile-boot.ts'
@@ -67,6 +71,26 @@ async function versionCommand(profile: string, args: readonly string[]): Promise
   }
 }
 
+/** Environment variables that name a registry for one command; a person who sets one overrides the saved registry. */
+const REGISTRY_VARIABLES = ['BUN_CONFIG_REGISTRY', 'NPM_CONFIG_REGISTRY', 'npm_config_registry']
+
+/**
+ * Read the registry saved for the profile's plugin manager, so a terminal install asks the one the app asks. Passed
+ * on as a variable, it still gives way to `--registry` and to an `.npmrc` registry for one package scope.
+ */
+function savedRegistry(profile: string, dir: string): Record<string, string> {
+  if (!existsSync(join(dir, 'package.json')) || REGISTRY_VARIABLES.some(name => process.env[name])) return {}
+  const row = composeEntries([readProfilePatches('dsh', {
+    name: profile, dir, patchPath: join(dir, PROFILE_PATCH_FILENAME), installAnchor: INSTALL_ANCHOR, cwd: process.cwd(),
+    home: resolveDshHome(), startedBundles: [], overlayPaths: [], telemetryDisabledEnv: undefined,
+  })]).find(entry => entry.id === 'plugin-manager')
+  const registry = (row?.config as { registry?: unknown } | undefined)?.registry
+  if (registry === undefined) return {}
+  // Asking the public registry instead would disclose private package names, so an unreadable value stops the command.
+  if (typeof registry !== 'string') throw new Error('the plugin-manager registry is an expression; pass --registry=<url> instead')
+  return { NPM_CONFIG_REGISTRY: registry }
+}
+
 /** Run package management for a profile.
  * @param profile Profile name; Desktop's reserved profile must already be initialized by the application.
  * @param args DSH exemption command or pnpm arguments relative to the invoking directory.
@@ -86,13 +110,20 @@ export async function runPlugin(profile: string, args: readonly string[], packag
   if (existsSync(join(dir, 'package.json'))) {
     for (const warning of readProfileCompatibility(dir).warnings) process.stderr.write(`dsh: warning: ${warning}\n`)
   }
+  let registry: Record<string, string>
+  try {
+    registry = args.some(argument => argument.startsWith('--registry')) ? {} : savedRegistry(profile, dir)
+  } catch (error) {
+    process.stderr.write(`dsh: ${String(error)}\n`)
+    return 1
+  }
   const isBun = typeof (globalThis as Record<string, unknown>).Bun !== 'undefined'
   const isCompiled = isBun && !basename(process.execPath).toLowerCase().startsWith('bun')
   const defaultCmd = isCompiled ? process.execPath : (isBun ? 'bun' : 'pnpm')
   const options: PackageOperationOptions = {
     command: defaultCmd,
     ...packageManager,
-    env: isCompiled ? { ...packageManager?.env, BUN_BE_BUN: '1' } : packageManager?.env,
+    env: { ...registry, ...packageManager?.env, ...isCompiled ? { BUN_BE_BUN: '1' } : {} },
     execution: 'cli',
     outputBytes: 16384,
     lockWaitMs: 120000,

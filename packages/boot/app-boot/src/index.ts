@@ -66,6 +66,7 @@ export {
   ProfileRuntimeResolution,
   bundlePatchFiles,
   bundlePatchPaths,
+  embeddedBundleMeta,
   isEmbeddedBundleDir,
   loadBundlePatches,
   PROFILE_SUPPORT_DEPENDENCIES,

@@ -163,6 +163,32 @@ describe('default product isolation', () => {
     },
   )
 
+  it('lets the executable embed only the data files of an optional bundle, from one source', () => {
+    const embedding = 'packages/boot/app-boot/src/builtin-bundles.ts'
+    const refused = 'default product must not include experimental packages'
+    const embed = (source: string, file: string, listed: boolean): string => {
+      const root = fixture()
+      write(root, 'packages/experimental/prototype/package.json', {
+        name: experimental, icon: './icon.svg', exports: { './locale/*.json': './locale/*.json' },
+        dsh: { bundle: { patch: './cordis.patch.yml' } },
+      })
+      write(root, 'packages/experimental/prototype/cordis.patch.yml', [])
+      write(root, 'packages/experimental/prototype/src/index.ts', 'export {}')
+      write(root, 'packages/boot/app-boot/package.json', { name: '@deepseek-ai/dsh-app-boot' })
+      write(root, source, `import data from '../../../experimental/prototype/${file}'\nexport { data }\n`)
+      manifest(root, 'apps/cli/package.json', {
+        dependencies: { '@deepseek-ai/dsh-app-boot': 'workspace:*', ...listed ? { [experimental]: 'workspace:*' } : {} },
+      })
+      if (listed) write(root, profile, `${readFileSync(join(root, profile), 'utf8')}export const OPTIONAL_BUNDLES = ['${experimental}']\n`)
+      return verifyDefaultProductIsolation(root).failures.join('\n')
+    }
+    expect(embed(embedding, 'package.json', true)).toBe('')
+    expect(embed(embedding, 'cordis.patch.yml', true)).toBe('')
+    expect(embed(embedding, 'src/index.ts', true)).toContain(refused)
+    expect(embed(embedding, 'package.json', false)).toContain(refused)
+    expect(embed('packages/boot/app-boot/src/other.ts', 'package.json', true)).toContain(refused)
+  })
+
   it('requires each optional bundle to be a runtime dependency that declares a bundle patch, an icon, and locale metadata', () => {
     const root = fixture()
     write(root, profile, `export const PROFILE_TEMPLATES = { web: { bundles: ['${base}'] } }\n`

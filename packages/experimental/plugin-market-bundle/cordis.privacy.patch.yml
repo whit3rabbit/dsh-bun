@@ -1,0 +1,5 @@
+# An index names packages, and opening one would otherwise read its description from
+# jsdelivr, unpkg, or npmmirror. The index's own description is shown instead.
+- id: plugin-market
+  config:
+    detailNpmFileSources: []
