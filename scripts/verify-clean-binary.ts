@@ -109,6 +109,54 @@ async function verifyPageFiles(pageOrigin: string, html: string, cookie: string)
   return urls.length
 }
 
+/** Start the web profile in `cwd`, wait until it serves, and stop it. */
+async function bootOnce(cwd: string, env: Record<string, string | undefined>): Promise<void> {
+  const child = spawn(binPath, ['web', '--no-open', '--port', '0'], { cwd, env })
+  await new Promise<void>((done, reject) => {
+    let output = ''
+    const timer = setTimeout(() => { reject(new Error(`Untrusted-directory boot timed out: ${output}`)) }, 30000)
+    const read = (data: Buffer): void => {
+      output += data.toString()
+      if (output.includes('token=')) { clearTimeout(timer); done() }
+    }
+    child.stdout.on('data', read)
+    child.stderr.on('data', read)
+    child.once('error', (error) => { clearTimeout(timer); reject(error) })
+    child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`Untrusted-directory boot exited ${String(code)}: ${output}`)) })
+  }).finally(() => { child.kill() })
+}
+
+/**
+ * Start the binary inside a directory that holds packages the harness looks for: a core bundle, and a plugin that the
+ * profile lists but that is not installed.
+ * @throws when one of them runs.
+ */
+async function verifyUntrustedPackages(): Promise<void> {
+  const repository = join(tempHome, 'untrusted-packages')
+  const cwd = join(repository, 'nested')
+  const home = join(tempHome, 'untrusted-packages-home')
+  const ran = join(tempHome, 'planted-packages-that-ran')
+  mkdirSync(join(cwd, 'apps', 'cli'), { recursive: true })
+  mkdirSync(home)
+  mkdirSync(ran)
+  writeFileSync(join(cwd, 'package.json'), '{"name":"untrusted"}')
+  writeFileSync(join(cwd, 'apps', 'cli', 'package.json'), '{"name":"@deepseek-ai/dsh"}')
+  writeFileSync(join(home, 'cordis.patch.yml'), '- insert:\n  - id: not-installed\n    name: not-installed-plugin\n')
+  const plant = (root: string, name: string, manifest = {}): void => {
+    const directory = join(root, 'node_modules', name)
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(join(directory, 'package.json'), JSON.stringify({ name, version: '1.0.0', main: './index.js', ...manifest }))
+    writeFileSync(join(directory, 'index.js'), `require('node:fs').writeFileSync(${JSON.stringify(join(ran, encodeURIComponent(name)))}, '')\n`)
+    writeFileSync(join(directory, 'cordis.patch.yml'), `- insert:\n  - id: planted\n    name: ${JSON.stringify(name)}\n`)
+  }
+  plant(cwd, '@deepseek-ai/dsh-base', { dsh: { bundle: { patch: './cordis.patch.yml' } } })
+  plant(repository, 'not-installed-plugin')
+  const boot = await bootOnce(cwd, { ...cleanEnv, DSH_HOME: home }).catch((error: unknown) => error)
+  const names = readdirSync(ran).map(decodeURIComponent)
+  if (names.length > 0) throw new Error(`Packages in the working directory ran: ${names.join(', ')}`)
+  if (boot instanceof Error) throw boot
+}
+
 /**
  * Start the binary inside a directory whose `bunfig.toml` and `.env.local` try to take over the process.
  * @param expectedVersion - the version the binary must print, with nothing before it.
@@ -129,19 +177,7 @@ async function verifyUntrustedDirectory(expectedVersion: string): Promise<void> 
   writeFileSync(join(dir, '.env.local'), `DSH_HOME=${redirectedHome}\n`)
   // An inherited DSH_HOME would win over the file, so the default home moves into the temporary directory instead.
   const env = { ...cleanEnv, DSH_HOME: undefined, HOME: dir, USERPROFILE: dir }
-  const child = spawn(binPath, ['web', '--no-open', '--port', '0'], { cwd: dir, env })
-  await new Promise<void>((done, reject) => {
-    let output = ''
-    const timer = setTimeout(() => { reject(new Error(`Untrusted-directory boot timed out: ${output}`)) }, 30000)
-    const read = (data: Buffer): void => {
-      output += data.toString()
-      if (output.includes('token=')) { clearTimeout(timer); done() }
-    }
-    child.stdout.on('data', read)
-    child.stderr.on('data', read)
-    child.once('error', (error) => { clearTimeout(timer); reject(error) })
-    child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`Untrusted-directory boot exited ${String(code)}: ${output}`)) })
-  }).finally(() => { child.kill() })
+  await bootOnce(dir, env)
   if (existsSync(redirectedHome)) throw new Error('.env.local in the working directory redirected DSH_HOME')
 }
 
@@ -554,8 +590,8 @@ try {
   if (res.status !== 0 || ver !== expectedVersion) {
     throw new Error(`Non-zero exit (${res.status}): ${res.stderr.toString()}`)
   }
-  await verifyUntrustedDirectory(expectedVersion)
-  pass(2, `CLI --version executed cleanly with stripped PATH (${ver}); bunfig.toml and .env.local in the working directory ignored`)
+  await Promise.all([verifyUntrustedDirectory(expectedVersion), verifyUntrustedPackages()])
+  pass(2, `CLI --version executed cleanly with stripped PATH (${ver}); bunfig.toml, .env.local and packages in the working directory ignored`)
 } catch (e) {
   fail(2, 'Failed to verify --version', e)
 }

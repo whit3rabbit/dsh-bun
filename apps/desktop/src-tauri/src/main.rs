@@ -163,11 +163,12 @@ fn main() {
                     cmd.current_dir(parent);
                 }
                 // Linux packages install the sidecar in /usr/bin and its files in /usr/lib, where it cannot find them by
-                // itself: it reads ripgrep from the working directory and native modules through NODE_PATH.
+                // itself: it reads ripgrep from DSH_RG_PATH and native modules through NODE_PATH.
                 if cfg!(target_os = "linux") {
                     if let Ok(files) = app_handle.path().resource_dir().map(|dir| dir.join("binaries")) {
                         if files.is_dir() {
                             cmd.env("NODE_PATH", files.join("node_modules"));
+                            cmd.env("DSH_RG_PATH", files.join("rg"));
                             cmd.current_dir(&files);
                         }
                     }

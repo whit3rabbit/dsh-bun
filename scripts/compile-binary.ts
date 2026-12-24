@@ -21,6 +21,41 @@ import { stageEmbeddedWeb } from './embedded-web.ts'
  */
 const COMPILE_FLAGS = ['--bytecode', '--format=esm', '--no-compile-autoload-dotenv', '--no-compile-autoload-bunfig']
 
+/**
+ * Keep the executable's own imports away from the directory it starts in. Bun resolves an import that the executable
+ * does not embed (an optional native package, a relative addon path) from the working directory, so a repository could
+ * supply that code. Such an import resolves beside the executable or through `NODE_PATH` instead. Imports made by
+ * plugins on disk keep their ordinary resolution.
+ *
+ * The compiler prepends this function's source to every entry point: it then runs before the entry's static imports and
+ * inside each Worker Thread, where a plugin registered by the main thread has no effect. It must not use module scope.
+ * @param root - directory of the embedded modules.
+ */
+function confineEmbeddedImports(root: string): void {
+  const fs = process.getBuiltinModule('node:fs')
+  const nodeModule = process.getBuiltinModule('node:module')
+  const nodePath = process.getBuiltinModule('node:path')
+  const slashes = (path: string): string => path.replaceAll('\\', '/')
+  Bun.plugin({
+    name: 'dsh-embedded-imports',
+    setup(builder) {
+      // Absolute paths and URLs name one location already.
+      builder.onResolve({ filter: /^(?![\\/]|[A-Za-z][A-Za-z\d+.-]*:)/ }, ({ path, importer, kind }) => {
+        if (!slashes(importer).startsWith(`${slashes(root)}/`)) return undefined
+        if (/^\.\.?(?:[\\/]|$)/.test(path)) {
+          if (fs.existsSync(nodePath.join(nodePath.dirname(importer), path))) return undefined
+          throw Object.assign(new Error(`Cannot find module '${path}' in the executable`), { code: 'ERR_MODULE_NOT_FOUND' })
+        }
+        return {
+          path: kind.startsWith('require')
+            ? nodeModule.createRequire(process.execPath).resolve(path)
+            : Bun.resolveSync(path, nodePath.dirname(process.execPath)),
+        }
+      })
+    },
+  })
+}
+
 /** Worker Thread entries. They need their own entry points: a Worker cannot start from a module inside the CLI bundle. */
 const EMBEDDED_WORKERS = [
   'packages/boot/plugin-market/src/worker.ts',
@@ -55,6 +90,7 @@ export function compileBinary(outfile: string, target?: string): void {
     for (const path of EMBEDDED_FILES) cpSync(join(root, path), join(staging, path), { recursive: true })
     const args = [
       'build', 'apps/cli/src/bin.ts', ...EMBEDDED_WORKERS, '--compile', ...COMPILE_FLAGS,
+      '--banner', `(${confineEmbeddedImports.toString()})(import.meta.dir);`,
       '--asset', web, '--asset', join(staging, 'packages'), '--outfile', outfile,
     ]
     if (target) args.push(`--target=${target}`)
