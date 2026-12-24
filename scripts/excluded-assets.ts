@@ -1,7 +1,7 @@
 /** Packages the privacy branch leaves out of compiled distributions; each stays installable on demand. */
 import { CONNECTOR_BUNDLES, ON_DEMAND_BUNDLES } from '../packages/util/official-bundles/src/bundles.ts'
 
-const EXCLUDED_PACKAGES = new Set([...ON_DEMAND_BUNDLES, ...CONNECTOR_BUNDLES])
+const EXCLUDED_PACKAGES = new Set<string>([...ON_DEMAND_BUNDLES, ...CONNECTOR_BUNDLES])
 /** Name prefixes under `packages/experimental/`. */
 const EXCLUDED_EXPERIMENTAL_NAMES = [
   'im-',
