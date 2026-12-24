@@ -1,13 +1,13 @@
 /** Packaged ripgrep resolution and subprocess execution, independent of tool or Remote consumers. */
 import { existsSync } from 'node:fs'
-import { join, parse } from 'node:path'
+import { isAbsolute, join, parse } from 'node:path'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessRuntime, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 
 let rgPathPromise: Promise<string> | undefined
 
 /**
  * Resolve the packaged executable lazily, once per process. Single-file runtimes use an existing
- * `-rg` sidecar; Electron uses the unpacked ASAR path. Resolution failures reject
+ * `-rg` sidecar; Electron uses the unpacked ASAR path; the Linux desktop shell sets `DSH_RG_PATH`. Resolution failures reject
  * this call, not package loading. No system executable or remote fallback is used.
  * @returns the packaged executable's absolute path.
  */
@@ -30,8 +30,10 @@ export function resolveRgPath(): Promise<string> {
     const appResourcesRg = join(executable.dir, '..', 'Resources', 'binaries', bareRg)
     if (existsSync(appResourcesRg)) return appResourcesRg
 
-    const cwdRg = join(process.cwd(), bareRg)
-    if (existsSync(cwdRg)) return cwdRg
+    // Linux desktop packages install the executable away from its files, so the shell names the binary. The working
+    // directory is no substitute: it may be a repository that carries its own `rg`.
+    const shellRg = process.env.DSH_RG_PATH
+    if (shellRg !== undefined && isAbsolute(shellRg) && existsSync(shellRg)) return shellRg
 
     const dependency = (await import('@vscode/ripgrep')).rgPath
     return process.versions.electron === undefined

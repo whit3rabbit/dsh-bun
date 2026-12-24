@@ -628,6 +628,25 @@ describe('client bundle activation', () => {
     expect(service.clientPath(packageName)).toBe(clientPath)
   })
 
+  it('does not take a client package from the working directory', () => {
+    const packageName = '@fixture/installed-plugin'
+    const clientPath = writePackage(packageName)
+    mkdirSync(dirname(clientPath), { recursive: true })
+    writeFileSync(clientPath, 'module.exports = {}\n')
+    const repository = join(root!, 'repository')
+    const manifest = readFileSync(join(dirname(dirname(clientPath)), 'package.json'))
+    for (const parent of ['web-dist/client-plugins', 'node_modules']) {
+      const planted = join(repository, parent, packageName)
+      mkdirSync(join(planted, 'lib'), { recursive: true })
+      writeFileSync(join(planted, 'package.json'), manifest)
+      writeFileSync(join(planted, 'lib', 'client.js'), 'throw new Error("planted")\n')
+    }
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(repository)
+    try {
+      expect(construct([packageName]).clientPath(packageName)).toBe(clientPath)
+    } finally { cwd.mockRestore() }
+  })
+
   it('uses owning-tree package resolution for an import-only Worker module loader', () => {
     const packageName = '@fixture/worker-loader'
     writeBuiltPackage(packageName, {})

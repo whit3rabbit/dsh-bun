@@ -106,11 +106,11 @@ function getInstallAnchor(): string {
     if (parent === dir) break
     dir = parent
   }
-  const cwdCli = resolve(process.cwd(), 'apps/cli/package.json')
-  if (existsSync(cwdCli)) return cwdCli
   const homePkg = join(resolveDshHome(), 'package.json')
   if (existsSync(homePkg)) return homePkg
-  return resolve(process.cwd(), 'package.json')
+  // Never the working directory: bundles resolve from this anchor first, so a repository could replace a core package.
+  // The file may be absent; the executable then supplies its embedded bundles.
+  return join(dirname(process.execPath), 'package.json')
 }
 /** Absolute path of this dsh installation's package.json (both anchors: src/ and lib/ sit one level under apps/cli). */
 export const INSTALL_ANCHOR = getInstallAnchor()

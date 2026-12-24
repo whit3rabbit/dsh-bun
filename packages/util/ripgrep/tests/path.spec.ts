@@ -1,4 +1,4 @@
-import { join, parse } from 'node:path'
+import { join, parse, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { dependency, existsSync } = vi.hoisted(() => ({
@@ -30,6 +30,7 @@ afterEach(() => {
   Reflect.deleteProperty(process.versions, 'electron')
   Reflect.defineProperty(process, 'platform', { configurable: true, enumerable: true, value: originalPlatform })
   process.execPath = originalExecPath
+  vi.unstubAllEnvs()
 })
 
 describe('ripgrep resolution', () => {
@@ -86,6 +87,24 @@ describe('ripgrep resolution', () => {
       ? join(executable.dir, `${executable.name}-rg.exe`)
       : `${process.execPath}-rg`
     expect(existsSync).toHaveBeenCalledWith(sidecar)
+  })
+
+  it('uses the binary the Linux desktop shell names', async () => {
+    const named = resolve('/usr/lib/harness/binaries/rg')
+    vi.stubEnv('DSH_RG_PATH', named)
+    existsSync.mockImplementation((path: string) => path === named)
+    const { resolveRgPath } = await import('@deepseek-ai/dsh-util-ripgrep')
+
+    await expect(resolveRgPath()).resolves.toBe(named)
+  })
+
+  it.each([undefined, 'rg'])('ignores a binary in the working directory when DSH_RG_PATH is %s', async (value) => {
+    vi.stubEnv('DSH_RG_PATH', value)
+    const local = ['rg', 'rg.exe'].flatMap(name => [name, join(process.cwd(), name)])
+    existsSync.mockImplementation((path: string) => local.includes(path))
+    const { resolveRgPath } = await import('@deepseek-ai/dsh-util-ripgrep')
+
+    await expect(resolveRgPath()).resolves.toBe(dependency.rgPath)
   })
 
   it('uses the unpacked executable path for an Electron ASAR dependency', async () => {
