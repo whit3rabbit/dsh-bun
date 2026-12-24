@@ -125,8 +125,8 @@ try {
  * ships its own page and carries no dist) boots without one.
  */
 function resolveDistIndex(): string {
-  // A compiled executable embeds its own page beside this module. It comes first because the directories below include
-  // the working directory, which may hold a page from an unreviewed repository.
+  // A compiled executable embeds its own page beside this module. The working directory is never searched, because it
+  // may hold a page from an unreviewed repository.
   if (import.meta.url.startsWith('file:')) {
     const embedded = fileURLToPath(new URL('./web-dist/index.html', import.meta.url))
     if (existsSync(embedded)) return embedded
@@ -139,7 +139,6 @@ function resolveDistIndex(): string {
   } catch {}
 
   const execDir = dirname(process.execPath)
-  const cwd = process.cwd()
 
   candidates.push(
     join(execDir, 'binaries', 'web-dist', 'index.html'),
@@ -151,10 +150,6 @@ function resolveDistIndex(): string {
     join(execDir, '..', 'Resources', 'binaries', 'web-dist', 'index.html'),
     join(execDir, 'apps', 'web', 'dist', 'index.html'),
     join(execDir, '..', 'apps', 'web', 'dist', 'index.html'),
-    join(cwd, 'apps', 'web', 'dist', 'index.html'),
-    join(cwd, 'binaries', 'web-dist', 'index.html'),
-    join(cwd, 'web-dist', 'index.html'),
-    join(cwd, 'dist', 'index.html'),
   )
 
   for (const candidate of candidates) {
