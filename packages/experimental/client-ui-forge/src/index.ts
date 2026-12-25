@@ -922,9 +922,10 @@ export class ForgePanelController extends TypertRemoteService {
 
   /**
    * Stage, unstage, or restore whole files in the checkout of the Session's current directory, or return index
-   * entries to the tree an earlier write reported. The caller's press authorizes the write, so Git runs without the
-   * Session's sandbox policy and under any access mode. The Session's panel inspects the checkout again afterwards,
-   * whether or not the write succeeded.
+   * entries to the tree an earlier write reported. The caller's press authorizes the write, so Git runs under any
+   * access mode, but the sandbox confines it to the checkout and the Session's granted directories unless the
+   * Session has full access. The Session's panel inspects the checkout again afterwards, whether or not the write
+   * succeeded.
    * @param session - Session whose checkout is written.
    * @param write - the write; `stage` and `restore` name each file with the digest of the change the reader saw.
    * @param signal - request cancellation.
@@ -933,7 +934,7 @@ export class ForgePanelController extends TypertRemoteService {
    * file's unstaged change is not the one the reader saw; `forgePanel/local-path-replaced` before anything is written
    * when a deleted file's path holds a directory; the errors of {@link ForgePanelController.localDiff} for the
    * `unstaged` scope; an error for a path outside the checkout, a tree that is not a full object name, a restore of a
-   * submodule or of a file without index content, or a Git failure.
+   * submodule or of a file without index content, a Git failure, or a missing sandbox.
    */
   @Remote
   async localWrite(session: Session, write: ForgeLocalWrite, signal: AbortSignal): Promise<ForgeLocalWriteResult> {

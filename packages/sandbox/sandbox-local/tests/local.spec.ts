@@ -8,7 +8,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -85,7 +85,7 @@ describe('profile dialects', () => {
   })
 
   it('landlock workspace-write adds each explicit extra root to the writable list', () => {
-    const ws = mkdtempSync(join(tmpdir(), 'dsh-ws-'))
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-ws-')))
     const extra = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-extra-')))
     tempDirs.push(ws, extra)
     expect(landlockProfileArgs({ mode: 'workspace-write', workspaceRoot: ws, additionalWritableRoots: [extra] })).toEqual([
@@ -111,11 +111,29 @@ describe('profile dialects', () => {
     // where they resolve to the same directory.
     const roots = [...new Set(['/ws', realpathSync('/tmp'), realpathSync(tmpdir())])]
     const allow = `(allow file-write* ${roots.map(root => `(subpath "${root}")`).join(' ')})`
-    expect(seatbeltProfileArgs(WW)).toEqual(['-p', `${SEATBELT_RO_PROFILE} ${allow}`])
+    const profile = seatbeltProfileArgs(WW)[1] as string
+    expect(profile.startsWith(`${SEATBELT_RO_PROFILE} ${allow} (deny file-write-unlink file-write-create `)).toBe(true)
+    for (const root of roots) expect(profile).toContain(`(literal "${root}")`)
+  })
+
+  it('seatbelt workspace-write: denies replacing each entry the user temp dir resolves through', () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-lookup-')))
+    try {
+      mkdirSync(join(base, 'real', 'ws'), { recursive: true })
+      symlinkSync('real', join(base, 'relative'))
+      symlinkSync(join(base, 'relative', 'ws'), join(base, 'absolute'))
+      vi.stubEnv('TMPDIR', join(base, 'absolute'))
+      const profile = seatbeltProfileArgs(WW)[1] as string
+      const denied = profile.slice(profile.indexOf('(deny file-write-unlink'))
+      for (const entry of ['absolute', 'relative', 'real', join('real', 'ws')]) expect(denied).toContain(`(literal "${join(base, entry)}")`)
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(base, { recursive: true, force: true })
+    }
   })
 
   it('seatbelt workspace-write grants every explicit extra root', () => {
-    const ws = mkdtempSync(join(tmpdir(), 'dsh-ws-'))
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-ws-')))
     const extra = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-extra-')))
     tempDirs.push(ws, extra)
     const profile = seatbeltProfileArgs({
@@ -127,7 +145,7 @@ describe('profile dialects', () => {
   })
 
   it('seatbelt workspace-write dedups a workspace root that already IS the temp dir', () => {
-    const profile = seatbeltProfileArgs({ mode: 'workspace-write', workspaceRoot: tmpdir() })[1] as string
+    const profile = seatbeltProfileArgs({ mode: 'workspace-write', workspaceRoot: realpathSync.native(tmpdir()) })[1] as string
     const grant = `(subpath "${realpathSync(tmpdir())}")`
     expect(profile).toContain(grant)
     expect(profile.split(grant)).toHaveLength(2)

@@ -17,7 +17,7 @@
  *
  * Run: `pnpm vitest run packages/experimental/browser-use-runtime/tests/host-runtime-duplication.spec.ts`
  */
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -42,7 +42,7 @@ afterEach(async () => {
 
 /** Composition with the registries a browser provider contributes to. */
 async function load(): Promise<{ ctx: Context; root: string }> {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-browser-duplication-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-browser-duplication-')))
   roots.push(root)
   const ctx = new Context()
   contexts.push(ctx)

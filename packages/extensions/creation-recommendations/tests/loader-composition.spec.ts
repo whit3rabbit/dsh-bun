@@ -1,5 +1,5 @@
 /** Real Loader composition of the card service and this kind with a scripted model, package installation and HMR. */
-import { mkdtemp, mkdir, writeFile, readFile, rename, symlink, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, writeFile, readFile, rename, symlink, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -31,7 +31,7 @@ import * as Recommendations from '../src/index.ts'
 import { deliverBundle } from './fixture.ts'
 
 it.each(['portable-bundle', 'foreign-nested-row'] as const)('validates and installs through pnpm/HMR: %s', async (scenario) => {
-  const home = await mkdtemp(join(tmpdir(), 'dsh-creation-loader-'))
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-creation-loader-')))
   let owner: Context | undefined
   onTestFinished(async () => { await owner?.fiber.dispose(); await rm(home, { recursive: true, force: true }) })
   const dir = join(home, 'profiles', 'test')

@@ -135,6 +135,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly requestedCwd: string
       readonly existingCwd?: string
     }
+    /** A directory the Host recorded in its canonical form now resolves to `target`; no Session was created. */
+    'session/directory-redirected': { readonly directory: string; readonly target: string }
     'session/projections-unavailable': Record<string, never>
     'session/writer-held': { readonly sessionId: SessionId }
     'session/agent-busy': { readonly reason: string }

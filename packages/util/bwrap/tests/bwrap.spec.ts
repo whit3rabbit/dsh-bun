@@ -49,11 +49,10 @@ describe('bwrapProfileArgs', () => {
   })
 
   it('workspace-write binds the canonical workspace and each explicit extra root after the /tmp mount', () => {
-    const ws = tempDir('dsh-bwrap-ws-')
+    const ws = realpathSync.native(tempDir('dsh-bwrap-ws-'))
     const extra = realpathSync.native(tempDir('dsh-bwrap-extra-'))
-    const realWs = realpathSync.native(ws)
     expect(bwrapProfileArgs({ mode: 'workspace-write', workspaceRoot: ws, additionalWritableRoots: [extra] })).toEqual([
-      ...BASE, '--tmpfs', '/tmp', '--bind', realWs, realWs, '--bind', extra, extra,
+      ...BASE, '--tmpfs', '/tmp', '--bind', ws, ws, '--bind', extra, extra,
     ])
   })
 

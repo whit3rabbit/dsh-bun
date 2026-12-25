@@ -30,7 +30,7 @@ export type {
   EscalationSchemaFields,
   SandboxEscalationErrorCode,
 } from './escalation.ts'
-export { canonicalPath, workspaceWritableRoots, writableRoots, SandboxInvalidRootError } from './roots.ts'
+export { canonicalPath, workspaceRootPath, workspaceWritableRoots, writableRoots, SandboxInvalidRootError } from './roots.ts'
 export { remoteSandboxPolicy } from './remote-policy.ts'
 
 /**
@@ -58,7 +58,10 @@ export type SandboxRunner = typeof SANDBOX_RUNNERS[number]
 export interface SandboxExecutionPolicy {
   /** The file-effect mode this execution runs under. */
   mode: SandboxMode
-  /** Absolute root directory `workspace-write` may write under. */
+  /**
+   * Canonical absolute root directory `workspace-write` may write under. The enforcing host rejects a root that
+   * resolves to another directory, because a link may have replaced it.
+   */
   workspaceRoot: string
   /**
    * Extra physical absolute directories `workspace-write` may also write under.

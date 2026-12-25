@@ -101,9 +101,15 @@ export class ImAgentHost {
     const handle = await this.ctx.sessionPersistence.stat(id)
       ? await this.ctx.agents.resume({ ...options, resumeSessionId: id })
       : await this.ctx.agents.create({
-        ...options, sessionId: id, meta: { cwd: composition.cwd, agentPreset: composition.agentPreset },
+        ...options, sessionId: id, meta: { cwd: await this.canonical(composition.cwd), agentPreset: composition.agentPreset },
       })
     this.handles.set(id, handle)
     return handle.agent
+  }
+
+  /** The canonical spelling of the configured directory, which new headers record; see SessionHeader.cwd. */
+  private async canonical(cwd: string): Promise<string> {
+    const fs = this.ctx.get('fs')
+    return fs === undefined ? cwd : fs.processPath(await fs.resolve(cwd))
   }
 }

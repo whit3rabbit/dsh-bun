@@ -3,6 +3,7 @@
 import type {} from '@deepseek-ai/dsh-fs'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
+import { relative } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentOptions, AgentSetup } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
@@ -59,6 +60,11 @@ export interface ApiSessionCreateRequest {
   readonly sessionId?: SessionId
   /** Directory the Session owns. */
   readonly cwd: string
+  /**
+   * Whether the Host recorded `cwd` in its canonical form, rather than a caller naming it. Such a directory that
+   * resolves elsewhere was replaced by a link, so creation refuses it; a directory a caller names may be a link.
+   */
+  readonly recorded: boolean
   /** Preset the Session runs; the configured default when omitted. */
   readonly agentPreset?: string
   /**
@@ -226,11 +232,12 @@ export class ApiSessionAgentController {
    * @throws ApiSessionSubagentOwnership when subagent routing owns the named Session.
    * @throws RemoteError `agent-preset/no-default` when a preset is required but none was selected or configured,
    * or `agent-preset/not-found` or `agent-preset/invalid` for an unavailable preset.
+   * @throws RemoteError `session/directory-redirected` when a new Session's recorded directory resolves elsewhere.
    * @throws ApiSessionPresetConflict when no roster is composed and the request names a preset for a reused Session.
    */
   async createSession(request: ApiSessionCreateRequest): Promise<ApiSessionCreated> {
     const named = request.sessionId
-    if (named === undefined) return this.created(await this.createMinted(request.cwd, await this.composeAgent(request.agentPreset)))
+    if (named === undefined) return this.created(await this.createMinted(request, await this.composeAgent(request.agentPreset)))
     return this.inOrder(named, async () => this.created(await this.claim(named, request)))
   }
 
@@ -342,14 +349,14 @@ export class ApiSessionAgentController {
         throw new ApiSessionCwdConflict(live.id, request.cwd, live.session.header.cwd)
       }
       const composition = await this.composeAgent(request.agentPreset)
-      return await this.reuseLive(live, request, composition) ?? this.createMinted(request.cwd, composition)
+      return await this.reuseLive(live, request, composition) ?? this.createMinted(request, composition)
     }
     let observation: SessionObservation
     try {
       observation = await this.ctx.sessionQuery.observeSession(sessionId)
     } catch (error: unknown) {
       if (!(error instanceof SessionQueryError) || error.code !== 'SESSION_QUERY_SESSION_NOT_FOUND') throw error
-      return this.createAgent(sessionId, request.cwd, await this.composeAgent(request.agentPreset))
+      return this.createAgent(sessionId, request, await this.composeAgent(request.agentPreset))
     }
     let reusable: boolean
     {
@@ -364,7 +371,7 @@ export class ApiSessionAgentController {
       reusable = request.reusable(sessionId) && !observed.events.some(event => event.type === 'turn/start')
     }
     const composition = await this.composeAgent(request.agentPreset)
-    if (!reusable) return this.createMinted(request.cwd, composition)
+    if (!reusable) return this.createMinted(request, composition)
     this.assertPresetApplicable(sessionId, request.agentPreset)
     try {
       return (await this.ctx.agents.resume({
@@ -373,11 +380,11 @@ export class ApiSessionAgentController {
         setup: this.reuseSetup(composition),
       })).agent
     } catch (error: unknown) {
-      if (error instanceof ApiSessionStartedSinceObserved) return this.createMinted(request.cwd, composition)
+      if (error instanceof ApiSessionStartedSinceObserved) return this.createMinted(request, composition)
       if (!(error instanceof Error) || error.name !== 'SessionAlreadyOwnedError') throw error
       // Another resume in this process may hold the writer for the Agent it published.
       return this.ctx.agents.get(sessionId) === undefined
-        ? this.createMinted(request.cwd, composition)
+        ? this.createMinted(request, composition)
         : this.claim(sessionId, request)
     }
   }
@@ -432,11 +439,15 @@ export class ApiSessionAgentController {
     return { agent, agentPreset: this.presetForSession(agent.session) }
   }
 
-  private createMinted(cwd: string, composition: ApiSessionComposition): Promise<Agent> {
-    return this.createAgent(brandString<SessionId>(`session-${randomUUID()}`), cwd, composition)
+  private createMinted(request: ApiSessionCreateRequest, composition: ApiSessionComposition): Promise<Agent> {
+    return this.createAgent(brandString<SessionId>(`session-${randomUUID()}`), request, composition)
   }
 
-  private async createAgent(sessionId: SessionId, cwd: string, composition: ApiSessionComposition): Promise<Agent> {
+  private async createAgent(
+    sessionId: SessionId, { cwd, recorded }: ApiSessionCreateRequest, composition: ApiSessionComposition,
+  ): Promise<Agent> {
+    // Checked before the directory is made, which would otherwise happen behind the link.
+    if (recorded) await this.assertNotRedirected(cwd)
     try {
       await mkdir(cwd, { recursive: true })
     } catch (error: unknown) {
@@ -446,11 +457,25 @@ export class ApiSessionAgentController {
       sessionId,
       agentOptions: this.agentOptions(),
       meta: {
-        cwd: await this.canonical(cwd),
+        cwd: recorded ? cwd : await this.canonical(cwd),
         ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
       },
       setup: composition.setup,
     })).agent
+  }
+
+  /**
+   * Refuse a recorded directory that a link redirects. A sandboxed command can plant one where it may write the
+   * parent directory, and a new Session would then record the link's target as its write boundary.
+   */
+  private async assertNotRedirected(directory: string): Promise<void> {
+    const target = await this.canonical(directory)
+    if (relative(directory, target) === '') return
+    throw new RemoteError(
+      'session/directory-redirected',
+      `project directory ${JSON.stringify(directory)} resolves to ${JSON.stringify(target)}. A symbolic link may have replaced it. Restore the directory, or open the other one as a project`,
+      { directory, target },
+    )
   }
 
   /** The canonical spelling of a project directory, which new headers record; see SessionHeader.cwd. */

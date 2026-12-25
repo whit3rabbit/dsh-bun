@@ -112,7 +112,7 @@ export class SessionCommandController {
   /**
    * @param ctx - Host context carrying Agent, model, attachment, title, and Workspace services.
    * @param agents - sole owner of create, resume, and Agent composition.
-   * @param defaultCwd - project directory used when create names neither a Workspace nor a cwd.
+   * @param defaultCwd - canonical project directory used when create names neither a Workspace nor a cwd.
    */
   constructor(
     private readonly ctx: Context,
@@ -148,6 +148,7 @@ export class SessionCommandController {
       created = await this.agents.createSession({
         ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
         cwd,
+        recorded: request.cwd === undefined,
         ...(request.agentPreset === undefined ? {} : { agentPreset: request.agentPreset }),
         reusable: sessionId => !this.ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)
           && (workspace === undefined || workspace.sessionIds.includes(sessionId)),

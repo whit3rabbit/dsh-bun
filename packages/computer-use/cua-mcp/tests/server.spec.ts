@@ -164,6 +164,14 @@ describe('Computer Use MCP server', () => {
     expect(mount).toHaveBeenCalledWith(agent.ctx, 'first')
   })
 
+  it('records the canonical directory of a workspace spelled through a link', async () => {
+    const { ctx, create } = fixture()
+    ctx.provide('fs', { resolve: async (path: string) => ({ targetKey: `/physical${path}` }), processPath: (target: { targetKey: string }) => target.targetKey } as never)
+    const adapter = await createCuaMcpServer(ctx, { consent: 'allow', cwd: '/workspace', signal: new AbortController().signal })
+    onTestFinished(() => adapter.dispose())
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ meta: { cwd: '/physical/workspace' } })
+  })
+
   it('reports a missing default before creating the private Agent', async () => {
     const { ctx, create } = fixture({ defaultPreset: null })
     await expect(createCuaMcpServer(ctx, { consent: 'elicit', cwd: '/workspace', signal: new AbortController().signal }))

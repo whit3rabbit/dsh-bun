@@ -5,7 +5,7 @@
  * Turn open, the next run resumes it with the continuation request, including
  * after a crash that left the stored Turn without its `turn/end`.
  */
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -141,7 +141,7 @@ async function interruptedRun(root: string, settleMs: number): Promise<void> {
 }
 
 it('resumes the interrupted Session after a settled run with the logged continuation request', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-session-auto-resume-loader-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-session-auto-resume-loader-')))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   await interruptedRun(root, 0)
 
@@ -181,7 +181,7 @@ async function crashLog(root: string): Promise<void> {
 }
 
 it('resumes a Session whose stored Turn a crash left open', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-session-auto-resume-loader-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-session-auto-resume-loader-')))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   await interruptedRun(root, 0)
   await crashLog(root)
@@ -201,7 +201,7 @@ it('resumes a Session whose stored Turn a crash left open', async () => {
 }, COMPOSITION_TEST_TIMEOUT_MS)
 
 it('asks before resuming after a run that stopped before settling', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-session-auto-resume-loader-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-session-auto-resume-loader-')))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   await interruptedRun(root, 60_000)
 
