@@ -47,14 +47,14 @@ Choose your system under **Assets**. Rename the file to `dsh-bun` (`dsh-bun.exe`
 
 **Choose by the features you need.** The single executable above is the quickest start, but it lacks some native modules:
 
-| Feature | Single executable | [Desktop app](#desktop) | [Docker](#docker) or Linux runtime archive |
+| Feature | Single executable | [Desktop app](#desktop) | [Docker](#docker) or runtime archive |
 | --- | --- | --- | --- |
 | Terminals and image attachments | No | Yes | Yes |
 | Word and PowerPoint previews | No | Yes | No |
-| Sandboxed commands on Windows and macOS | Yes | Yes | n/a |
+| Sandboxed commands on Windows and macOS | Yes | Yes | Yes, with the archive |
 | Sandboxed commands on Linux | Only with `bwrap` installed | With `bwrap` or Landlock | With Landlock; the archive can also use `bwrap` |
 
-DSH refuses a command that it cannot sandbox. For the archive, extract `dsh-runtime-<target>.tar.gz` for x64 or ARM64, keep `dsh`, `rg` and `node_modules` together and run `./dsh web`.
+DSH refuses a command that it cannot sandbox. For the archive, extract `dsh-runtime-<target>.tar.gz` for your system, keep `dsh`, `rg` and `node_modules` together and run `./dsh web` (`.\dsh.exe web` on Windows).
 
 > **Using an older Windows `.exe`? Update it.** Before `v0.3.0-rc.5-bun1.5.0-r2-privacy`, the single executable ran commands without a sandbox, even when one was selected.
 

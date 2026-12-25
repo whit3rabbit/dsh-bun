@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Web UI images built from the runtime bundle of a GitHub release (scripts/package-linux-runtime.ts).
+# Web UI images built from the runtime bundle of a GitHub release (scripts/package-runtime.ts).
 #   slim     shell, search, git, terminals, image attachments and the Landlock sandbox
 #   browser  slim plus headless Chromium and the Playwright MCP browser tools
 #

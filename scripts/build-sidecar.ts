@@ -5,7 +5,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { compileBinary } from './compile-binary.ts'
 import { isExcludedPackage } from './excluded-assets.ts'
-import { pruneNativeModules } from './package-linux-runtime.ts'
+import { pruneNativeModules } from './package-runtime.ts'
 import { copyTargetRipgrep } from './target-ripgrep.ts'
 
 interface PkgJson {

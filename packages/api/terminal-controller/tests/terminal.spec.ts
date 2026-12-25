@@ -1,6 +1,7 @@
 /** Terminal screen continuity and process ownership under real output scheduling. */
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Terminal } from '@xterm/headless'
 import type { SubprocessOutcome, SubprocessTerminalHandle } from '@deepseek-ai/dsh-subprocess'
 import { AgentTerminalError } from '../src/agent.ts'
 import { BrowserTerminal } from '../src/terminal.ts'
@@ -56,6 +57,31 @@ describe('BrowserTerminal', () => {
     expect(JSON.stringify(frames)).toContain('world')
     expect(JSON.stringify(frames)).toContain('hello')
     expect(handle.terminate).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: 'a redrawn wrapped line', before: '', after: '\x1b[H\x1b[2Jabcdefgh\r\nend', rows: ['abcdef', 'gh', 'end', ''], text: 'abcdefgh\nend' },
+    { name: 'rows the program has not redrawn', before: '0123456789\x1b[2;1Hend', after: '', rows: ['012345', 'end', '', ''], text: '012345\nend' },
+    { name: 'a wide character cut by the new width', before: '01234界89\x1b[2;1Hend', after: '', rows: ['01234', 'end', '', ''], text: '01234\nend' },
+  ])('restores the alternate screen after its columns shrink: $name', async ({ before, after, rows, text }) => {
+    const { terminal, output } = fixture({ cols: 10, rows: 4 })
+    const first = await attach(terminal)
+    output.write(`\x1b[?1049h\x1b[H${before}`)
+    expect(await readFrame(first.iterator)).toMatchObject({ type: 'output' })
+    first.input.push({ type: 'resize', sequence: 1, cols: 6, rows: 4 })
+    await expect.poll(() => terminal.info.cols).toBe(6)
+    if (after !== '') {
+      const drawn = terminal.revision
+      output.write(after)
+      await terminal.changed(drawn, AbortSignal.timeout(1000))
+    }
+    const { baseline } = await attach(terminal)
+    if (baseline.type !== 'snapshot') throw new Error('An attachment must start with a snapshot')
+    const replay = new Terminal({ cols: 6, rows: 4, allowProposedApi: true })
+    await new Promise<void>((resolve) => { replay.write(baseline.screen, resolve) })
+    const { active } = replay.buffer
+    expect(Array.from({ length: 4 }, (_, row) => active.getLine(row)?.translateToString(true))).toEqual(rows)
+    expect(terminal.readScreen({ offset: 0, count: 10, maxBytes: 1000 }).text).toBe(text)
   })
 
   it('keeps exit facts and screen until explicit cleanup and never starts a replacement process', async () => {
