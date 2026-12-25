@@ -3393,7 +3393,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'lsp',
     summary: 'The LSP capability seam (`ctx.lsp`).',
-    description: 'The LSP capability seam (`ctx.lsp`). Owns provider registration/selection and normalized query execution; exposes exactly the four operations and no protocol escape hatch.',
+    description: 'The LSP capability seam (`ctx.lsp`). Owns provider registration/selection and normalized query execution, diagnostics, and rename proposals; exposes no protocol escape hatch.',
     methods: [
       {
         signature: 'registerProvider(provider: LspProvider): () => void',
@@ -3406,6 +3406,23 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Select a provider by the file\'s extension and run one query. Selection is per-query and order-independent; no match throws `LspError` `LSP_UNAVAILABLE`.',
         parameters: [{ name: 'request', description: 'the normalized query.' }, { name: 'signal', description: 'optional cancellation forwarded to the selected provider.' }],
         returns: 'the normalized, closed-union result.',
+      },
+      {
+        signature: 'diagnose(request: LspFileRequest, signal?: AbortSignal): Promise<readonly LspDiagnostic[]>',
+        description: 'Report the problems in one file. No match throws `LspError` `LSP_UNAVAILABLE`, and a provider without diagnostics `LSP_UNSUPPORTED_OPERATION`.',
+        parameters: [{ name: 'request', description: 'the file to check.' }, { name: 'signal', description: 'optional cancellation forwarded to the provider.' }],
+        returns: 'every reported problem; empty when the server found none.',
+      },
+      {
+        signature: 'rename(request: LspRenameRequest, signal?: AbortSignal): Promise<readonly LspFileEdits[]>',
+        description: 'Propose the edits that rename a symbol, without writing them. No match throws `LspError` `LSP_UNAVAILABLE`, and a provider without rename `LSP_UNSUPPORTED_OPERATION`.',
+        parameters: [{ name: 'request', description: 'the symbol and its new name.' }, { name: 'signal', description: 'optional cancellation forwarded to the provider.' }],
+        returns: 'the edits by file; empty when nothing can be renamed at the position.',
+      },
+      {
+        signature: 'filesChanged(workspaceRoot: string, changes: readonly LspFileChange[], signal?: AbortSignal): Promise<void>',
+        description: 'Tell every provider about files that changed on disk. Servers keep what they have read, so without this a later answer can describe old text. Await it before the query that has to see the change.',
+        parameters: [{ name: 'workspaceRoot', description: 'the workspace the files belong to.' }, { name: 'changes', description: 'the files that changed since the last notice.' }, { name: 'signal', description: 'optional cancellation forwarded to the providers.' }],
       },
     ],
   },
@@ -10750,6 +10767,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type LogoutMode = \'none\' | \'revoke\';',
   },
   {
+    name: 'LspDiagnostic',
+    declaration: 'export interface LspDiagnostic {\n    readonly range: LspRange;\n    readonly severity: LspSeverity;\n    readonly message: string;\n    readonly code?: string;\n    readonly source?: string;\n}',
+  },
+  {
+    name: 'LspFileChange',
+    declaration: 'export interface LspFileChange {\n    readonly uri: string;\n    readonly type: \'created\' | \'changed\' | \'deleted\';\n}',
+  },
+  {
+    name: 'LspFileEdits',
+    declaration: 'export interface LspFileEdits {\n    readonly uri: string;\n    readonly edits: readonly LspTextEdit[];\n}',
+  },
+  {
+    name: 'LspFileRequest',
+    declaration: 'export interface LspFileRequest {\n    readonly filePath: string;\n    readonly workspaceRoot: string;\n}',
+  },
+  {
     name: 'LspHover',
     declaration: 'export interface LspHover {\n    readonly contents: string;\n    readonly range?: LspRange;\n}',
   },
@@ -10767,7 +10800,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LspProvider',
-    declaration: 'export interface LspProvider {\n    readonly id: LspProviderId;\n    readonly extensionToLanguage: Readonly<Record<string, string>>;\n    query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult>;\n}',
+    declaration: 'export interface LspProvider {\n    readonly id: LspProviderId;\n    readonly extensionToLanguage: Readonly<Record<string, string>>;\n    query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult>;\n    diagnose?(request: LspFileRequest & {\n        readonly languageId: string;\n    }, signal?: AbortSignal): Promise<readonly LspDiagnostic[]>;\n    rename?(request: LspRenameRequest & {\n        readonly languageId: string;\n    }, signal?: AbortSignal): Promise<readonly LspFileEdits[]>;\n    filesChanged?(workspaceRoot: string, changes: readonly LspFileChange[], signal?: AbortSignal): Promise<void>;\n}',
   },
   {
     name: 'LspProviderId',
@@ -10788,6 +10821,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LspRange',
     declaration: 'export interface LspRange {\n    readonly start: LspPosition;\n    readonly end: LspPosition;\n}',
+  },
+  {
+    name: 'LspRenameRequest',
+    declaration: 'export interface LspRenameRequest extends LspFileRequest {\n    readonly position: LspPosition;\n    readonly newName: string;\n}',
+  },
+  {
+    name: 'LspSeverity',
+    declaration: 'export type LspSeverity = \'error\' | \'warning\' | \'information\' | \'hint\';',
+  },
+  {
+    name: 'LspTextEdit',
+    declaration: 'export interface LspTextEdit {\n    readonly range: LspRange;\n    readonly newText: string;\n}',
   },
   {
     name: 'ManagementError',
