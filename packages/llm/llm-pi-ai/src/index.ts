@@ -27,11 +27,11 @@ import { registerPiAiFlows } from './login.ts'
 import { providerDefaultsOf } from './provider-data.ts'
 import { PiAiProviderRegistry, routesInEffect } from './registry.ts'
 import type { PiAiRowRoutes } from './registry.ts'
-import type { PiAiRequestHeaderContext } from './types.ts'
+import type { PiAiRequestHeaderContext, PiAiToolParametersContext } from './types.ts'
 
 export { PiAiAdapter } from './adapter.ts'
 export type { PiAiAdapterOptions } from './adapter.ts'
-export type { PiAiRequestHeaderContext } from './types.ts'
+export type { PiAiRequestHeaderContext, PiAiToolParametersContext } from './types.ts'
 export { Config } from './config.ts'
 export type {
   Options,
@@ -67,6 +67,22 @@ declare module '@deepseek-ai/cordis' {
      * @returns headers passed to pi-ai after Harness attribution is applied.
      */
     'llm-pi-ai/request-headers'(request: PiAiRequestHeaderContext, headers: Headers, next: () => Headers): Headers
+    /**
+     * Adapt one tool's parameter schema to what the selected endpoint accepts,
+     * once per tool of each inference call. Only the sent copy changes: the tool
+     * registry, argument validation and the Session log keep the declared schema.
+     * Listeners run synchronously, must call next(), and adapt the schema it
+     * returns. Schemas may be frozen and are shared between calls: return a new
+     * object instead of editing one, and the same content for the same input,
+     * because a changed schema misses the provider's prompt cache. A throw fails
+     * the call with INVALID_REQUEST before inference I/O.
+     * @mode waterfall
+     * @param request - immutable routing metadata from the exact prepared call.
+     * @param parameters - the JSON Schema the tool declares.
+     * @param next - continue through the remaining listeners.
+     * @returns the JSON Schema passed to pi-ai for this tool.
+     */
+    'llm-pi-ai/tool-parameters'(request: PiAiToolParametersContext, parameters: Record<string, unknown>, next: () => Record<string, unknown>): Record<string, unknown>
   }
 }
 
@@ -231,6 +247,7 @@ export function apply(ctx: Context, config: Config): void {
     resolveApiKey,
     auth,
     prepareHeaders: (request, headers) => ctx.waterfall('llm-pi-ai/request-headers', request, headers, () => headers),
+    prepareToolParameters: (request, parameters) => ctx.waterfall('llm-pi-ai/tool-parameters', request, parameters, () => parameters),
     resolveAttachments: () => ctx.get('attachments'),
     resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(
       attachments,
