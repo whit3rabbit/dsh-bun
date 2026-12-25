@@ -1044,7 +1044,10 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
 export interface CompactionPolicyConfig {
   /** Window fraction for pressure; capped at context window minus reserved output and `headroomTokens`. Defaults to `0.8`. */
   thresholdRatio?: number
-  /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
+  /**
+   * Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`, or
+   * to an eighth of a context window below 128,000 tokens.
+   */
   headroomTokens?: number
   /**
    * `true` keeps the newest messages after the checkpoint; `false` records the newest messages and tool calls in
@@ -1073,12 +1076,13 @@ export interface CompactionPolicyConfig {
   summarizationProvider?: string
   /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */
   summarizationModel?: string
-  /** Provider generation cap for summarization. Defaults to the resolved `headroomTokens`; an explicit cap must be positive. */
+  /** Provider generation cap for summarization. Defaults to configured `headroomTokens`, or `65536`; an explicit cap must be positive. */
   maxTokens?: number
   /**
    * Smallest output cap a summary request is sent with; an input that leaves less in the summary model's context
-   * window is made smaller first. Defaults to `16384`, or `maxTokens` when lower; an explicit value must be positive
-   * and at most `maxTokens`.
+   * window is made smaller first. Defaults to `16384`, or `maxTokens` when lower; without a configured
+   * `headroomTokens`, also at most a sixteenth of a context window below 128,000 tokens. An explicit value must be
+   * positive and at most `maxTokens`.
    */
   minSummaryTokens?: number
   /** Most times one compaction drops its oldest messages from a summary request that did not fit; `0` never drops. Defaults to `3`. */
