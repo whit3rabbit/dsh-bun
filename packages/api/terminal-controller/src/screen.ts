@@ -1,4 +1,5 @@
 /** Plain-text projection of a terminal emulator buffer for readers that cannot render control sequences. */
+import type { SerializeAddon } from '@xterm/addon-serialize'
 import type { IBuffer, IBufferCell, IBufferLine, Terminal } from '@xterm/headless'
 import type { TerminalScreenPage, TerminalScreenRequest } from './types.ts'
 
@@ -29,6 +30,25 @@ export function trimAlternateRows(terminal: Terminal): void {
     line.replaceCells(terminal.cols, line.length, blank)
     line.resize(terminal.cols, blank)
   }
+}
+
+/**
+ * Control sequences that redraw the terminal in an empty emulator of the same size. Corrects two faults of the addon:
+ * it switches to the alternate screen with the program's current text style on, which then colors the first cells and
+ * stays on when the program ends, and its relative cursor moves are one column off after a row filled to the edge.
+ * @param terminal - emulator with no pending writes.
+ * @param serializer - addon loaded into that emulator.
+ * @returns the screen, its scrollback, modes, text style and cursor.
+ */
+export function serializeScreen(terminal: Terminal, serializer: SerializeAddon): string {
+  const { active, normal } = terminal.buffer
+  const place = ({ cursorX, cursorY }: IBuffer): string =>
+    // Past the last column the next character wraps. No cursor move can restore that, but the row's own text did.
+    cursorX < terminal.cols ? `\x1b[${cursorY + 1};${cursorX + 1}H` : ''
+  const screen = serializer.serialize()
+  // Entering the alternate screen saves cursor and style, so both must be right before it. Cells hold no escapes, so
+  // the sequence occurs once. The final move comes after the modes, because origin mode moves the cursor.
+  return (active.type === 'alternate' ? screen.replace('\x1b[?1049h', `${place(normal)}\x1b[m$&`) : screen) + place(active)
 }
 
 /**
