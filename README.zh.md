@@ -172,7 +172,7 @@ bun run build:binary
 | 范围 | 实现 |
 | --- | --- |
 | 工作区 | 分支构建用 Bun 工作区和 `bun.lock` 取代 pnpm。包导出将 Bun 指向 TypeScript 源码。 |
-| 工作线程与加载 | PTC 运行时用 `Bun.Transpiler` 处理 TypeScript。启动和热重载会跳过 Bun 虚拟路径上的 Node 加载钩子。 |
+| 工作线程与加载 | PTC 运行时用 `Bun.Transpiler` 处理 TypeScript。启动时会跳过 Bun 虚拟路径上的 Node 加载钩子。热重载通过 `require.cache` 替换插件；在 Bun 上，它也包含 ES 模块。 |
 | [Web 服务器](packages/host/webserver/src/index.ts) | Elysia 通过 `ctx.webServer` 处理 HTTP。套接字升级保留 RPC 网关、终端和热重载使用的接口。 |
 | [编译后的 CLI](scripts/compile-binary.ts) | CLI 和桌面辅助进程使用 ESM 字节码，内嵌 Web 界面、内置插件和 TypeRT 清单。默认不自动加载本地 `bunfig.toml` 和 `.env*`。 |
 | RPC | 网关可解析 JavaScriptCore 的方法签名。构建可执行文件时禁止添加 `--minify`，因为 RPC 绑定需要读取函数源码中的参数名。 |

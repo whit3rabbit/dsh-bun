@@ -200,7 +200,7 @@
     "benchmark:upstream": "bun scripts/benchmark-upstream.ts",
     "test:boot": "bun scripts/test-boot.ts",
     "test:release": "bun scripts/verify-release-binary.ts",
-    "test:external-plugins": "bun apps/cli/tests/profiles/external-plugins.ts",
+    "test:external-plugins": "bun apps/cli/tests/profiles/external-plugins.ts && bun test ./packages/boot/hmr/tests/bun-reload.test.ts && bun apps/cli/tests/profiles/plugin-reload.ts",
     "verify-empty-catch": "bun scripts/verify-empty-catch.ts",
     "verify-cordis-root": "bun scripts/verify-cordis-root.ts",
     "verify-plugin-entry-exports": "bun scripts/verify-plugin-entry-exports.ts",

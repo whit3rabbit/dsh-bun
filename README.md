@@ -170,7 +170,7 @@ The port keeps the [Cordis kernel and plugin interfaces](docs/architecture.md).
 | Area | Implementation |
 | --- | --- |
 | Workspaces | Bun workspaces and `bun.lock` replace pnpm for the fork build. Package exports point Bun to TypeScript sources. |
-| Workers and loading | `Bun.Transpiler` handles TypeScript in the PTC runtime. Boot and hot reload skip Node loader hooks on Bun’s virtual paths. |
+| Workers and loading | `Bun.Transpiler` handles TypeScript in the PTC runtime. Boot skips Node loader hooks on Bun’s virtual paths. Hot reload replaces plugins through `require.cache`, which on Bun also holds ES modules. |
 | [Web server](packages/host/webserver/src/index.ts) | Elysia handles HTTP through `ctx.webServer`. Socket upgrades keep the interface used by the RPC gateway, terminals and hot reload. |
 | [Compiled CLI](scripts/compile-binary.ts) | The CLI and desktop sidecar use ESM bytecode. They embed the Web UI, built-in plugins and TypeRT manifests. Automatic loading of local `bunfig.toml` and `.env*` is off. |
 | RPC | The gateway handles JavaScriptCore method signatures. Never add `--minify` to binary builds. RPC binding reads parameter names from function source. |
