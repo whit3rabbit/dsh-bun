@@ -1,5 +1,8 @@
 /** `ctx.im.sessions`: records, durable delivery, reset/stop/setChat/of, ephemeral disposal and restart recovery. */
+import { realpath, symlink } from 'node:fs/promises'
+import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import { h } from '@deepseek-ai/cordis-plugin-im-core'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
@@ -89,6 +92,16 @@ describe('ImSessions records', () => {
     expect(again.meta).toEqual({ tag: 'v1' })
     expect(harness.created).toEqual([record])
     expect(harness.host.get('nope')).toBeUndefined()
+  })
+
+  it('records the canonical directory of a composition directory spelled through a link', async () => {
+    const harness = await booted()
+    await harness.ctx.plugin(LocalFileSystem, {})
+    const real = await realpath(harness.root)
+    const link = join(real, 'link')
+    await symlink(real, link, 'dir')
+    const agent = await harness.agents.open(await harness.host.ensure(spec({ composition: { ...COMPOSITION, cwd: link } })))
+    expect(agent.session.header.cwd).toBe(real)
   })
 
   it('rejects a foreign owner, a blank key and an occupied session id', async () => {

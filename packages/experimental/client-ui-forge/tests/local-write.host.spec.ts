@@ -1,5 +1,5 @@
 /** Writes of the changes view through real Git repositories: staging, unstaging, restoring, and returning the index to an earlier tree. */
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
@@ -27,9 +27,15 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
+/** A directory outside the temporary directories, which `workspace-write` may always write. */
+async function enforced(): Promise<{ path: string; remove: () => Promise<void> }> {
+  const path = await realpath(await mkdtemp(join(process.cwd(), 'dsh-forge-write-')))
+  return { path, remove: () => rm(path, { recursive: true, force: true }) }
+}
+
 /** A repository whose one commit holds `tracked.txt`, with the context and Session that write it. */
 async function setup(prepare: (root: string) => Promise<string> = repository, real = false) {
-  const { path: root, remove } = await scratch('dsh-forge-write-')
+  const { path: root, remove } = await (real ? enforced() : scratch('dsh-forge-write-'))
   cleanups.push(remove)
   const repo = await prepare(root)
   const record = sandboxRecord()
@@ -287,20 +293,49 @@ describe('localWrite on a path Git reads as more than one file', () => {
 })
 
 describe('localWrite authority', () => {
-  it('writes under a read-only Session, confining the reread of the scope and none of the writing commands', async () => {
+  it('writes under a read-only Session, confining the writing commands to the checkout and the Session\'s granted directories', async () => {
     const b = await setup()
     setSandboxMode(b.session, 'read-only')
+    b.ctx.sandboxPolicy.registerWritableRoot(b.session, b.root)
     await writeFile(join(b.repo, 'tracked.txt'), 'changed\n')
     const files = await b.seen('tracked.txt')
     b.record.calls.length = 0
 
     await b.write({ kind: 'stage', files })
 
-    const confined = b.record.calls.map(call => call.argv)
-    expect(confined.some(argv => argv.includes('diff'))).toBe(true)
-    expect(confined.filter(argv => argv.includes('add') || argv.includes('write-tree'))).toEqual([])
-    expect(b.record.calls.every(call => call.policy.mode === 'read-only')).toBe(true)
+    const writing = b.record.calls.filter(({ argv }) => argv.includes('add') || argv.includes('write-tree'))
+    expect(writing.map(call => call.policy)).toEqual(Array.from({ length: 2 }, () => ({
+      mode: 'workspace-write', workspaceRoot: b.repo, additionalWritableRoots: [b.root], sessionId: b.session.id,
+    })))
+    const reading = b.record.calls.filter(call => !writing.includes(call))
+    expect(reading.some(({ argv }) => argv.includes('diff'))).toBe(true)
+    expect(reading.every(call => call.policy.mode === 'read-only')).toBe(true)
     expect(await b.status()).toEqual(['M  tracked.txt'])
+  })
+
+  it('bounds a Session that works below the checkout\'s root by the checkout', async () => {
+    const b = await setup()
+    await mkdir(join(b.repo, 'below'))
+    const session = await plainSession(join(b.repo, 'below'))
+    b.record.calls.length = 0
+
+    await localWrite(b.ctx, b.config, session, b.repo, { kind: 'unstage', paths: ['tracked.txt'] }, LAYERS, new AbortController().signal)
+
+    expect(b.record.calls.map(call => call.policy.workspaceRoot)).toEqual([b.repo, b.repo])
+  })
+
+  it('writes nothing without a usable sandbox, except under full access', async () => {
+    const b = await setup()
+    await writeFile(join(b.repo, 'tracked.txt'), 'changed\n')
+    await git(b.repo, 'add', 'tracked.txt')
+    b.record.failure = new SandboxUnavailableError('workspace-write')
+
+    await expect(b.write({ kind: 'unstage', paths: ['tracked.txt'] })).rejects.toBeInstanceOf(SandboxUnavailableError)
+    expect(await b.status()).toEqual(['M  tracked.txt'])
+
+    setSandboxMode(b.session, 'danger-full-access')
+    await b.write({ kind: 'unstage', paths: ['tracked.txt'] })
+    expect(await b.status()).toEqual([' M tracked.txt'])
   })
 
   it('restores without entering submodules, whatever the repository configures', async () => {
@@ -317,22 +352,70 @@ describe('localWrite authority', () => {
   })
 })
 
-describe.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('localWrite beside the platform sandbox', () => {
-  it('stages for a read-only Session, whose own commands the sandbox keeps from the index', async ({ skip }) => {
-    const b = await setup(repository, true)
+describe.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('localWrite in the platform sandbox', () => {
+  /** A repository with a changed file, or a skipped test on a host whose sandbox cannot enforce a policy. */
+  async function confined(skip: () => never, prepare?: (root: string) => Promise<string>) {
+    const b = await setup(prepare, true)
     await writeFile(join(b.repo, 'tracked.txt'), 'changed\n')
-    setSandboxMode(b.session, 'read-only')
-    let files: ForgeLocalWriteFile[]
     try {
-      files = await b.seen('tracked.txt')
+      await b.seen('tracked.txt')
     } catch (error) {
       if (!(error instanceof SandboxUnavailableError)) throw error
-      skip() // Hosts without an enforcing backend retain the recording-sandbox coverage above.
-      return
+      skip() // The recording sandbox above still covers the policies.
     }
+    return b
+  }
 
+  it('stages for a read-only Session, whose own commands the sandbox keeps from the index', async ({ skip }) => {
+    const b = await confined(skip)
+    setSandboxMode(b.session, 'read-only')
+
+    await b.write({ kind: 'stage', files: await b.seen('tracked.txt') })
+
+    expect(await b.status()).toEqual(['M  tracked.txt'])
+  })
+
+  it('keeps the filters a Session configured from writing outside the checkout', async ({ skip }) => {
+    const b = await confined(skip)
+    const inside = join(b.repo, '.git', 'inside')
+    const outside = join(b.root, 'outside')
+    // A Session under `workspace-write` can write these three files. The filter passes the content on.
+    await writeFile(join(b.repo, '.git', 'filter.sh'), `echo ran > '${inside}'\necho ran > '${outside}'\ncat\n`)
+    await git(b.repo, 'config', 'filter.planted.clean', 'sh .git/filter.sh')
+    await git(b.repo, 'config', 'filter.planted.smudge', 'sh .git/filter.sh')
+    await writeFile(join(b.repo, '.git', 'info', 'attributes'), 'tracked.txt filter=planted\n')
+
+    const writes: (() => Promise<ForgeLocalWrite>)[] = [
+      async () => ({ kind: 'stage', files: await b.seen('tracked.txt') }),
+      async () => ({ kind: 'unstage', paths: ['tracked.txt'] }),
+      async () => ({ kind: 'restore', files: await b.seen('tracked.txt') }),
+    ]
+    for (const request of writes) {
+      const write = await request()
+      await rm(inside, { force: true })
+      await b.write(write)
+      // The filter ran, so the missing file outside shows the sandbox and not a skipped filter.
+      expect(await readFile(inside, 'utf8'), write.kind).toBe('ran\n')
+      await expect(access(outside), write.kind).rejects.toMatchObject({ code: 'ENOENT' })
+    }
+    expect(await b.status()).toEqual([])
+  })
+
+  it('writes a linked worktree only with the grant of the Git directory it shares', async ({ skip }) => {
+    const b = await confined(skip, async (root) => {
+      const main = await repository(root)
+      await git(main, 'worktree', 'add', '--quiet', '-b', 'linked', join(root, 'linked'))
+      return join(root, 'linked')
+    })
+    const files = await b.seen('tracked.txt')
+
+    for (const kind of ['stage', 'restore'] as const) {
+      expect(await rejectionOf(b.write({ kind, files }))).toBeInstanceOf(GitFailed)
+    }
+    expect(await b.status()).toEqual([' M tracked.txt'])
+
+    b.ctx.sandboxPolicy.registerWritableRoot(b.session, join(b.root, 'repo', '.git'))
     await b.write({ kind: 'stage', files })
-
     expect(await b.status()).toEqual(['M  tracked.txt'])
   })
 })

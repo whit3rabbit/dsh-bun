@@ -8,7 +8,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { classifyRunnerFailure, matchesSignature, writableRoots } from '@deepseek-ai/dsh-sandbox'
+import { canonicalPath, classifyRunnerFailure, matchesSignature, writableRoots } from '@deepseek-ai/dsh-sandbox'
 import type {
   ConfinedArgv, ConfinedSandboxMode, SandboxExecutionPolicy, SandboxPolicy,
 } from '@deepseek-ai/dsh-sandbox'
@@ -165,7 +165,8 @@ export function runSandbox(
   const runner = capability.runners[0]
   const confined: SandboxPolicy = {
     mode,
-    workspaceRoot: policy.workspaceRoot,
+    // The caller names the directory of each run, and no record of its canonical path exists to compare with.
+    workspaceRoot: canonicalPath(policy.workspaceRoot),
     ...policy.additionalWritableRoots === undefined ? {} : { additionalWritableRoots: policy.additionalWritableRoots },
   }
   return {

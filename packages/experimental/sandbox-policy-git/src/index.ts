@@ -14,6 +14,8 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import { directoryAt, linkedWorktree, within } from './linked-worktree.ts'
 import type { LinkedWorktree } from './linked-worktree.ts'
 
+export { linkedWorktree, type LinkedWorktree } from './linked-worktree.ts'
+
 /** Cordis plugin name. */
 export const name = 'sandbox-policy-git'
 /** Services that read the Git layout, hold the grant, and report the Session's directory. */

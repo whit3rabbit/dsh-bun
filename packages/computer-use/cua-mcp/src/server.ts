@@ -153,9 +153,12 @@ function projectProgramTool(definition: ToolDefinition): Tool {
  */
 export async function createCuaMcpServer(ctx: Context, options: CuaMcpServerOptions): Promise<CuaMcpServer> {
   const { id: agentPreset } = await ctx.agentPresets.resolve()
+  // The header records the canonical spelling of the directory; see SessionHeader.cwd.
+  const fs = ctx.get('fs')
+  const cwd = fs === undefined ? options.cwd : fs.processPath(await fs.resolve(options.cwd))
   const handle = await ctx.agents.create({
     sessionId: brandString<SessionId>(`cua-mcp-${randomUUID()}`),
-    meta: { cwd: options.cwd, agentPreset },
+    meta: { cwd, agentPreset },
     setup: async (agentCtx) => { await ctx.agentPresets.mount(agentCtx, agentPreset) },
   })
   const { agent } = handle

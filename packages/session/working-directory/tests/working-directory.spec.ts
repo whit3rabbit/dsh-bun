@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
@@ -348,6 +348,38 @@ describe('Session working directories', () => {
     expect(f.harness.claim(f.agent, 'next-step', 1)).toEqual([expect.objectContaining({
       content: [{ type: 'text', text: `The working directory changed from ${JSON.stringify(other)} to ${JSON.stringify(child)}.` }],
     })])
+  })
+
+  it('leaves a directory that a link replaced for the original project, and refuses one that replaced the project', async () => {
+    await using f = await fixture()
+    const project = join(f.root, 'project')
+    const child = join(project, 'child')
+    const elsewhere = join(f.root, 'elsewhere')
+    for (const directory of [child, elsewhere]) await mkdir(directory, { recursive: true })
+    const agent = await f.harness.create(brandString<SessionId>('replaced'), {}, { cwd: project })
+    await f.ctx.workingDirectory.set(agent, child)
+    await rm(child, { recursive: true })
+    await symlink(elsewhere, child, 'dir')
+    await expect(f.ctx.workingDirectory.ensure(agent)).resolves.toBe(project)
+
+    await rename(project, `${project}-moved`)
+    await symlink(elsewhere, project, 'dir')
+    await expect(f.ctx.workingDirectory.ensure(agent)).rejects.toMatchObject({ code: 'WORKING_DIRECTORY_UNAVAILABLE' })
+    expect(f.ctx.workingDirectory.get(agent.session)).toBe(project)
+    // Restoring the directory makes the Session usable again.
+    await rm(project)
+    await rename(`${project}-moved`, project)
+    await expect(f.ctx.workingDirectory.ensure(agent)).resolves.toBe(project)
+  })
+
+  it('records the canonical deployment default of a Session without an original project', async () => {
+    await using f = await fixture(root => ({ defaultDirectory: join(root, 'alias') }))
+    const real = join(f.root, 'real')
+    await mkdir(real)
+    await symlink(real, join(f.root, 'alias'), 'dir')
+    const agent = await f.harness.create(brandString<SessionId>('linked-default'))
+    await expect(f.ctx.workingDirectory.ensure(agent)).resolves.toBe(real)
+    expect(f.ctx.workingDirectory.get(agent.session)).toBe(real)
   })
 
   it('keeps the recorded spelling in a commit that moves no directory', async () => {

@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, rename, rm } from 'node:fs/promises'
+import { access, mkdir, readFile, rename, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -599,6 +599,19 @@ describe('leaving the worktree a Session started in', () => {
 
     expect(maintenance).toHaveBeenCalledOnce()
     expect(opened.ctx.workingDirectory.get(opened.session)).toBe(opened.repo)
+  })
+
+  it('refuses a source checkout that a link replaced', async () => {
+    const opened = await opening()
+    const created = await startInWorktree(opened)
+    const outside = await directory()
+    // The worktree lies inside the source checkout, so it is missing too and leaving it is what the surfaces offer.
+    await rename(opened.repo, join(outside, 'moved'))
+    await symlink(outside, opened.repo, 'junction')
+
+    await expect(opened.ctx.worktrees.continueInProject(opened.agent, signal)).rejects.toMatchObject({ code: 'WORKING_DIRECTORY_UNAVAILABLE' })
+
+    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created.path)
   })
 
   it('refuses to leave without a created worktree or while the Agent has other work', async () => {
