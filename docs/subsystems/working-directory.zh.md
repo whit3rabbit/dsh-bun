@@ -6,7 +6,7 @@ Session 的当前目录由 [`dsh-working-directory`](../../packages/session/work
 
 ## 目录选择
 
-`ctx.workingDirectory.get(session)` 读取日志中的值。`ensure(agent)` 验证它，并在目录消失或被链接重定向时恢复原始项目；恢复会保留 Session 所选的执行主机。`set(agent, path, signal?, host?)` 验证并记录由 Host 操作选定的移动，例如创建工作树、forge 面板或 SDK 请求，以及该操作同时选定的执行主机。`setHost(agent, host, signal?)` 只记录选择，并保持目录不变。二者都按原样记录主机，不检查该主机是否已注册，也不检查 Session 是否可以使用它；模型没有可以移动目录的工具。同一个 Session 的 `ensure`、`set` 和 `setHost` 按调用顺序逐个运行，每个操作都经过 `working-directory/access`，其请求指明这次访问将选择的执行主机，因此监听器可以拒绝这次访问。header 没有目录的 Session 使用配置的运行时回退目录；回退目录不可用时返回错误。
+`ctx.workingDirectory.get(session)` 读取日志中的值。`ensure(agent)` 验证它，并在目录消失或被链接重定向时恢复原始项目；恢复会保留 Session 所选的执行主机。`set(agent, path, signal?, host?)` 验证并记录由 Host 操作选定的移动，例如创建工作树、forge 面板或 SDK 请求，以及该操作同时选定的执行主机。`setCanonical(agent, directory, signal?)` 用于移动到调用方已记录或检查过的目录，例如 Session 离开工作树后返回的检出；目录被链接重定向时它会拒绝。`setHost(agent, host, signal?)` 只记录选择，并保持目录不变。`set` 与 `setHost` 都按原样记录主机，不检查该主机是否已注册，也不检查 Session 是否可以使用它；模型没有可以移动目录的工具。同一个 Session 的 `ensure`、`set`、`setCanonical` 和 `setHost` 按调用顺序逐个运行，每个操作都经过 `working-directory/access`，其请求指明这次访问将选择的执行主机，因此监听器可以拒绝这次访问。header 没有目录的 Session 使用配置的运行时回退目录；回退目录不可用时返回错误。
 
 `get` 是读取 Session 目录的唯一接口：相对路径从它解析，跟随 Session 检出的一切也以它为工作区根。服务记录的每次变更都是 `workspace-root/change`，而服务是该事件唯一的写入方。写于模型还能移动目录时期的日志含有 `working-directory/change` 事件，现在没有写入方。服务忽略它们：这样的 Session 在原始项目中恢复，或在最近一条 `workspace-root/change` 的目录中恢复。
 
@@ -32,7 +32,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 One owner for each Session's directory and its model-visible changes.
 
-A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service also records the execution host a Session's tool calls run on, which set and setHost select.
+A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set, setCanonical, or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service also records the execution host a Session's tool calls run on, which set and setHost select.
 
 ```ts cordis-catalog
 /**
@@ -90,6 +90,19 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  *   `working-directory/access` listener.
  */
 set(agent: Agent, path: string, signal?: AbortSignal, host?: WorkingDirectoryHost | null): Promise<string>
+
+/**
+ * Move one Session's directory to one the caller recorded or checked in its canonical form, and select the local
+ * host. {@link set} follows links, so a link that a command planted since then would choose the write boundary;
+ * this call refuses it instead.
+ * @param agent - live or unpublished Agent owning the Session.
+ * @param directory - canonical absolute directory.
+ * @param signal - cancellation before the durable change.
+ * @returns the directory, committed before fulfillment as {@link set} commits it.
+ * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the directory resolves elsewhere, or
+ *   what {@link set} throws; the recorded directory is then unchanged.
+ */
+setCanonical(agent: Agent, directory: string, signal?: AbortSignal): Promise<string>
 
 /**
  * Select the machine that one Session's following tool calls run on, and keep its directory. The call is ordered

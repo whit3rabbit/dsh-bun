@@ -1,19 +1,35 @@
-import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
+import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import { runCommand } from '../src/process.ts'
 import { announcedAgent, filterCommand, git, harness, repository, sandboxUsable, testAgent } from './harness.ts'
 
 let ctx: Context | undefined
 let root: string | undefined
+const directories: string[] = []
 
 afterEach(async () => {
   await ctx?.fiber.dispose()
   ctx = undefined
   if (root !== undefined) await rm(root, { recursive: true, force: true })
   root = undefined
+  for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true })
 })
+
+/** A canonical directory outside every temporary directory that workspace-write grants. */
+async function privateDirectory(): Promise<string> {
+  const directory = await realpath(await mkdtemp(join(process.cwd(), 'dsh-worktree-outside-')))
+  directories.push(directory)
+  return directory
+}
+
+/** Run a shell script as a command of a Session under `policy`, so that a planted fixture is one a sandboxed command can plant. */
+async function plant(context: Context, policy: SandboxExecutionPolicy, script: string, ...args: string[]): Promise<void> {
+  const limits = { timeoutMs: 30_000, graceMs: 1_000, maxOutputBytes: 65_536 }
+  await runCommand(context, limits, policy, policy.workspaceRoot, ['/bin/sh', '-ec', script, 'plant', ...args], new AbortController().signal)
+}
 
 // The local sandbox's POSIX kernel runners are covered here; Windows ACL enforcement has its own native lane.
 // Source-tree repositories stay outside the temporary directories independently writable under workspace-write.
@@ -138,5 +154,52 @@ describe.skipIf(!sandboxUsable)('worktree standing sandbox policy', () => {
     expect(await git(created.path, 'branch', '--show-current')).toBe('restored')
     expect(confine.mock.calls.length).toBeGreaterThan(0)
     expect(confine.mock.calls.every(call => call[1].mode === 'workspace-write' && call[1].workspaceRoot === root)).toBe(true)
+  })
+
+  it('refuses to enter a directory that a planted pool link and a planted registration select', async () => {
+    root = await repository(process.cwd())
+    const outside = await privateDirectory()
+    await mkdir(join(outside, 'project'))
+    ctx = await harness(root, {}, 'workspace-write')
+    const agent = await testAgent(ctx, root)
+    await plant(ctx, ctx.sandboxPolicy.resolve({ session: agent.session }), `
+      mkdir .agents
+      ln -s "$1" .agents/worktrees
+      mkdir -p .git/worktrees/planted
+      echo "$1/project/.git" > .git/worktrees/planted/gitdir
+      echo ../.. > .git/worktrees/planted/commondir
+      echo 'ref: refs/heads/main' > .git/worktrees/planted/HEAD
+    `, outside)
+    expect(await git(root, 'worktree', 'list', '--porcelain')).toContain(`worktree ${join(outside, 'project')}`)
+
+    await expect(ctx.worktrees.enter(agent, { name: 'project' })).rejects.toMatchObject({ code: 'WORKTREE_NOT_FOUND' })
+
+    expect(ctx.sandboxPolicy.resolve({ session: agent.session }).workspaceRoot).toBe(root)
+  })
+
+  it.each([
+    { operation: 'enter', planted: 'a removed .git file', script: 'rm .git' },
+    {
+      operation: 'create',
+      planted: 'a configured work tree',
+      script: 'git branch -m renamed && git config extensions.worktreeConfig true && git config --worktree core.worktree "$1"',
+    },
+  ] as const)('refuses to $operation a worktree when $planted moves the checkout root above the workspace', async ({ operation, script }) => {
+    root = await repository(process.cwd())
+    const workspace = join(root, '.agents', 'worktrees', 'nested')
+    await git(root, 'worktree', 'add', '-b', 'nested', workspace)
+    ctx = await harness(workspace, {}, 'workspace-write')
+    const agent = await announcedAgent(ctx, workspace)
+    await plant(ctx, ctx.sandboxPolicy.resolve({ session: agent.session }), script, root)
+    expect(await git(workspace, 'rev-parse', '--show-toplevel')).toBe(root)
+
+    // Either operation would record the outer checkout as the one that exit returns to.
+    const moved = operation === 'enter'
+      ? ctx.worktrees.enter(agent, { name: 'nested' })
+      : ctx.worktrees.create(agent, { name: 'nested/planted' })
+    await expect(moved).rejects.toMatchObject({ code: 'WORKTREE_NOT_A_CHECKOUT' })
+
+    await expect(ctx.worktrees.exit(agent)).rejects.toMatchObject({ code: 'WORKTREE_NOT_ENTERED' })
+    expect(ctx.sandboxPolicy.resolve({ session: agent.session }).workspaceRoot).toBe(workspace)
   })
 })

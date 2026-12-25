@@ -239,7 +239,7 @@ describe('ApiSession creation', () => {
     tempDirs.push(parent)
     const file = join(parent, 'file')
     writeFileSync(file, 'not a directory')
-    await expect(agents.createSession({ cwd: join(file, 'child'), reusable: () => true }))
+    await expect(agents.createSession({ cwd: join(file, 'child'), recorded: false, reusable: () => true }))
       .rejects.toThrow('failed to ensure project directory')
   })
 })

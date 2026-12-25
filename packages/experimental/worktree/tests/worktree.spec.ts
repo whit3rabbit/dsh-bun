@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { access, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { access, mkdir, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
@@ -311,6 +311,26 @@ describe('creating and entering retained worktrees', () => {
     expect(created.path).toBe(join(root, '.agents/worktrees', created.branch))
   })
 
+  it.each(['enter', 'create'] as const)('refuses to %s a worktree that a link replaces after it was checked', async (operation) => {
+    const root = await repo()
+    ctx = await harness(root)
+    const agent = await testAgent(ctx, root)
+    const checkout = join(root, '.agents/worktrees/swapped')
+    const outside = await repo()
+    if (operation === 'enter') await git(root, 'worktree', 'add', '-b', 'swapped', checkout)
+    ctx.on('working-directory/access', async ({ path }, next) => {
+      if (path === checkout) {
+        await rename(checkout, `${checkout}-moved`)
+        await symlink(outside, checkout, 'junction')
+      }
+      return await next()
+    })
+
+    await expect(ctx.worktrees[operation](agent, { name: 'swapped' })).rejects.toMatchObject({ code: 'WORKING_DIRECTORY_UNAVAILABLE' })
+
+    expect(ctx.workingDirectory.get(agent.session)).toBe(root)
+  })
+
   it('creates from a linked checkout using its own commit and default pool', async () => {
     const root = await repo()
     const linked = join(root, 'linked')
@@ -517,7 +537,7 @@ describe('creating and entering retained worktrees', () => {
     ctx = await harness(root)
     const agent = await testAgent(ctx, root)
     await ctx.workingDirectory.ensure(agent)
-    vi.spyOn(ctx.workingDirectory, 'set').mockRejectedValueOnce(failure)
+    vi.spyOn(ctx.workingDirectory, 'setCanonical').mockRejectedValueOnce(failure)
     await expect(ctx.worktrees.create(agent, { name: 'retained' })).rejects.toMatchObject({
       ...identity, message: expect.stringContaining('Any created checkout and branch are retained') as string,
     })
@@ -599,7 +619,7 @@ describe('creating and entering retained worktrees', () => {
     const agent = await testAgent(ctx, root)
     await ctx.workingDirectory.ensure(agent)
     const controller = new AbortController()
-    vi.spyOn(ctx.workingDirectory, 'set').mockImplementationOnce(() => {
+    vi.spyOn(ctx.workingDirectory, 'setCanonical').mockImplementationOnce(() => {
       controller.abort('caller stopped')
       return Promise.reject(failure())
     })

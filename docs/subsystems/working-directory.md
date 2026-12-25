@@ -6,7 +6,7 @@ A Session's active directory is owned by [`dsh-working-directory`](../../package
 
 ## Directory selection
 
-`ctx.workingDirectory.get(session)` reads the logged value. `ensure(agent)` validates it and restores the original project when the directory disappeared or a link redirects it; the restore keeps the execution host the Session selected. `set(agent, path, signal?, host?)` validates and records a move that a Host operation chose, such as worktree creation, the forge panel, or an SDK request, and the execution host selection that operation made. `setHost(agent, host, signal?)` records a selection alone and keeps the directory. Both record the host as given, without checking that it is registered or that the Session may use it; the model has no tool that moves the directory. `ensure`, `set`, and `setHost` of one Session run one at a time in call order, and each passes through `working-directory/access`, whose request names the execution host the access would select, so a listener can refuse the access. Sessions without a header directory use the configured runtime fallback; an unavailable fallback produces an error.
+`ctx.workingDirectory.get(session)` reads the logged value. `ensure(agent)` validates it and restores the original project when the directory disappeared or a link redirects it; the restore keeps the execution host the Session selected. `set(agent, path, signal?, host?)` validates and records a move that a Host operation chose, such as worktree creation, the forge panel, or an SDK request, and the execution host selection that operation made. `setCanonical(agent, directory, signal?)` is the move for a directory the caller already recorded or checked, such as the checkout a Session returns to from a worktree; it refuses one that a link redirects. `setHost(agent, host, signal?)` records a selection alone and keeps the directory. `set` and `setHost` record the host as given, without checking that it is registered or that the Session may use it; the model has no tool that moves the directory. `ensure`, `set`, `setCanonical`, and `setHost` of one Session run one at a time in call order, and each passes through `working-directory/access`, whose request names the execution host the access would select, so a listener can refuse the access. Sessions without a header directory use the configured runtime fallback; an unavailable fallback produces an error.
 
 `get` is the one read of a Session's directory: relative paths resolve from it, and it is the workspace root for everything that follows the Session's checkout. Every change the service records is a `workspace-root/change`, and the service is that event's only writer. A log written while the model could move the directory holds `working-directory/change` events, which have no writer now. The service ignores them: such a Session resumes in its original project, or in the directory of its last `workspace-root/change`.
 
@@ -32,7 +32,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 One owner for each Session's directory and its model-visible changes.
 
-A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service also records the execution host a Session's tool calls run on, which set and setHost select.
+A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set, setCanonical, or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service also records the execution host a Session's tool calls run on, which set and setHost select.
 
 ```ts cordis-catalog
 /**
@@ -90,6 +90,19 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  *   `working-directory/access` listener.
  */
 set(agent: Agent, path: string, signal?: AbortSignal, host?: WorkingDirectoryHost | null): Promise<string>
+
+/**
+ * Move one Session's directory to one the caller recorded or checked in its canonical form, and select the local
+ * host. {@link set} follows links, so a link that a command planted since then would choose the write boundary;
+ * this call refuses it instead.
+ * @param agent - live or unpublished Agent owning the Session.
+ * @param directory - canonical absolute directory.
+ * @param signal - cancellation before the durable change.
+ * @returns the directory, committed before fulfillment as {@link set} commits it.
+ * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the directory resolves elsewhere, or
+ *   what {@link set} throws; the recorded directory is then unchanged.
+ */
+setCanonical(agent: Agent, directory: string, signal?: AbortSignal): Promise<string>
 
 /**
  * Select the machine that one Session's following tool calls run on, and keep its directory. The call is ordered

@@ -76,7 +76,8 @@ describe('Session creation failures', () => {
     expect(createSession).toHaveBeenCalledOnce()
     const request = createSession.mock.calls[0]?.[0]
     expect(request?.cwd).toBe('/default-workspace')
-    expect(Object.keys(request ?? {}).sort()).toEqual(['cwd', 'reusable'])
+    expect(request?.recorded).toBe(true)
+    expect(Object.keys(request ?? {}).sort()).toEqual(['cwd', 'recorded', 'reusable'])
     await ctx.fiber.dispose()
   })
 
@@ -132,7 +133,7 @@ describe('Session creation failures', () => {
     await expect(controller.create({ workspaceId: workspace.id })).resolves.toEqual({ sessionId: 'placed-session' })
 
     expect(mainDirectory).toHaveBeenCalledExactlyOnceWith('environment-1')
-    expect(createSession.mock.calls[0]?.[0].cwd).toBe('/environment/main')
+    expect(createSession.mock.calls[0]?.[0]).toMatchObject({ cwd: '/environment/main', recorded: true })
     expect(ctx.sessions.get(brandString<SessionId>('placed-session'))?.header.cwd).toBe('/environment/main')
     expect(attachSession).toHaveBeenCalledExactlyOnceWith('placed-session')
     await ctx.fiber.dispose()
