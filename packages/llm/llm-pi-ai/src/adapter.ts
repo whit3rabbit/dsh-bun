@@ -51,7 +51,7 @@ import { conversationUpdates, createModels, getSupportedThinkingLevels } from '.
 import { toStreamChunks } from './stream.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
-import type { PiAiRequestHeaderContext } from './types.ts'
+import type { PiAiRequestHeaderContext, PiAiToolParametersContext } from './types.ts'
 
 /**
  * Initially active declaration added to an Anthropic request whose projected
@@ -106,6 +106,15 @@ export interface PiAiAdapterOptions {
    * @returns headers to pass to pi-ai after applying Harness attribution.
    */
   prepareHeaders?: (request: PiAiRequestHeaderContext, headers: Headers) => Headers
+  /**
+   * Synchronously adapt one tool's parameter schema for this call's endpoint.
+   * Omission sends the declared schema. Throws fail the call with
+   * INVALID_REQUEST before inference I/O.
+   * @param request - immutable routing metadata from the prepared call.
+   * @param parameters - declared schema, possibly frozen; never edit it.
+   * @returns the schema to send.
+   */
+  prepareToolParameters?: (request: PiAiToolParametersContext, parameters: Record<string, unknown>) => Record<string, unknown>
   /** Resolve the optional durable attachment service at request time. */
   resolveAttachments?: () => AttachmentStore | undefined
   /** Bridge one attachment reference into the current model-tool execution world. */
@@ -256,6 +265,34 @@ function requestHeaders(
       `pi-ai request header preparation failed for provider "${options.provider}": ${requestHeaderDiagnostic(error)}`,
       'REQUEST_HEADERS', { cause: error },
     )
+  }
+}
+
+/** Replace the tool parameter schemas a contributor adapted; the caller's request is never edited. */
+function withPreparedToolParameters(
+  options: GenerateOptions,
+  model: Model<Api>,
+  prepare: PiAiAdapterOptions['prepareToolParameters'],
+): GenerateOptions {
+  if (prepare === undefined || options.tools === undefined) return options
+  const request: PiAiToolParametersContext = Object.freeze({
+    provider: options.provider,
+    model: options.model,
+    api: model.api,
+    baseURL: model.baseUrl,
+  })
+  return {
+    ...options,
+    tools: options.tools.map((tool) => {
+      try {
+        return { ...tool, parameters: prepare(request, tool.parameters) }
+      } catch (error) {
+        throw new LlmError(
+          `pi-ai tool parameter preparation failed for tool "${tool.name}": ${error instanceof Error ? error.message : String(error)}`,
+          'INVALID_REQUEST', { cause: error },
+        )
+      }
+    }),
   }
 }
 
@@ -437,9 +474,10 @@ export class PiAiAdapter extends LlmAdapter {
       && tools.every(tool => tool.deferLoading === true)
       && options.messages.some(message => message.role === 'developer'
         && message.content.some(block => block.type === 'tool-addition' || block.type === 'tool-removal'))
-    const request = needsPlaceholder
+    // Before conversion, so that initial declarations and tools added in history are adapted alike.
+    const request = withPreparedToolParameters(needsPlaceholder
       ? { ...options, tools: [ANTHROPIC_TOOL_UPDATE_PLACEHOLDER, ...tools] }
-      : options
+      : options, model, this.config.prepareToolParameters)
     const reasoning = resolveReasoningLevel(
       model,
       options.reasoningEffort ?? profile.reasoning,

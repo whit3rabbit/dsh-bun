@@ -188,6 +188,13 @@ Plugins can contribute model-hidden transport metadata through the synchronous `
 
 This event covers inference calls with or without a Session id, including auxiliary calls, but excludes model discovery. A contributor exception or invalid HTTP header fails the call with `REQUEST_HEADERS` before inference dispatch; no partially prepared request is sent. The failure identifies the provider and includes the contributor's top-level error message, which must exclude credentials and header values. Native header validation can echo values in a `TypeError`, so TypeError details and non-Error throws receive safe guidance instead; nested causes remain attached to the thrown error but are not copied into the public failure. Contributions do not change messages, tool schemas, or the Session log. Direct `PiAiAdapter` consumers can supply the equivalent `prepareHeaders` callback.
 
+<a id="tool-parameters"></a>
+### Tool parameter schemas
+
+Endpoints accept different subsets of JSON Schema, and many reject a whole request because of one tool. This package sends each declared schema as it is. Plugins can adapt it to the endpoint through the synchronous `llm-pi-ai/tool-parameters` waterfall, which runs once for each tool of each inference call, including tools that the conversation adds later. Listeners receive immutable routing metadata (`PiAiToolParametersContext`), call `next()`, and return the schema to send. They must return a new object instead of editing the input, which can be frozen and is shared between calls, and the same content for the same input, because a changed schema misses the provider's prompt cache.
+
+Only the sent copy changes. The tool registry, argument validation and the Session log keep the declared schema, so a listener must not rename or restructure arguments. A listener that throws fails the call with `INVALID_REQUEST` before inference dispatch, and the message names the tool. Direct `PiAiAdapter` consumers can supply the equivalent `prepareToolParameters` callback.
+
 ### Source map
 
 | File | Role |
