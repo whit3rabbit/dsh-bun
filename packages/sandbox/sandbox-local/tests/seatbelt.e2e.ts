@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
@@ -31,6 +31,7 @@ let ctx: Context | undefined
 const tempDirs: string[] = []
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   await ctx?.fiber.dispose()
   ctx = undefined
   await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
@@ -123,6 +124,70 @@ describe.skipIf(!seatbeltUsable)('sandbox-local: real Seatbelt confinement throu
     expect(result.status).toBe(0)
     expect(readFileSync(join(hostTmp, 'scratch.txt'), 'utf8')).toBe('tmp-ok')
     expect(readFileSync(join(userTmp, 'scratch.txt'), 'utf8')).toBe('user-tmp-ok')
+  })
+
+  it.each([
+    ['the workspace', async () => {
+      const workspaceRoot = await tempDir(homedir())
+      return { workspaceRoot, entry: workspaceRoot }
+    }],
+    ['a parent of the workspace in a temp area', async () => {
+      const entry = join(await tempDir('/tmp'), 'parent')
+      const workspaceRoot = join(entry, 'workspace')
+      mkdirSync(workspaceRoot, { recursive: true })
+      return { workspaceRoot, entry }
+    }],
+    ['a link in a temp area that spells the workspace', async () => {
+      const entry = join(await tempDir('/tmp'), 'link')
+      symlinkSync(await tempDir(homedir()), entry)
+      return { workspaceRoot: entry, entry }
+    }],
+    ['the user temp dir', async () => {
+      const entry = await tempDir(homedir())
+      vi.stubEnv('TMPDIR', entry)
+      return { workspaceRoot: await tempDir(homedir()), entry }
+    }],
+    ['a user temp dir that does not exist', async () => {
+      const entry = join(await tempDir('/tmp'), 'missing')
+      vi.stubEnv('TMPDIR', entry)
+      return { workspaceRoot: await tempDir(homedir()), entry }
+    }],
+  ])('workspace-write denies replacing %s with a link, so the next command keeps its roots', async (_name, fixture) => {
+    const { workspaceRoot, entry } = await fixture()
+    const outside = await tempDir(homedir())
+    const parked = await tempDir('/tmp')
+    // The parent case resolves `workspace` below the planted link.
+    mkdirSync(join(outside, 'workspace'))
+    const sandbox = await provider()
+    const policy: SandboxPolicy = { mode: 'workspace-write', workspaceRoot }
+    const move = existsSync(entry) ? `mv ${quote(entry)} ${quote(join(parked, 'moved'))} && ` : ''
+    const swap = await runConfined(sandbox, `${move}ln -s ${quote(outside)} ${quote(entry)}`, policy)
+    expect(swap.result.status).not.toBe(0)
+    expect(swap.result.stderr.toLowerCase()).toContain('operation not permitted')
+
+    const target = join(outside, 'workspace', 'escape.txt')
+    expect((await runConfined(sandbox, `printf x > ${quote(target)}`, policy)).result.status).not.toBe(0)
+    expect(existsSync(target)).toBe(false)
+  })
+
+  it('workspace-write denies planting a link where another process removed the workspace', async () => {
+    const workspaceRoot = join(await tempDir('/tmp'), 'workspace')
+    mkdirSync(workspaceRoot)
+    const sandbox = await provider()
+    const confined = await sandbox.confine(['ln', '-s', homedir(), workspaceRoot], { mode: 'workspace-write', workspaceRoot })
+    renameSync(workspaceRoot, `${workspaceRoot}-moved`)
+    expect(spawnSync(confined.argv[0] as string, confined.argv.slice(1), { timeout: 30_000 }).status).not.toBe(0)
+    expect(lstatSync(workspaceRoot, { throwIfNoEntry: false })).toBeUndefined()
+  })
+
+  it('workspace-write still creates, renames and removes entries inside the workspace', async () => {
+    const workspaceRoot = await tempDir(homedir())
+    const { result } = await runConfined(
+      await provider(),
+      `cd ${quote(workspaceRoot)} && mkdir a && touch a/f && mv a b && ln -s b link && rm link b/f && rmdir b && chmod 700 . && touch .`,
+      { mode: 'workspace-write', workspaceRoot },
+    )
+    expect(result.status, result.stderr).toBe(0)
   })
 
   it.skipIf(!gitUsable).each(['inside', 'outside'])('allows a linked worktree %s the repository to stage and commit with an explicit Git grant', async (placement) => {
