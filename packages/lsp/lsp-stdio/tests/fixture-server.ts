@@ -20,6 +20,10 @@
  * - LSP_FAKE_ON_OPEN: server→client request to emit when a didOpen arrives, one of
  *   "configuration" | "applyEdit" | "notification" | "unknown"; the reply is logged to stderr.
  * - LSP_FAKE_ERROR: "1" answers textDocument/* requests with a JSON-RPC error response.
+ * - LSP_FAKE_RENAME / LSP_FAKE_DIAGNOSTIC: JSON result of rename and of a pulled diagnostic report.
+ * - LSP_FAKE_PUBLISH: JSON array of publishDiagnostics params to send, in order, after each didOpen.
+ *   A version of "open" becomes the version of that didOpen.
+ * - LSP_FAKE_RECEIVED_MARKER: appends each received notification or request as one JSON line.
  * - LSP_FAKE_GARBAGE: "1" emits an unframed garbage byte before the initialize reply.
  *
  * Run: node fixture-server.ts (Node's erasable TypeScript syntax support).
@@ -42,6 +46,7 @@ const noShutdown = process.env.LSP_FAKE_NO_SHUTDOWN === '1'
 const onOpen = process.env.LSP_FAKE_ON_OPEN
 const errorReply = process.env.LSP_FAKE_ERROR === '1'
 const garbage = process.env.LSP_FAKE_GARBAGE === '1'
+const receivedMarker = process.env.LSP_FAKE_RECEIVED_MARKER
 
 let serverRequestId = 10_000
 const pendingServerRequests = new Map<number, string>()
@@ -63,6 +68,8 @@ function resultFor(method: string): unknown {
       if (echoName !== undefined) return { contents: process.env[echoName] ?? `<${echoName} unset>` }
       return envJson('LSP_FAKE_HOVER', null)
     }
+    case 'textDocument/rename': return envJson('LSP_FAKE_RENAME', null)
+    case 'textDocument/diagnostic': return envJson('LSP_FAKE_DIAGNOSTIC', null)
     default: return null
   }
 }
@@ -99,6 +106,7 @@ function handle(message: { id?: number; method?: string; params?: unknown; resul
     process.stderr.write(`REPLY ${kind} ${JSON.stringify({ result: message.result, error: message.error })}\n`)
     return
   }
+  if (receivedMarker !== undefined) appendFileSync(receivedMarker, `${JSON.stringify({ method, params: message.params })}\n`)
   if (method === 'initialize') {
     if (garbage) process.stdout.write('this is not a framed message\r\n')
     send({
@@ -141,6 +149,10 @@ function handle(message: { id?: number; method?: string; params?: unknown; resul
       appendFileSync(openMarker, `${JSON.stringify(params?.textDocument?.text)}\n`)
     }
     if (onOpen !== undefined) emitServerRequest(onOpen)
+    const { version } = (message.params as { textDocument: { version: number } }).textDocument
+    for (const params of envJson('LSP_FAKE_PUBLISH', []) as { version?: unknown }[]) {
+      send({ method: 'textDocument/publishDiagnostics', params: params.version === 'open' ? { ...params, version } : params })
+    }
     return
   }
   if (method === 'initialized') {
