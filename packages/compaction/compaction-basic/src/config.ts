@@ -20,6 +20,9 @@ import type {
 /** Default request-pressure fraction for every routed model. */
 const DEFAULT_THRESHOLD_RATIO = 0.8
 
+/** Default largest threshold: in larger windows a longer history costs more per request and is recalled less reliably. */
+const DEFAULT_MAX_THRESHOLD_TOKENS = 400_000
+
 /** Default verbatim-tail fraction for every routed model. */
 const DEFAULT_RETAIN_RATIO = 0.16
 
@@ -32,12 +35,10 @@ const DEFAULT_QUOTE_TOKENS = 32_768
 const DEFAULT_HEADROOM_TOKENS = 65_536
 const DEFAULT_MIN_SUMMARY_TOKENS = 16_384
 
-/** Below this window the two token defaults above leave little or no room for history, so they scale with the window. */
-const FIXED_DEFAULTS_MIN_WINDOW = 128_000
-/** Default headroom of a smaller window, as one part in this many. */
-const SMALL_WINDOW_HEADROOM_SHARE = 8
-/** Largest default minimum summary output of a smaller window, as one part in this many. */
-const SMALL_WINDOW_MIN_SUMMARY_SHARE = 16
+/** Largest default headroom, as one part in this many of the window. */
+const HEADROOM_WINDOW_SHARE = 8
+/** Largest default minimum summary output, as one part in this many of the window. */
+const MIN_SUMMARY_WINDOW_SHARE = 16
 
 const DEFAULT_SUMMARY_TOOL_RESULT_LIMITS = { thresholdChars: 2048, headChars: 1536, tailChars: 448 }
 
@@ -53,6 +54,7 @@ const PRUNE_MARKER_CHARS = 39
 /** Fields shared by top-level defaults and exact-target overrides. */
 const POLICY_CONFIG_KEYS = [
   'thresholdRatio',
+  'maxThresholdTokens',
   'headroomTokens',
   'retainTail',
   'retainRatio',
@@ -151,6 +153,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
 
   return deepFreeze({
     thresholdRatio,
+    maxThresholdTokens: config.maxThresholdTokens ?? DEFAULT_MAX_THRESHOLD_TOKENS,
     headroomTokens,
     defaultHeadroomTokens: config.headroomTokens === undefined,
     retainTail,
@@ -194,6 +197,7 @@ export function resolveTargetPolicy(
   return deepFreeze({
     target: { provider: target.provider, model: target.model },
     thresholdRatio: override?.thresholdRatio ?? config.thresholdRatio,
+    maxThresholdTokens: override?.maxThresholdTokens ?? config.maxThresholdTokens,
     headroomTokens: override?.headroomTokens ?? config.headroomTokens,
     defaultHeadroomTokens: override?.headroomTokens === undefined && config.defaultHeadroomTokens,
     retainTail: override?.retainTail ?? config.retainTail,
@@ -217,10 +221,9 @@ export function resolveTargetPolicy(
 }
 
 /**
- * Scale the default headroom and minimum summary output to a small context window.
+ * Limit the default headroom and minimum summary output to a share of the context window.
  *
- * Only a policy without an explicit `headroomTokens` scales, and only below {@link FIXED_DEFAULTS_MIN_WINDOW};
- * an explicit `minSummaryTokens` never does.
+ * Only a policy without an explicit `headroomTokens` is limited; an explicit `minSummaryTokens` never is.
  * @param policy - validated budgets and whether each is a default.
  * @param contextWindow - positive capacity of the model the budgets apply to.
  * @returns the budgets to use for that window.
@@ -230,11 +233,11 @@ export function resolveWindowBudgets(
   contextWindow: number,
 ): Pick<ResolvedConfig, 'headroomTokens' | 'minSummaryTokens'> {
   const { headroomTokens, minSummaryTokens } = policy
-  if (!policy.defaultHeadroomTokens || contextWindow >= FIXED_DEFAULTS_MIN_WINDOW) return { headroomTokens, minSummaryTokens }
+  if (!policy.defaultHeadroomTokens) return { headroomTokens, minSummaryTokens }
   return {
-    headroomTokens: Math.floor(contextWindow / SMALL_WINDOW_HEADROOM_SHARE),
+    headroomTokens: Math.min(headroomTokens, Math.floor(contextWindow / HEADROOM_WINDOW_SHARE)),
     minSummaryTokens: policy.defaultMinSummaryTokens
-      ? Math.min(minSummaryTokens, Math.ceil(contextWindow / SMALL_WINDOW_MIN_SUMMARY_SHARE))
+      ? Math.min(minSummaryTokens, Math.ceil(contextWindow / MIN_SUMMARY_WINDOW_SHARE))
       : minSummaryTokens,
   }
 }
@@ -242,10 +245,14 @@ export function resolveWindowBudgets(
 /**
  * Scale one routed policy into concrete token budgets for its model capacity.
  *
- * Pressure is capped by both the window fraction and the capacity remaining
- * after the routed output reservation plus compaction headroom. With
- * `retainTail` retention scales the message budget before headroom is deducted;
- * without it the recent-dialogue cap scales with the full window.
+ * Pressure is capped by the window fraction, `maxThresholdTokens`, and the
+ * capacity remaining after compaction headroom. A configured headroom also
+ * deducts the routed output reservation; the default does not, because
+ * `LlmRuntime` lowers the output cap of a request that nearly fills the window,
+ * and an output limit can be as large as the window itself. With `retainTail`
+ * retention scales the message budget before headroom is deducted, up to the
+ * window whose fraction is `maxThresholdTokens`; without it the
+ * recent-dialogue cap scales with the full window.
  *
  * @param policy - merged policy for the exact routed target.
  * @param contextWindow - positive adapter-owned capacity for that target.
@@ -271,7 +278,7 @@ export function resolveCompactSpec(
       + 'must be a non-negative integer',
     )
   }
-  const messageBudgetTokens = contextWindow - reservedCompletionTokens
+  const messageBudgetTokens = policy.defaultHeadroomTokens ? contextWindow : contextWindow - reservedCompletionTokens
   if (messageBudgetTokens <= 0) {
     throw new TargetPressureConfigError(
       targetKey,
@@ -293,12 +300,13 @@ export function resolveCompactSpec(
   }
   const thresholdTokens = Math.floor(Math.min(
     contextWindow * policy.thresholdRatio,
+    policy.maxThresholdTokens,
     pressureBudgetTokens,
   ))
   let retainTokens = 0
   if (policy.retainTail) {
     retainTokens = policy.retainTokens === undefined
-      ? Math.floor(messageBudgetTokens * policy.retainRatio)
+      ? Math.floor(Math.min(messageBudgetTokens, policy.maxThresholdTokens / policy.thresholdRatio) * policy.retainRatio)
       : policy.retainTokens
     if (retainTokens >= thresholdTokens) {
       throw new TargetPressureConfigError(
@@ -417,6 +425,7 @@ function validatePolicy(
   name: string,
 ): void {
   const thresholdRatio = config.thresholdRatio
+  const maxThresholdTokens = config.maxThresholdTokens
   const headroomTokens = config.headroomTokens
   const retainTail = config.retainTail
   const retainRatio = config.retainRatio
@@ -432,6 +441,7 @@ function validatePolicy(
   const maxPressureFailures = config.maxPressureFailures
   const maxOverflowRetries = config.maxOverflowRetries
   if (thresholdRatio !== undefined) assertRatio(`${name}.thresholdRatio`, thresholdRatio)
+  if (maxThresholdTokens !== undefined) assertPositiveInteger(`${name}.maxThresholdTokens`, maxThresholdTokens)
   if (headroomTokens !== undefined) assertNonNegativeInteger(`${name}.headroomTokens`, headroomTokens)
   if (retainTail !== undefined) assertBoolean(`${name}.retainTail`, retainTail)
   if (retainRatio !== undefined) assertRatio(`${name}.retainRatio`, retainRatio)

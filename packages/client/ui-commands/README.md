@@ -92,6 +92,7 @@ None directly; this package neither assembles nor sends a provider request. Comm
 
 These limits define the current command surface. They are current package constraints, not a general command-line comparison or a task backlog.
 
+- **Command results on the blank home do not survive a reload** — until the first turn starts, the home hides the transcript, so the composer shows the latest result text instead. After a reload that text reappears only with the transcript.
 - **Detached-result notices fall back to the console off-session** — the fire-and-forget paths route results to the triggering session's composer via `SessionInput.notify`; after session teardown the console line is the only remaining surface.
 
 <a id="dev-note"></a>

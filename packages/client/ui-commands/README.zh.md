@@ -92,6 +92,7 @@ composer 携带图片或通用文件提交时，只有声明了 `input.attachmen
 
 这些限制界定了当前命令交互方式。它们是当前包约束，不是通用命令行对比或任务积压。
 
+- **空白首页上的命令结果不会在重新加载后保留**——在第一个 turn 开始之前，首页隐藏 transcript，因此 composer 改为显示最近一次的结果文本。重新加载后，该文本只会随 transcript 一起重新出现。
 - **脱离会话后，分离结果 notice 回退到 console**——fire-and-forget 路径经 `SessionInput.notify` 把结果送到触发会话的 composer；会话销毁后，console 输出行是仅剩的呈现面。
 
 <a id="dev-note"></a>

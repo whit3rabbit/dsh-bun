@@ -39,9 +39,15 @@
   padding: 0 var(--dsh-composer-side-clearance);
 }
 
+/* Command results can be long lists, so the strip keeps their lines and scrolls. */
 .notice {
+  box-sizing: border-box;
   width: 100%;
   max-width: var(--dsh-composer-card-max-width);
+  max-height: 30vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
   margin-bottom: 6px;
   padding: 4px 8px;
   border-radius: var(--dsw-radius-md);
@@ -49,6 +55,10 @@
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
+}
+
+.noticeError {
+  color: var(--dsw-alias-state-error-primary);
 }
 
 .card {
