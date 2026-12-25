@@ -1,14 +1,14 @@
 /**
  * Writes a person makes from the changes view to a Session's checkout: staging, unstaging, and restoring whole files,
- * and returning index entries to an earlier state. The press is that person's authorization, so Git runs through the
- * mounted subprocess provider without the Session's sandbox policy, which bounds what the Agent does. Staging and
- * restoring run the clean and smudge filters the repository configures.
+ * and returning index entries to an earlier state. The press is that person's authorization, so Git writes the checkout
+ * under any access mode. It runs the clean and smudge filters the repository configures, which the Session may have
+ * written, so the sandbox confines it to the checkout.
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { gitUnconfined } from './git.ts'
+import { gitWriting } from './git.ts'
 import type { Git } from './git.ts'
 import type { FileLayers } from './layers.ts'
 import { insideCheckout, localDiff } from './local-diff.ts'
@@ -40,11 +40,11 @@ const PATH_CHARACTERS = 16_000
  * Apply one write to the checkout at `root`. `stage` and `restore` first read the `unstaged` scope again, under the
  * Session's sandbox policy as every read, and refuse the whole write when a file's change is not the one the reader
  * saw or a deleted file's path holds a directory; `unstage` and `reindex` change index entries only. The writing
- * commands run unconfined; paths reach Git as literal pathspecs, and a restore leaves submodules alone whatever
- * `submodule.recurse` says.
+ * commands run as {@link gitWriting} confines them; paths reach Git as literal pathspecs, and a restore leaves
+ * submodules alone whatever `submodule.recurse` says.
  * @param ctx - context that provides `fs`, `subprocess`, `sandbox`, and `sandboxPolicy`.
  * @param config - Git and size limits.
- * @param session - Session whose sandbox policy the reads use.
+ * @param session - Session whose sandbox policy the reads use and whose granted directories the writes keep.
  * @param root - top-level directory of the checkout.
  * @param write - the write.
  * @param layers - classifier the `unstaged` scope is read with.
@@ -52,8 +52,9 @@ const PATH_CHARACTERS = 16_000
  * @returns the index before a `stage` or `unstage` as a tree, for undoing it.
  * @throws LocalChangesStale when a file changed since it was read; LocalPathReplaced when a deleted file's path holds
  * a directory; an Error for a path outside the checkout, a tree that is not a full object name, or a file that
- * {@link restorable} leaves out of a restore; the errors of {@link localDiff}; GitFailed when Git fails. A failure
- * after the first command leaves the paths of the earlier commands written.
+ * {@link restorable} leaves out of a restore; the errors of {@link localDiff}; GitFailed when Git fails, as when the
+ * checkout's Git directory lies outside it and the Session holds no grant for it; the sandbox's error when none is
+ * usable. A failure after the first command leaves the paths of the earlier commands written.
  */
 export async function localWrite(
   ctx: Context,
@@ -64,7 +65,7 @@ export async function localWrite(
   layers: FileLayers,
   signal: AbortSignal,
 ): Promise<ForgeLocalWriteResult> {
-  const git = gitUnconfined(ctx, config, root, signal)
+  const git = gitWriting(ctx, config, session, root, signal)
   const unstaged = (files: readonly ForgeLocalWriteFile[]): Promise<ForgeDiffFile[]> =>
     listed(ctx, config, session, root, files, layers, signal)
   switch (write.kind) {
