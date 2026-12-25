@@ -529,6 +529,37 @@ interface LlmConfigurableProvider {
   nativeAuth?: LlmNativeAuth
   /** Configuration diagnostic for repair; unaffected models may remain serviceable. */
   error?: string
+  /** Whether listing this shipped provider's models contacts it; absent when the installed catalog answers. */
+  liveListing?: boolean
+  /** What a plugin suggests a configuration surface fills in for this provider; absent when none offers it. */
+  offer?: LlmProviderOffer
+}
+```
+
+```ts type-equiv
+/**
+ * A suggestion for configuring one provider. It registers no route and contacts nothing: a configuration
+ * surface copies these values into the profile the user saves.
+ */
+interface LlmProviderOffer {
+  /** Provider name to show in a list of choices. */
+  displayName: string
+  /** Where models run: a server on the user's machine or network, a service that relays to others, or a hosted service. */
+  group: 'local' | 'gateway' | 'hosted'
+  /** Wire protocol; unused while the owning adapter ships the provider. */
+  api?: string
+  /** Endpoint; unused while the owning adapter ships the provider. */
+  baseURL?: string
+  /** HTTPS page where the user creates an API key. */
+  keyURL?: string
+  /** Whether the server normally accepts requests without a key. */
+  keyless?: boolean
+  /** Short remark shown with the name, such as the country of the company that runs the service. */
+  label?: string
+  /** Wire-compatibility switches for the route, in the owning adapter's vocabulary. */
+  compat?: Readonly<Record<string, string | number | boolean>>
+  /** Context window for a model whose size the endpoint does not report. */
+  contextWindow?: number
 }
 ```
 
@@ -1283,7 +1314,7 @@ Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
 
 ### `ctx.piAiProviders` — `PiAiProviders`
 
-Service through which provider rows add their routes to the pi-ai adapter.
+Service through which plugins add routes to the pi-ai adapter, and suggest providers for the user to configure.
 
 ```ts cordis-catalog
 /**
@@ -1294,6 +1325,16 @@ Service through which provider rows add their routes to the pi-ai adapter.
  * @returns the registration handle.
  */
 register(provider: string, profile: PiAiProviderProfile): PiAiProviderRegistration
+
+/**
+ * Suggest providers that configuration surfaces list for the user to add. An offer registers no route,
+ * stores nothing, and causes no request. Offering an installed provider lists it even when
+ * `excludedCatalogProviders` names it. The offers are withdrawn with the calling plugin.
+ * @param offers - the suggested providers. An offer that is invalid, or that another plugin already makes,
+ * throws and none of them is added.
+ * @returns withdraws these offers.
+ */
+offer(offers: readonly PiAiProviderOffer[]): () => void
 ```
 
 Source: [`packages/llm/llm-pi-ai/src/registry.ts`](../../packages/llm/llm-pi-ai/src/registry.ts)

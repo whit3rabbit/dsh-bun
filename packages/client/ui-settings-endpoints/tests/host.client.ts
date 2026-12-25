@@ -1,7 +1,7 @@
 /** A scripted Host: the settings document, key store, and model directory the page talks to. */
 
 import { Context } from '@deepseek-ai/cordis'
-import type { SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
+import type { LlmConfigurableProvider, SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -25,7 +25,10 @@ export function refuse(code: string, message: string) {
   return { ok: false as const, error: new RemoteError(code as never, message, {} as never) }
 }
 
+type Offer = NonNullable<LlmConfigurableProvider['offer']>
+
 const CATALOG = {
+  openrouter: [{ id: 'installed/old', name: 'Old', contextWindow: 64_000, maxTokens: 8000 }],
   openai: [{ id: 'gpt-x', name: 'GPT X', contextWindow: 400_000, maxTokens: 100_000 }],
   anthropic: [{ id: 'claude-x', name: 'Claude X', contextWindow: 200_000, maxTokens: 64_000 }],
 }
@@ -39,6 +42,8 @@ export async function mount(initial: {
   keys?: string[]
   defaultModel?: { provider: string; model: string }
   writable?: boolean
+  /** What plugins offer, by provider id. */
+  offers?: Record<string, Offer>
   /** Auxiliary model setting; null leaves the service out of the profile. */
   auxiliary?: Record<string, JsonValue> | null
   /** What the automatic auxiliary choice resolves to. */
@@ -68,12 +73,16 @@ export async function mount(initial: {
     }),
     setKey: vi.fn((ref: string, _value: string) => { keys.add(ref); return Promise.resolve(ok(undefined)) }),
     unsetKey: vi.fn((ref: string) => { keys.delete(ref); return Promise.resolve(ok(undefined)) }),
-    directory: vi.fn(() => Promise.resolve(ok([...new Set(['openai', 'anthropic', ...Object.keys(profiles)])].map(provider => ({
+    directory: vi.fn(() => Promise.resolve(ok([...new Set([
+      'openai', 'anthropic', ...Object.keys(profiles), ...Object.keys(initial.offers ?? {}),
+    ])].map((provider): LlmConfigurableProvider => ({
       provider,
-      displayName: profiles[provider]?.displayName ?? provider,
+      displayName: profiles[provider]?.displayName ?? initial.offers?.[provider]?.displayName ?? provider,
       settingsNs: 'llm-pi-ai',
       settingsPath: ['providers', provider],
       declared: !(provider in CATALOG),
+      ...provider === 'openrouter' ? { liveListing: true } : {},
+      ...initial.offers?.[provider] === undefined ? {} : { offer: initial.offers[provider] },
     }))))),
     discover: vi.fn((_adapter: string, request: { provider?: string; baseURL?: string }) => Promise.resolve(ok(
       request.baseURL === undefined ? CATALOG[request.provider as 'openai'] : [{ id: 'local-1' }, { id: 'vendor/gpt-x' }],

@@ -42,14 +42,16 @@ function TokenField({ label, name, value, placeholder, disabled, onChange, t }: 
 }
 
 /** Limits and abilities of one chosen model, which a declared endpoint has no catalog for. */
-function ModelFields({ model, disabled, actions, t }: {
+function ModelFields({ model, contextWindow, disabled, actions, t }: {
   model: EndpointModel
+  /** Context window stored while the field is empty. */
+  contextWindow: number
   disabled: boolean
   actions: EndpointsActions
   t: T
 }): ReactNode {
-  const setContextWindow = useCallback((contextWindow: number | undefined) => {
-    actions.changeModel({ ...model, contextWindow })
+  const setContextWindow = useCallback((tokens: number | undefined) => {
+    actions.changeModel({ ...model, contextWindow: tokens })
   }, [actions, model])
   const setMaxTokens = useCallback((maxTokens: number | undefined) => {
     actions.changeModel({ ...model, maxTokens })
@@ -59,7 +61,7 @@ function ModelFields({ model, disabled, actions, t }: {
   return (
     <div className={css.modelFields}>
       <TokenField label={t('contextWindow')} name={t('contextWindowNamed', { model: model.id })} value={model.contextWindow}
-        placeholder={String(UNKNOWN_CONTEXT_WINDOW)} disabled={disabled} onChange={setContextWindow} t={t} />
+        placeholder={String(contextWindow)} disabled={disabled} onChange={setContextWindow} t={t} />
       <TokenField label={t('maxTokens')} name={t('maxTokensNamed', { model: model.id })} value={model.maxTokens}
         disabled={disabled} onChange={setMaxTokens} t={t} />
       <div className={css.modelAbilities}>
@@ -73,10 +75,11 @@ function ModelFields({ model, disabled, actions, t }: {
 }
 
 /** One listed or chosen model; a chosen one of a declared endpoint also shows its fields. */
-function ModelRow({ row, chosen, declared, disabled, actions, t }: {
+function ModelRow({ row, chosen, contextWindow, disabled, actions, t }: {
   row: EndpointModel
   chosen: EndpointModel | undefined
-  declared: boolean
+  /** Default for a declared endpoint's model; absent when a catalog knows the models. */
+  contextWindow: number | undefined
   disabled: boolean
   actions: EndpointsActions
   t: T
@@ -85,7 +88,9 @@ function ModelRow({ row, chosen, declared, disabled, actions, t }: {
   return (
     <li className={css.model}>
       <Checkbox label={row.id} title={row.name} disabled={disabled} checked={chosen !== undefined} onChange={toggle} />
-      {declared && chosen !== undefined && <ModelFields model={chosen} disabled={disabled} actions={actions} t={t} />}
+      {contextWindow !== undefined && chosen !== undefined && (
+        <ModelFields model={chosen} contextWindow={contextWindow} disabled={disabled} actions={actions} t={t} />
+      )}
     </li>
   )
 }
@@ -100,8 +105,8 @@ function ModelRow({ row, chosen, declared, disabled, actions, t }: {
 export function ModelPicker({ form, actions, t }: { form: EndpointForm; actions: EndpointsActions; t: T }): ReactNode {
   const [query, setQuery] = useState('')
   const [typed, setTyped] = useState('')
-  const { draft, listed, saving } = form
-  const declared = draft.service.kind === 'compatible'
+  const { draft, offer, listed, saving } = form
+  const contextWindow = draft.service.kind === 'compatible' ? offer?.contextWindow ?? UNKNOWN_CONTEXT_WINDOW : undefined
   const rows = useMemo(() => {
     const reported = new Set(listed.map(model => model.id))
     return [...draft.models.filter(model => !reported.has(model.id)), ...listed]
@@ -127,7 +132,7 @@ export function ModelPicker({ form, actions, t }: { form: EndpointForm; actions:
       {shown.length > 0 && (
         <ul className={css.modelList}>
           {shown.map(row => (
-            <ModelRow key={row.id} row={row} chosen={draft.models.find(model => model.id === row.id)} declared={declared}
+            <ModelRow key={row.id} row={row} chosen={draft.models.find(model => model.id === row.id)} contextWindow={contextWindow}
               disabled={saving} actions={actions} t={t} />
           ))}
         </ul>

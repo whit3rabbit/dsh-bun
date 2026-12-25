@@ -13,7 +13,7 @@ import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import type { ApiKeyRejection } from '@deepseek-ai/dsh-credentials'
 import { INVALID_CREDENTIAL_CODE, LlmError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
-import type { AdapterRegistrationHandle, DirectoryRegistrationHandle, LlmConfigurableProvider } from '@deepseek-ai/dsh-llm'
+import type { AdapterRegistrationHandle, DirectoryRegistrationHandle, LlmConfigurableProvider, LlmProviderOffer } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-fs'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { PiAiAdapter } from './adapter.ts'
@@ -21,7 +21,7 @@ import { authContextFrom, credentialStoreFrom } from './auth.ts'
 import { catalogProvider, catalogProviderIds } from './catalog.ts'
 import { assertServiceable, Config, resolveProfiles } from './config.ts'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
-import { discoverModels } from './discovery.ts'
+import { discoverModels, listsLive } from './discovery.ts'
 import type { StoredModelDiscoveryProfile } from './discovery.ts'
 import { registerPiAiFlows } from './login.ts'
 import { providerDefaultsOf } from './provider-data.ts'
@@ -45,7 +45,7 @@ export type {
   ProviderRowConfig,
   ResolvedPiAiProviderProfile,
 } from './config.ts'
-export type { PiAiProviderRegistration, PiAiProviders } from './registry.ts'
+export type { PiAiProviderOffer, PiAiProviderRegistration, PiAiProviders } from './registry.ts'
 export { supportedProtocols } from './provider.ts'
 
 export const name = 'llm-pi-ai'
@@ -96,12 +96,15 @@ function registrationFacts(profiles: ReadonlyMap<string, ResolvedPiAiProviderPro
  * @param profiles - the currently resolved provider profiles.
  * @param rows - entry id of the provider row in effect for each route that one serves.
  * @param settingsNs - entry id of this plugin's row.
- * @returns the directory entries in catalog order, declared routes last.
+ * @param offers - providers that plugins suggest.
+ * @param excludedCatalogProviders - installed providers to leave out unless a profile or an offer names them.
+ * @returns the directory entries in catalog order, then declared routes, then offers of providers pi-ai does not ship.
  */
 function directoryEntries(
   profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile>,
   rows: ReadonlyMap<string, string>,
   settingsNs: string,
+  offers: ReadonlyMap<string, LlmProviderOffer>,
   excludedCatalogProviders: readonly string[] = [],
 ): LlmConfigurableProvider[] {
   const entries = new Map<string, LlmConfigurableProvider>()
@@ -109,6 +112,7 @@ function directoryEntries(
   const declare = (provider: string, displayName: string, error?: string): void => {
     const installed = catalogProvider(provider)
     const row = rows.get(provider)
+    const offer = offers.get(provider)
     entries.set(provider, {
       provider,
       displayName,
@@ -119,10 +123,14 @@ function directoryEntries(
       declared: installed === undefined,
       ...installed === undefined ? {} : providerDefaultsOf(installed),
       ...error === undefined ? {} : { error },
+      ...listsLive(provider) ? { liveListing: true } : {},
+      ...offer === undefined ? {} : { offer },
     })
   }
-  catalogProviderIds().filter(provider => !excluded.has(provider)).forEach((provider) => { declare(provider, provider) })
+  catalogProviderIds().filter(provider => !excluded.has(provider) || offers.has(provider))
+    .forEach((provider) => { declare(provider, provider) })
   profiles.forEach((profile, provider) => { declare(provider, profile.displayName, profile.catalogError) })
+  offers.forEach((offer, provider) => { if (!entries.has(provider)) declare(provider, offer.displayName) })
   return [...entries.values()]
 }
 
@@ -151,6 +159,8 @@ export function apply(ctx: Context, config: Config): void {
   own()
   /** Routes of the provider rows, replaced as one value whenever a row registers, changes, moves, or is withdrawn. */
   let rows: PiAiRowRoutes = { before: new Map(), after: new Map() }
+  /** Providers that plugins suggest, replaced as one value. */
+  let offers: ReadonlyMap<string, LlmProviderOffer> = new Map()
   let laid: { own: ReturnType<typeof own>; rows: PiAiRowRoutes; routes: ReturnType<typeof routesInEffect> } | undefined
   /**
    * The routes in effect over the dict and the provider rows, memoized by the
@@ -250,7 +260,7 @@ export function apply(ctx: Context, config: Config): void {
   let directory: DirectoryRegistrationHandle | undefined
   let directoryFacts: unknown
   const ensureDirectory = (): void => {
-    const entries = directoryEntries(profiles(), routes().rows, settingsNs, config.excludedCatalogProviders.get())
+    const entries = directoryEntries(profiles(), routes().rows, settingsNs, offers, config.excludedCatalogProviders.get())
     if (deepEqualJson(entries, directoryFacts)) return
     // Atomic replace, never dispose-then-register: a route another adapter
     // family already declares (a profile keyed `deepseek-official`) would
@@ -339,6 +349,16 @@ export function apply(ctx: Context, config: Config): void {
       rows = previous
       ensureRegistrationFacts()
       ensureDirectory()
+      throw error
+    }
+  }, (next) => {
+    const previous = offers
+    offers = next
+    try {
+      ensureDirectory()
+    } catch (error) {
+      // The directory kept its entries, so only the value it is computed from goes back.
+      offers = previous
       throw error
     }
   })

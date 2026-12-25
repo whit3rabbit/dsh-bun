@@ -166,6 +166,13 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+.link {
+  align-self: flex-start;
+  color: var(--dsw-alias-link);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .error {
   color: var(--dsw-alias-state-error-primary);
 }

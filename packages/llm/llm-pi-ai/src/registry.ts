@@ -14,6 +14,8 @@ import type { Context } from '@deepseek-ai/cordis'
 
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-app-boot'
+import type { LlmProviderOffer } from '@deepseek-ai/dsh-llm'
+import { catalogProvider } from './catalog.ts'
 import { resolveProfiles } from './config.ts'
 import type { PiAiProviderProfile, ResolvedPiAiProviderProfile } from './config.ts'
 
@@ -35,7 +37,16 @@ export interface PiAiProviderRegistration {
   replace(profile: PiAiProviderProfile): void
 }
 
-/** Service through which provider rows add their routes to the pi-ai adapter. */
+/** One provider a plugin suggests to configuration surfaces. */
+export interface PiAiProviderOffer extends LlmProviderOffer {
+  /**
+   * Route key to configure: an installed pi-ai provider, or a new key, which needs `api` and `baseURL`. Those two are
+   * ignored while pi-ai ships the provider.
+   */
+  provider: string
+}
+
+/** Service through which plugins add routes to the pi-ai adapter, and suggest providers for the user to configure. */
 export interface PiAiProviders {
   /**
    * Register one provider route for the calling plugin; the registration is withdrawn with that plugin.
@@ -45,6 +56,16 @@ export interface PiAiProviders {
    * @returns the registration handle.
    */
   register(provider: string, profile: PiAiProviderProfile): PiAiProviderRegistration
+
+  /**
+   * Suggest providers that configuration surfaces list for the user to add. An offer registers no route,
+   * stores nothing, and causes no request. Offering an installed provider lists it even when
+   * `excludedCatalogProviders` names it. The offers are withdrawn with the calling plugin.
+   * @param offers - the suggested providers. An offer that is invalid, or that another plugin already makes,
+   * throws and none of them is added.
+   * @returns withdraws these offers.
+   */
+  offer(offers: readonly PiAiProviderOffer[]): () => void
 }
 
 /** One route as the row in effect for it configures it. */
@@ -121,6 +142,33 @@ export function routesInEffect(own: ReadonlyMap<string, ResolvedPiAiProviderProf
   return { profiles, rows: ids }
 }
 
+/** Whether a string is an address with one of the given protocols. */
+function isAddress(value: string, protocols: readonly string[]): boolean {
+  return URL.canParse(value) && protocols.includes(new URL(value).protocol)
+}
+
+/**
+ * Refuse an offer whose saved profile the adapter could not serve, or whose link a page must not show.
+ * @param offer - the candidate.
+ */
+function assertOffer({ provider, api, baseURL, compat, contextWindow, keyURL }: PiAiProviderOffer): void {
+  const invalid = (reason: string): Error => new Error(`llm-pi-ai: the offer of provider "${provider}" ${reason}`)
+  if (keyURL !== undefined && !isAddress(keyURL, ['https:'])) throw invalid('has a keyURL that is not an https address')
+  if (baseURL !== undefined && !isAddress(baseURL, ['http:', 'https:'])) throw invalid('has a baseURL that is not an http or https address')
+  if (contextWindow !== undefined && (!Number.isSafeInteger(contextWindow) || contextWindow <= 0)) {
+    throw invalid('has a contextWindow that is not a positive integer')
+  }
+  const installed = catalogProvider(provider) !== undefined
+  if (!installed && (api === undefined || baseURL === undefined)) throw invalid('needs api and baseURL, because pi-ai does not ship it')
+  // The profile a page would save, with a stand-in for the models that only the endpoint can name.
+  resolveProfiles({ [provider]: {
+    ...api === undefined ? {} : { api },
+    ...baseURL === undefined ? {} : { baseURL },
+    ...compat === undefined ? {} : { compat },
+    ...installed ? {} : { models: [{ id: 'offered' }] },
+  } })
+}
+
 function resolve(provider: string, profile: PiAiProviderProfile): ResolvedPiAiProviderProfile {
   return resolveProfiles({ [provider]: structuredClone(profile) }, 'deferred').get(provider) as ResolvedPiAiProviderProfile
 }
@@ -130,14 +178,20 @@ export class PiAiProviderRegistry extends Service implements PiAiProviders {
   private readonly registrations = new Set<Registration>()
   private sequence = 0
   private published: PiAiRowRoutes = { before: new Map(), after: new Map() }
+  private offers: ReadonlyMap<string, LlmProviderOffer> = new Map()
 
   /**
    * @param owner - the adapter plugin's context, which owns the service.
    * @param publish - applies the routes of the rows in effect to the adapter's routes and directory; called
    * only when they changed. A throw rejects the change that produced them and must leave the previously
    * published routes applied.
+   * @param publishOffers - lists the offers in the adapter's directory, under the same rule for a throw.
    */
-  constructor(private readonly owner: Context, private readonly publish: (routes: PiAiRowRoutes) => void) {
+  constructor(
+    private readonly owner: Context,
+    private readonly publish: (routes: PiAiRowRoutes) => void,
+    private readonly publishOffers: (offers: ReadonlyMap<string, LlmProviderOffer>) => void,
+  ) {
     super(owner, 'piAiProviders')
     // A reconciled profile patch can move rows without restarting them, which changes the row in effect.
     owner.on('app-boot/config-reload', () => {
@@ -186,6 +240,32 @@ export class PiAiProviderRegistry extends Service implements PiAiProviders {
       }
     }
     return handle
+  }
+
+  offer(offers: readonly PiAiProviderOffer[]): () => void {
+    const dispose = this.ctx.effect(function* (this: PiAiProviderRegistry) {
+      const next = new Map(this.offers)
+      for (const candidate of offers) {
+        assertOffer(candidate)
+        const { provider, ...offer } = candidate
+        if (next.has(provider)) throw new Error(`llm-pi-ai: provider "${provider}" is already offered`)
+        next.set(provider, offer)
+      }
+      this.replaceOffers(next)
+      yield () => {
+        // A stopping adapter withdraws its directory itself.
+        if (this.owner.fiber.state !== FiberState.ACTIVE) return
+        const own = new Set(offers.map(({ provider }) => provider))
+        this.replaceOffers(new Map([...this.offers].filter(([provider]) => !own.has(provider))))
+      }
+    }.bind(this), 'piAiProviders.offer()')
+    return () => void dispose()
+  }
+
+  /** Publish another set of offers, keeping the current one when it is refused. */
+  private replaceOffers(next: ReadonlyMap<string, LlmProviderOffer>): void {
+    this.publishOffers(next)
+    this.offers = next
   }
 
   /**

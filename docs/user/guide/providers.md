@@ -5,7 +5,7 @@ English | [中文](providers.zh.md)
 This guide assumes you started the Web UI through the [root README](../../../README.md#run). Model changes take effect on the next request without restarting the server.
 
 ::: tip Privacy build
-The privacy build shows a different Models page, which connects OpenAI, Anthropic, and compatible endpoints and has no DeepSeek card. Follow the [endpoint page reference](../../../packages/client/ui-settings-endpoints/README.md#use-this-package) for its fields. The `cordis.patch.yml` configuration below applies to both.
+The privacy build shows a different Models page, which connects local servers, gateways, and hosted providers and has no DeepSeek card. Follow the [endpoint page reference](../../../packages/client/ui-settings-endpoints/README.md#use-this-package) for its fields. The `cordis.patch.yml` configuration below applies to both.
 :::
 
 ## Configure DeepSeek

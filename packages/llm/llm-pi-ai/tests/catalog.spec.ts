@@ -461,6 +461,14 @@ describe('catalog routes with per-model configuration', () => {
         + 'add the model through a custom model API instead')
   })
 
+  it('serves an uncataloged OpenRouter model over Chat Completions, beside cataloged ones on Anthropic Messages', () => {
+    const claude = getBuiltinModels('openrouter').find(model => model.api === 'anthropic-messages')!
+    const provider = resolveProfiles({ openrouter: { models: [{ id: 'vendor/brand-new' }, { id: claude.id }] } }).get('openrouter')?.piProvider
+    expect(provider?.getModels().map(({ api, baseUrl }) => [api, baseUrl])).toEqual([
+      ['openai-completions', 'https://openrouter.ai/api/v1'], ['anthropic-messages', claude.baseUrl],
+    ])
+  })
+
   it.each(['azure-openai-responses', 'openai-completions'])(
     'sends Azure %s requests with the configured deployment name',
     async (api) => {

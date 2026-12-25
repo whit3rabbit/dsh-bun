@@ -111,7 +111,7 @@ function Endpoint({ row, writable, actions, t }: { row: EndpointRow; writable: b
       <div className={css.identity}>
         <span className={css.name}>{row.name}</span>
         {row.key?.configured === false && <Tag tone="warning">{t('keyMissingTag')}</Tag>}
-        <span className={css.meta}>{[serviceName(row.service, t), row.baseURL, modelCount(row, t)].filter(part => part !== '').join(' · ')}</span>
+        <span className={css.meta}>{[serviceName(row.service, row.offer, t), row.baseURL, modelCount(row, t)].filter(part => part !== '').join(' · ')}</span>
         {row.error !== undefined && <span className={css.error}>{t('invalidEndpoint', { error: row.error })}</span>}
       </div>
       {writable && (
@@ -180,10 +180,10 @@ export function EndpointsSection(props: EndpointsSectionProps): ReactNode {
             {state.endpoints.length === 0 && form === undefined && <p className={css.hint}>{t('empty')}</p>}
             <ul className={css.rows}>
               {state.endpoints.map(row => form?.editing?.id === row.id
-                ? <li key={row.id}><EndpointForm form={form} available={state.available} actions={actions} t={t} /></li>
+                ? <li key={row.id}><EndpointForm form={form} offers={state.offers} actions={actions} t={t} /></li>
                 : <Endpoint key={row.id} row={row} writable={writable && form === undefined} actions={actions} t={t} />)}
               {form !== undefined && form.editing === undefined && (
-                <li><EndpointForm form={form} available={state.available} actions={actions} t={t} /></li>
+                <li><EndpointForm form={form} offers={state.offers} actions={actions} t={t} /></li>
               )}
             </ul>
             {writable && form === undefined && (

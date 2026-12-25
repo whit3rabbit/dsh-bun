@@ -11,8 +11,9 @@ import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/c
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
   AUXILIARY_NS, DEFAULT_MODEL_NS, ENDPOINTS_NS, HOSTED_SERVICES, UNKNOWN_CONTEXT_WINDOW,
-  auxiliaryModelEdits, defaultModelEdits, describeModels, endpointEdits, hostOf, keyRefFor, normalizeBaseURL, problemsOf, routeIdFor,
-  type EndpointDraft, type EndpointModel, type EndpointProblem, type EndpointService,
+  auxiliaryModelEdits, compatFor, defaultModelEdits, describeModels, endpointEdits, hostOf, keyRefFor, normalizeBaseURL, offersOf,
+  problemsOf, routeIdFor, serviceOf,
+  type EndpointDraft, type EndpointModel, type EndpointOffer, type EndpointProblem, type EndpointService,
 } from './endpoint.ts'
 
 /** One saved endpoint. */
@@ -30,6 +31,8 @@ export interface EndpointRow {
   readonly removable: boolean
   /** Adapter diagnostic for a stored endpoint it cannot serve. */
   readonly error: string | undefined
+  /** Named service with this provider id. */
+  readonly offer: EndpointOffer | undefined
 }
 
 /** One selectable model, grouped under its endpoint by the page. */
@@ -63,6 +66,8 @@ export interface EndpointForm {
   /** Settings revision the next save is checked against. */
   readonly revision: number
   readonly draft: EndpointDraft
+  /** Offer behind the chosen service or the edited endpoint. */
+  readonly offer: EndpointOffer | undefined
   /** Models the endpoint reported, shown beside the chosen ones. */
   readonly listed: readonly EndpointModel[]
   readonly listing: 'idle' | 'loading' | 'loaded'
@@ -83,8 +88,8 @@ export interface EndpointsState {
   /** Whether the Host accepts settings writes. */
   readonly writable: boolean
   readonly endpoints: readonly EndpointRow[]
-  /** Hosted services without a saved endpoint. */
-  readonly available: readonly string[]
+  /** Services the form lists by name. */
+  readonly offers: readonly EndpointOffer[]
   readonly selectable: readonly SelectableEndpoint[]
   /** Default for new sessions. */
   readonly defaultModel: ModelChoice
@@ -136,7 +141,7 @@ export interface EndpointsActions {
 const DESCRIBE_LIMIT = 64
 
 const EMPTY_STATE: EndpointsState = {
-  status: 'idle', error: undefined, writable: false, endpoints: [], available: [], selectable: [],
+  status: 'idle', error: undefined, writable: false, endpoints: [], offers: [], selectable: [],
   defaultModel: { provider: '', model: '', usable: false }, defaultError: undefined,
   auxiliary: undefined, auxiliaryError: undefined, form: undefined, removal: undefined,
 }
@@ -164,6 +169,14 @@ function modelsOf(value: JsonValue | undefined): EndpointModel[] {
 function keepsSignIn(editing: EndpointRow | undefined): boolean {
   return editing !== undefined && (editing.keyRef === undefined || editing.key?.configured !== false)
 }
+
+/** Whether the form may be sent or saved with an empty key. */
+function keyOptional({ editing, offer }: EndpointForm): boolean {
+  return keepsSignIn(editing) || offer?.keyless === true
+}
+
+/** Stored for a server that needs no key, because the client libraries refuse to send a request without one. */
+const NO_KEY = 'none'
 
 /** Owns the page snapshot and every Host call behind it. */
 export class EndpointsController {
@@ -217,16 +230,13 @@ export class EndpointsController {
       const profile = entry.settingsNs === ENDPOINTS_NS ? memberOf(providers, entry.provider) : undefined
       return profile === undefined ? [] : [{ entry, profile, keyRef: text(memberOf(profile, 'apiKeyEnv')) }]
     })
+    const offers = offersOf(directory.value, saved.map(({ entry }) => entry.provider))
     const keys = await this.describeKeys(saved.flatMap(({ keyRef }) => keyRef ?? []))
     const endpoints = saved.map(({ entry, profile, keyRef }): EndpointRow => {
-      const api = text(memberOf(profile, 'api'))
       return {
         id: entry.provider,
         name: entry.displayName,
-        // A shipped route whose protocol is overridden points at another service, so its address must stay visible.
-        service: entry.declared !== true && api === undefined
-          ? { kind: 'catalog', provider: entry.provider }
-          : { kind: 'compatible', api: api ?? '' },
+        service: serviceOf(entry, text(memberOf(profile, 'api'))),
         baseURL: text(memberOf(profile, 'baseURL')) ?? '',
         // The user layer omits the defaults that the resolved profile fills in.
         models: modelsOf(memberOf(memberOf(owned, entry.provider), 'models') ?? memberOf(profile, 'models')),
@@ -234,6 +244,7 @@ export class EndpointsController {
         key: keyRef === undefined ? undefined : keys[keyRef],
         removable: memberOf(owned, entry.provider) !== undefined && memberOf(inherited, entry.provider) === undefined,
         error: entry.error,
+        offer: offers.find(offer => offer.id === entry.provider),
       }
     })
     const { default: selection, groups, auxiliaryAutomatic } = catalog.value
@@ -247,8 +258,7 @@ export class EndpointsController {
     return {
       writable: mirrored.view.writable && row !== undefined,
       endpoints,
-      available: HOSTED_SERVICES.filter(service => directory.value.some(entry => entry.provider === service)
-        && !endpoints.some(endpoint => endpoint.id === service)),
+      offers,
       selectable: groups,
       defaultModel: choice(selection.provider, selection.model),
       auxiliary: auxiliaryRow === undefined ? undefined : {
@@ -298,10 +308,9 @@ export class EndpointsController {
   }
 
   private open(row: EndpointRow | undefined): void {
-    const { available, defaultModel } = this.store.getSnapshot()
-    const hosted = available[0]
-    const service: EndpointService = row?.service
-      ?? (hosted === undefined ? { kind: 'compatible', api: 'openai-completions' } : { kind: 'catalog', provider: hosted })
+    const { defaultModel } = this.store.getSnapshot()
+    // The protocol most local servers and gateways speak. It names no vendor and is not contacted until the user asks.
+    const service: EndpointService = row?.service ?? { kind: 'compatible', api: 'openai-completions' }
     this.listings += 1
     this.patch({
       form: {
@@ -312,12 +321,17 @@ export class EndpointsController {
           service, name: row?.name === row?.id ? '' : row?.name ?? '', baseURL: row?.baseURL ?? '', key: '',
           models: row?.models ?? [], defaultModel: '',
         },
+        offer: row?.offer,
         listed: [], listing: 'idle', listingError: undefined,
         needsDefault: !defaultModel.usable, problems: [], saving: false, failure: undefined,
       },
     })
-    // The installed catalog answers without a network request.
-    if (service.kind === 'catalog') void this.fetchModels()
+    this.fetchInstalled(service)
+  }
+
+  /** List a service whose installed catalog answers without a network request. */
+  private fetchInstalled(service: EndpointService): void {
+    if (service.kind === 'catalog' && service.live !== true) void this.fetchModels()
   }
 
   /** Revision of the endpoint settings in the shared mirror. */
@@ -332,24 +346,30 @@ export class EndpointsController {
 
   private changeService(service: EndpointService): void {
     this.listings += 1
-    this.changeForm(({ draft, editing }) => {
-      // Two protocols of one saved address serve the same models, so an edit keeps them.
-      const keep = editing !== undefined || draft.service.kind === service.kind && service.kind === 'compatible'
+    const { offers } = this.store.getSnapshot()
+    const chosen = offers.find(({ id }) => id === (service.kind === 'catalog' ? service.provider : service.offer))
+    this.changeForm(({ draft, editing, offer: previous }) => {
+      const listing = { listed: [], listing: 'idle', listingError: undefined } as const
+      // Two protocols of one address serve the same models, so changing only the protocol keeps them.
+      const keep = editing !== undefined || chosen === undefined && previous === undefined
+      if (keep) return { draft: { ...draft, service }, ...listing }
+      // A name the user typed stays; one that the previous service filled in goes with it.
+      const name = draft.name === (previous?.name ?? '') ? chosen?.name ?? '' : draft.name
       return {
-        draft: { ...draft, service, ...keep ? {} : { models: [], defaultModel: '', baseURL: '' } },
-        listed: [], listing: 'idle', listingError: undefined,
+        draft: { ...draft, service, name, models: [], defaultModel: '', baseURL: chosen?.baseURL ?? '' },
+        offer: chosen, problems: [], ...listing,
       }
     })
-    if (service.kind === 'catalog') void this.fetchModels()
+    this.fetchInstalled(service)
   }
 
   private toggleModel(id: string): void {
-    this.changeForm(({ draft, listed, needsDefault }) => {
+    this.changeForm(({ draft, offer, listed, needsDefault }) => {
       const chosen = draft.models.some(model => model.id === id)
       // An installed catalog already knows its models' limits; an entry with only an id inherits them.
-      const added: EndpointModel = draft.service.kind === 'catalog'
-        ? { id }
-        : listed.find(model => model.id === id) ?? { id, contextWindow: UNKNOWN_CONTEXT_WINDOW }
+      const inherits = draft.service.kind === 'catalog'
+      const added: EndpointModel = (inherits && draft.service.live !== true ? undefined : listed.find(model => model.id === id))
+        ?? (inherits ? { id } : { id, contextWindow: offer?.contextWindow ?? UNKNOWN_CONTEXT_WINDOW })
       const models = chosen ? draft.models.filter(model => model.id !== id) : [...draft.models, added]
       const kept = models.some(model => model.id === draft.defaultModel) ? draft.defaultModel : ''
       return { draft: { ...draft, models, defaultModel: needsDefault && kept === '' ? models[0]?.id ?? '' : kept } }
@@ -363,7 +383,7 @@ export class EndpointsController {
     const { service } = draft
     if (service.kind === 'compatible') {
       // Without an address or a usable key the endpoint cannot answer, so those problems are shown instead.
-      const blocking = problemsOf(draft, { keyOptional: keepsSignIn(editing), needsDefault: false })
+      const blocking = problemsOf(draft, { keyOptional: keyOptional(form), needsDefault: false })
         .filter(problem => problem !== 'modelsMissing')
       if (blocking.length > 0) { this.changeForm(() => ({ problems: blocking })); return }
     }
@@ -384,23 +404,24 @@ export class EndpointsController {
       this.changeForm(() => ({ listing: 'idle', listingError: answer.error.message }))
       return
     }
-    const listed = service.kind === 'catalog'
+    const listed = service.kind === 'catalog' && service.live !== true
       ? answer.value.map(({ id, name }): EndpointModel => name === undefined ? { id } : { id, name })
-      : describeModels(answer.value, installed)
+      : describeModels(answer.value, installed, form.offer?.contextWindow)
     this.changeForm(() => ({ listing: 'loaded', listed }))
   }
 
   /** Models of the installed OpenAI and Anthropic catalogs, which the Host answers without a network request. */
   private async installedModels(): Promise<LlmDiscoveredModel[]> {
-    const answers = await Promise.all(HOSTED_SERVICES.map(provider => this.ctx.remote.llm.discoverModels(ENDPOINTS_NS, { provider })))
+    const answers = await Promise.all(Object.keys(HOSTED_SERVICES)
+      .map(provider => this.ctx.remote.llm.discoverModels(ENDPOINTS_NS, { provider })))
     return answers.flatMap(answer => answer.ok ? answer.value : [])
   }
 
   private async save(): Promise<void> {
     const { form } = this.store.getSnapshot()
     if (form === undefined || form.saving) return
-    const { draft, editing } = form
-    const problems = problemsOf(draft, { keyOptional: keepsSignIn(editing), needsDefault: form.needsDefault })
+    const { draft } = form
+    const problems = problemsOf(draft, { keyOptional: keyOptional(form), needsDefault: form.needsDefault })
     this.changeForm(() => ({ problems, failure: undefined, saving: problems.length === 0 }))
     if (problems.length > 0) return
     const failure = await this.commit(draft, form)
@@ -415,21 +436,27 @@ export class EndpointsController {
    * every step may be repeated after a later one fails.
    */
   private async commit(draft: EndpointDraft, form: EndpointForm): Promise<EndpointForm['failure']> {
-    const { editing } = form
+    const { editing, offer } = form
     const directory = await this.ctx.remote.llm.listConfigurableProviders()
     if (!directory.ok) return { message: directory.error.message }
-    const id = editing?.id ?? form.storedId ?? (draft.service.kind === 'catalog'
-      ? draft.service.provider
+    // A named service keeps its own id, except when that one is configured already.
+    const id = editing?.id ?? form.storedId ?? (offer?.added === false
+      ? offer.id
       : routeIdFor(draft.name.trim() || hostOf(draft.baseURL), directory.value.map(entry => entry.provider)))
     const keyRef = editing?.keyRef ?? keyRefFor(id)
     const key = draft.key.trim()
     // Naming a reference that holds no key would replace the sign-in the endpoint has.
     const recordedRef = editing !== undefined && key === '' ? editing.keyRef : keyRef
-    if (key !== '') {
-      const stored = await this.ctx.remote.credentials.set(keyRef, key)
+    // Only a new keyless endpoint gets here without a typed key. A key that its reference may already hold is not replaced.
+    const placeholder = editing === undefined && key === '' && (await this.describeKeys([keyRef]))[keyRef]?.configured === false
+    if (key !== '' || placeholder) {
+      const stored = await this.ctx.remote.credentials.set(keyRef, placeholder ? NO_KEY : key)
       if (!stored.ok) return { message: stored.error.message }
     }
-    const written = await this.ctx.remote.settings.mutate(ENDPOINTS_NS, endpointEdits(id, draft, recordedRef), form.revision)
+    const written = await this.ctx.remote.settings.mutate(ENDPOINTS_NS, endpointEdits(id, draft, recordedRef, {
+      contextWindow: offer?.contextWindow ?? UNKNOWN_CONTEXT_WINDOW,
+      compat: editing === undefined ? compatFor(draft.service, offer) : undefined,
+    }), form.revision)
     if (!written.ok) {
       if (written.error.code !== 'settings/conflict') return { message: written.error.message }
       // Saving again is the user's decision to write over what changed, so it is checked against that newer revision.

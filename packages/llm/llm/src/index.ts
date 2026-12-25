@@ -1215,12 +1215,13 @@ function adapterFailureChunk(error: unknown, signal?: AbortSignal): StreamChunk 
 
 /** Copy a directory entry, including its arrays, so neither side can mutate the other's copy. */
 function detachDirectoryEntry(entry: LlmConfigurableProvider): LlmConfigurableProvider {
-  const { nativeAuth } = entry
+  const { nativeAuth, offer } = entry
   return {
     ...entry,
     settingsPath: [...entry.settingsPath],
     ...entry.baseURLEnv === undefined ? {} : { baseURLEnv: [...entry.baseURLEnv] },
     ...(nativeAuth === undefined ? {} : { nativeAuth: { ...nativeAuth, env: [...nativeAuth.env] } }),
+    ...(offer === undefined ? {} : { offer: { ...offer, ...offer.compat === undefined ? {} : { compat: { ...offer.compat } } } }),
   }
 }
 

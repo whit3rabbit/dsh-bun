@@ -113,7 +113,7 @@ describe('parseTokens', () => {
 describe('settings edits', () => {
   it('stores a declared endpoint field by field, named after its host', () => {
     const draft = { ...compatible, models: [{ id: 'llama', maxTokens: undefined, compat: { supportsStore: false } }] }
-    expect(endpointEdits('local', draft as never, 'LOCAL_API_KEY')).toEqual([
+    expect(endpointEdits('local', draft as never, 'LOCAL_API_KEY', { contextWindow: UNKNOWN_CONTEXT_WINDOW })).toEqual([
       { op: 'set', path: ['providers', 'local', 'apiKeyEnv'], value: 'LOCAL_API_KEY' },
       { op: 'set', path: ['providers', 'local', 'api'], value: 'openai-completions' },
       { op: 'set', path: ['providers', 'local', 'baseURL'], value: 'http://localhost:11434/v1' },
@@ -126,17 +126,17 @@ describe('settings edits', () => {
   })
 
   it('records no credential reference for an endpoint that names none', () => {
-    expect(endpointEdits('local', compatible, undefined).map(edit => edit.path.at(-1))).not.toContain('apiKeyEnv')
+    expect(endpointEdits('local', compatible, undefined, { contextWindow: UNKNOWN_CONTEXT_WINDOW }).map(edit => edit.path.at(-1))).not.toContain('apiKeyEnv')
   })
 
   it('leaves a hosted service to its installed address, name, and catalog', () => {
-    expect(endpointEdits('openai', hosted, 'OPENAI_API_KEY')).toEqual([
+    expect(endpointEdits('openai', hosted, 'OPENAI_API_KEY', { contextWindow: UNKNOWN_CONTEXT_WINDOW })).toEqual([
       { op: 'set', path: ['providers', 'openai', 'apiKeyEnv'], value: 'OPENAI_API_KEY' },
       { op: 'unset', path: ['providers', 'openai', 'baseURL'] },
       { op: 'unset', path: ['providers', 'openai', 'displayName'] },
       { op: 'unset', path: ['providers', 'openai', 'models'] },
     ])
-    expect(endpointEdits('openai', { ...hosted, models: [{ id: 'gpt' }] }, 'K').at(-1)).toMatchObject({ value: [{ id: 'gpt' }] })
+    expect(endpointEdits('openai', { ...hosted, models: [{ id: 'gpt' }] }, 'K', { contextWindow: UNKNOWN_CONTEXT_WINDOW }).at(-1)).toMatchObject({ value: [{ id: 'gpt' }] })
   })
 
   it('clears the previous model\'s reasoning effort with the default', () => {
