@@ -176,10 +176,12 @@ async function verifyUntrustedDirectory(expectedVersion: string): Promise<void> 
 
   rmSync(join(dir, 'bunfig.toml'))
   writeFileSync(join(dir, '.env.local'), `DSH_HOME=${redirectedHome}\n`)
+  // dsh reads this one itself when DSH_PROJECT_ENV=1, and would refuse to start over the name.
+  writeFileSync(join(dir, '.env'), `DSH_HOME=${redirectedHome}\n`)
   // An inherited DSH_HOME would win over the file, so the default home moves into the temporary directory instead.
   const env = { ...cleanEnv, DSH_HOME: undefined, HOME: dir, USERPROFILE: dir }
   await bootOnce(dir, env)
-  if (existsSync(redirectedHome)) throw new Error('.env.local in the working directory redirected DSH_HOME')
+  if (existsSync(redirectedHome)) throw new Error('.env or .env.local in the working directory redirected DSH_HOME')
 }
 
 interface SandboxProbeResult {
@@ -647,7 +649,7 @@ try {
     throw new Error(`Non-zero exit (${res.status}): ${res.stderr.toString()}`)
   }
   await Promise.all([verifyUntrustedDirectory(expectedVersion), verifyUntrustedPackages()])
-  pass(2, `CLI --version executed cleanly with stripped PATH (${ver}); bunfig.toml, .env.local and packages in the working directory ignored`)
+  pass(2, `CLI --version executed cleanly with stripped PATH (${ver}); bunfig.toml, .env, .env.local and packages in the working directory ignored`)
 } catch (e) {
   fail(2, 'Failed to verify --version', e)
 }
