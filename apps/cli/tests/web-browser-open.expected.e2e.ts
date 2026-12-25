@@ -190,7 +190,7 @@ describe.skipIf(!builtArtifactsExist)('dsh web browser-open assembled snapshot',
     `)
   })
 
-  it('rejects a project browser command before starting the Web app', async () => {
+  it('rejects an opted-in project browser command before starting the Web app', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-web-browser-open-env-snapshot-'))
     tempRoots.push(root)
     writeFileSync(join(root, '.env'), 'BROWSER=./project-browser\n')
@@ -206,6 +206,7 @@ describe.skipIf(!builtArtifactsExist)('dsh web browser-open assembled snapshot',
         DEEPSEEK_API_KEY: 'keyless-browser-open-no-call',
         DSH_AGENTS_HOME: join(root, '.agents'),
         DSH_HOME: join(root, '.dsh'),
+        DSH_PROJECT_ENV: '1',
         DSH_TELEMETRY_DISABLED: '1',
         NODE_NO_WARNINGS: '1',
         SSH_CONNECTION: '',
