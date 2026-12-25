@@ -349,6 +349,7 @@ describe('compact configuration and defaults', () => {
 
     expect(resolved).toEqual({
       thresholdRatio: 0.8,
+      maxThresholdTokens: 400_000,
       headroomTokens: 65_536,
       defaultHeadroomTokens: true,
       retainTail: false,
@@ -645,42 +646,63 @@ describe('compact configuration and defaults', () => {
   })
 
   it.each([
-    [1_048_576, 256_000, 727_040, 126_812],
-    [1_000_000, 0, 800_000, 160_000],
-    [1_000_000, 100_000, 800_000, 144_000],
-    [1_000_000, 134_464, 800_000, 138_485],
-    [1_000_000, 256_000, 678_464, 119_040],
-  ])('reserves 64K headroom in window %i with output cap %i', (window, output, threshold, retained) => {
+    // window, threshold, kept tail, minimum summary output
+    [1_000, 800, 160, 63],
+    [32_768, 26_214, 5_242, 2_048],
+    [127_999, 102_399, 20_479, 8_000],
+    [128_000, 102_400, 20_480, 8_000],
+    [200_000, 160_000, 32_000, 12_500],
+    [272_000, 217_600, 43_520, 16_384],
+    [500_000, 400_000, 80_000, 16_384],
+    [1_000_000, 400_000, 80_000, 16_384],
+    [1_048_576, 400_000, 80_000, 16_384],
+  ])('compacts window %i at 80%, at most 400K, whatever output cap is reserved', (window, threshold, retained, minimum) => {
     const target = { provider: MODEL, model: MODEL }
+    const resolve = (config: BasicCompactionConfig, output: number) =>
+      resolveCompactSpec(resolveTargetPolicy(resolveConfig(config), target), window, output)
 
-    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({}), target), window, output)).toMatchObject({
-      contextWindow: window,
-      thresholdTokens: threshold,
-      retainTokens: 0,
-      quoteTokens: 32_768,
-    })
-    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({ retainTail: true }), target), window, output))
-      .toMatchObject({
-        contextWindow: window,
-        thresholdTokens: threshold,
-        retainTokens: retained,
-        quoteTokens: 0,
+    // Some endpoints report an output limit as large as the window.
+    for (const output of [0, 8_192, 128_000, window]) {
+      expect(resolve({}, output)).toMatchObject({
+        contextWindow: window, thresholdTokens: threshold, minSummaryTokens: minimum, retainTokens: 0,
       })
+      expect(resolve({ retainTail: true }, output)).toMatchObject({
+        thresholdTokens: threshold, retainTokens: retained, quoteTokens: 0,
+      })
+    }
   })
 
-  it.each([
-    // Explicit `maxTokens` reservations and the smallest windows leave a threshold too.
-    [32_768, 0, 26_214, 2_048],
-    [32_768, 8_192, 20_480, 2_048],
-    [65_536, 0, 52_428, 4_096],
-    [127_999, 0, 102_399, 8_000],
-    [1_000, 0, 800, 63],
-    // From 128,000 tokens up the fixed budgets apply.
-    [128_000, 0, 62_464, 16_384],
-    [131_072, 0, 65_536, 16_384],
-  ])('scales the default budgets to window %i with output cap %i', (window, output, threshold, minimum) => {
-    const spec = resolveCompactSpec(resolveTargetPolicy(resolveConfig({}), { provider: MODEL, model: MODEL }), window, output)
-    expect(spec).toMatchObject({ thresholdTokens: threshold, minSummaryTokens: minimum })
+  it('raises or lowers the largest threshold by default and per model', () => {
+    const target = { provider: MODEL, model: MODEL }
+    const threshold = (config: BasicCompactionConfig, window = 1_000_000) =>
+      resolveCompactSpec(resolveTargetPolicy(resolveConfig(config), target), window, 0).thresholdTokens
+
+    expect(threshold({ maxThresholdTokens: 600_000 })).toBe(600_000)
+    // Above the window fraction it has no effect.
+    expect(threshold({ maxThresholdTokens: 1_000_000 })).toBe(800_000)
+    expect(threshold({ maxThresholdTokens: 150_000 })).toBe(150_000)
+    expect(threshold({ maxThresholdTokens: 150_000 }, 100_000)).toBe(80_000)
+    // A configured fraction or headroom does not lift it.
+    expect(threshold({ thresholdRatio: 0.9 })).toBe(400_000)
+    expect(threshold({ headroomTokens: 65_536 })).toBe(400_000)
+
+    const policy = { modelPolicies: [{ ...target, maxThresholdTokens: 700_000 }] }
+    expect(threshold(policy)).toBe(700_000)
+    expect(threshold({ maxThresholdTokens: 100_000, ...policy })).toBe(700_000)
+    expect(threshold({ maxThresholdTokens: 100_000, modelPolicies: [{ ...target, thresholdRatio: 0.5 }] })).toBe(100_000)
+  })
+
+  it('leaves room below a full window when only the fraction is configured', () => {
+    const target = { provider: MODEL, model: MODEL }
+    const policy = resolveTargetPolicy(resolveConfig({ thresholdRatio: 1, maxThresholdTokens: 1_000_000 }), target)
+    expect(resolveCompactSpec(policy, 200_000, 0).thresholdTokens).toBe(175_000)
+    expect(resolveCompactSpec(policy, 1_000_000, 0).thresholdTokens).toBe(934_464)
+  })
+
+  it('subtracts the reserved output cap only with a configured headroom', () => {
+    const target = { provider: MODEL, model: MODEL }
+    const policy = resolveTargetPolicy(resolveConfig({ headroomTokens: 65_536, retainTail: true }), target)
+    expect(resolveCompactSpec(policy, 272_000, 128_000)).toMatchObject({ thresholdTokens: 78_464, retainTokens: 23_040 })
   })
 
   it('keeps explicit budgets in a small window', () => {
@@ -772,7 +794,7 @@ describe('compact configuration and defaults', () => {
   })
 
   it('rejects a reserve that leaves no message budget or is not a count', () => {
-    const policy = resolveTargetPolicy(resolveConfig({}), { provider: MODEL, model: MODEL })
+    const policy = resolveTargetPolicy(resolveConfig({ headroomTokens: 100 }), { provider: MODEL, model: MODEL })
 
     expect(() => resolveCompactSpec(policy, 1_000, 1_000))
       .toThrow(/reserves 1000 completion tokens.*leaving no message budget/)
@@ -822,6 +844,9 @@ describe('compact configuration and defaults', () => {
   it('validates common values and pressure-policy invariants', () => {
     const bad = [
       [{ maxTokens: 0 }, /maxTokens/],
+      [{ maxThresholdTokens: 0 }, /maxThresholdTokens.*positive integer/],
+      [{ maxThresholdTokens: 0.5 }, /maxThresholdTokens.*positive integer/],
+      [{ modelPolicies: [{ provider: MODEL, model: MODEL, maxThresholdTokens: -1 }] }, /maxThresholdTokens.*positive integer/],
       [{ headroomTokens: -1 }, /headroomTokens.*non-negative integer/],
       [{ headroomTokens: 0.5 }, /headroomTokens.*non-negative integer/],
       [{ headroomTokens: '65536' }, /headroomTokens.*non-negative integer/],
@@ -3211,7 +3236,7 @@ describe('default one-shot summarizer', () => {
 
     // The window of the model that writes the summary decides.
     adapter.contextWindow = 128_000
-    await expect(compact.runSummarize(promptInput('history', 110_000), owner)).rejects.toThrow(/fewer than 16384 output tokens/)
+    await expect(compact.runSummarize(promptInput('history', 118_000), owner)).rejects.toThrow(/fewer than 8000 output tokens/)
   })
 
   it('compacts a small-window conversation under pressure with the default budgets', async () => {
@@ -3684,7 +3709,7 @@ describe('automatic listener and loader composition', () => {
       context: { contextWindow: 1_000 },
       defaultMaxTokens: maxTokens,
     })
-    const compact = new TestCompactionEngine(ctx, {})
+    const compact = new TestCompactionEngine(ctx, { headroomTokens: 100 })
     const session = await conversation(ctx, 4)
     const before = session.snapshotEvents()
 
@@ -3697,6 +3722,22 @@ describe('automatic listener and loader composition', () => {
     expect(warnings[0]).toContain('configure the adapter model\'s contextWindow above the effective request maxTokens')
     expect(session.snapshotEvents()).toEqual(before)
     expect(compact.calls).toHaveLength(0)
+  })
+
+  it('compacts by default when the adapter output cap is as large as the window', async () => {
+    const ctx = createContext(32_768)
+    vi.spyOn(ctx.llm, 'resolveModelInfo').mockResolvedValue({
+      provider: MODEL,
+      id: MODEL,
+      name: MODEL,
+      context: { contextWindow: 32_768 },
+      defaultMaxTokens: 32_768,
+    })
+    const compact = new TestCompactionEngine(ctx, { auto: false })
+    const below = await conversation(ctx, 2, 'fixture '.repeat(500).trim())
+    expect(await compactIfNeeded(compact, below)).toBeNull()
+    const above = await conversation(ctx, 16, 'fixture '.repeat(500).trim())
+    expect(await compactIfNeeded(compact, above)).not.toBeNull()
   })
 
   it('force-compacts below normal pressure for canonical overflow and retries only after replacement', async () => {

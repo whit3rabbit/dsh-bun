@@ -1037,11 +1037,13 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
 
 /** Policy fields shared by the default policy and exact model overrides. */
 export interface CompactionPolicyConfig {
-  /** Window fraction for pressure; capped at context window minus reserved output and `headroomTokens`. Defaults to `0.8`. */
+  /** Window fraction for pressure; `maxThresholdTokens` and `headroomTokens` can lower the result. Defaults to `0.8`. */
   thresholdRatio?: number
+  /** Largest pressure threshold in tokens, whatever the context window. Positive integer; defaults to `400000`. */
+  maxThresholdTokens?: number
   /**
-   * Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`, or
-   * to an eighth of a context window below 128,000 tokens.
+   * Pressure headroom kept free in the context window. A configured value is kept in addition to the routed output
+   * reservation. Non-negative integer; defaults to `65536`, or to an eighth of the context window when lower.
    */
   headroomTokens?: number
   /**
@@ -1049,7 +1051,10 @@ export interface CompactionPolicyConfig {
    * the checkpoint as text. Defaults to `false`.
    */
   retainTail?: boolean
-  /** With `retainTail`: recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
+  /**
+   * With `retainTail`: recent context retained as a fraction of the context window, minus reserved output tokens when
+   * `headroomTokens` is configured, and at most of the window that reaches `maxThresholdTokens`. Defaults to `0.16`.
+   */
   retainRatio?: number
   /** With `retainTail`: absolute recent-context budget; mutually exclusive with `retainRatio`. */
   retainTokens?: number
@@ -1076,8 +1081,8 @@ export interface CompactionPolicyConfig {
   /**
    * Smallest output cap a summary request is sent with; an input that leaves less in the summary model's context
    * window is made smaller first. Defaults to `16384`, or `maxTokens` when lower; without a configured
-   * `headroomTokens`, also at most a sixteenth of a context window below 128,000 tokens. An explicit value must be
-   * positive and at most `maxTokens`.
+   * `headroomTokens`, also at most a sixteenth of the context window. An explicit value must be positive and at most
+   * `maxTokens`.
    */
   minSummaryTokens?: number
   /** Most times one compaction drops its oldest messages from a summary request that did not fit; `0` never drops. Defaults to `3`. */
