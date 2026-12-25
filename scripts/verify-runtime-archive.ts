@@ -1,6 +1,7 @@
 /**
- * Check a runtime archive as a user receives it: unpack it into an empty directory, start the Web UI, open a terminal
- * through the API that the sidebar uses, and compare the size that a program in it sees with the size of the pane.
+ * Check a runtime archive as a user receives it: unpack it into an empty directory, load the image library, start the
+ * Web UI, open a terminal through the API that the sidebar uses, and compare the size that a program in it sees with the
+ * size of the pane.
  *
  * Usage: `bun scripts/verify-runtime-archive.ts <archive>`, with an archive that this machine can run.
  */
@@ -86,6 +87,14 @@ async function checkTerminal(url: string): Promise<void> {
   }
 }
 
+/** Load Sharp's native library by path, because the executable does not read the `exports` of a package. */
+function checkImages(root: string, executable: string): void {
+  const script = 'require(require("node:path").join(process.argv.at(-1), `sharp-${process.platform}-${process.arch}`, "sharp.node")).format()'
+  // BUN_BE_BUN runs the script in the Bun inside the executable, which has the architecture of the archive.
+  const { status, stderr } = spawnSync(executable, ['-e', script, join(root, 'node_modules/@img')], { cwd: root, encoding: 'utf8', env: { ...process.env, BUN_BE_BUN: '1' } })
+  if (status !== 0) throw new Error(`The image library does not load:\n${stderr}`)
+}
+
 const archive = process.argv[2]
 if (archive === undefined) throw new Error('usage: bun scripts/verify-runtime-archive.ts <archive>')
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-runtime-check-')))
@@ -99,7 +108,9 @@ try {
   const env: Record<string, string | undefined> = { ...process.env, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', NODE_PATH: undefined }
   // Not the tester's shell, whose settings could print something else.
   if (!windows) Object.assign(env, { SHELL: '/bin/sh', HOME: home })
-  const server = Bun.spawn([join(root, windows ? 'dsh.exe' : 'dsh'), 'web', '--no-open', '--port', '0'], { cwd: home, env, stdout: 'pipe', stderr: 'pipe' })
+  const executable = join(root, windows ? 'dsh.exe' : 'dsh')
+  checkImages(root, executable)
+  const server = Bun.spawn([executable, 'web', '--no-open', '--port', '0'], { cwd: home, env, stdout: 'pipe', stderr: 'pipe' })
   let output = ''
   for (const stream of [server.stdout, server.stderr]) {
     const decoder = new TextDecoder()
@@ -111,7 +122,7 @@ try {
       return /dsh web:\s*(http\S+)(?=\s)/u.exec(output)?.[1]
     }, () => output)
     await checkTerminal(url)
-    console.log(`${basename(archive)} opens a terminal, and programs in it see its size`)
+    console.log(`${basename(archive)} loads images and opens a terminal, and programs in it see its size`)
   } finally {
     server.kill()
     await server.exited
