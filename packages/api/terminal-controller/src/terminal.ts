@@ -6,7 +6,7 @@ import type { SerializeAddon as Serializer } from '@xterm/addon-serialize'
 import type { SubprocessTerminalActivity, SubprocessTerminalForeground, SubprocessTerminalHandle, SubprocessTerminalSignal } from '@deepseek-ai/dsh-subprocess'
 import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
 import { AgentTerminalError } from './agent.ts'
-import { cursorLineStart, lastContentRow, pageLines, renderLines, trimAlternateRows } from './screen.ts'
+import { cursorLineStart, lastContentRow, pageLines, renderLines, serializeScreen, trimAlternateRows } from './screen.ts'
 import { TerminalFollower } from './stream.ts'
 import { TerminalRetention, type TerminalRetentionPolicy } from './retention.ts'
 import type {
@@ -97,7 +97,7 @@ export class BrowserTerminal {
       signal.throwIfAborted()
       this.controller = follower
       this.broadcastState()
-      const snapshot: TerminalFrame = { type: 'snapshot', sequence: this.sequence, screen: this.serializer.serialize(), info: this.info, writable: this.writable(follower), ...inputWindow === undefined ? {} : { inputWindow } }
+      const snapshot: TerminalFrame = { type: 'snapshot', sequence: this.sequence, screen: serializeScreen(this.screen, this.serializer), info: this.info, writable: this.writable(follower), ...inputWindow === undefined ? {} : { inputWindow } }
       this.followers.add(follower)
       return snapshot
     })

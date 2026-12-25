@@ -38,6 +38,29 @@ async function attach(terminal: BrowserTerminal) {
   return { controller, iterator, baseline, input }
 }
 
+function write(screen: Terminal, data: string): Promise<void> {
+  return new Promise((resolve) => { screen.write(data, resolve) })
+}
+
+async function emulate(data: string): Promise<Terminal> {
+  const screen = new Terminal({ cols: 10, rows: 4, allowProposedApi: true })
+  await write(screen, data)
+  return screen
+}
+
+/** What a person sees: the cursor, and each row's text with the style of every cell. */
+function drawing(screen: Terminal) {
+  const { active } = screen.buffer
+  return {
+    cursor: [active.cursorX, active.cursorY],
+    rows: Array.from({ length: screen.rows }, (_, row) => {
+      const line = active.getLine(row)!
+      const cells = Array.from({ length: screen.cols }, (_, col) => line.getCell(col)!)
+      return `${line.translateToString()}|${cells.map(cell => `${cell.isInverse() ? 'i' : ''}${cell.isBold() ? 'b' : ''}${cell.isBgDefault() ? '' : cell.getBgColor()}`).join(',')}`
+    }),
+  }
+}
+
 describe('BrowserTerminal', () => {
   it('restores the screen after detach without re-executing the shell or replaying duplicate output', async () => {
     const { terminal, output, handle } = fixture()
@@ -84,6 +107,29 @@ describe('BrowserTerminal', () => {
     expect(terminal.readScreen({ offset: 0, count: 10, maxBytes: 1000 }).text).toBe(text)
   })
 
+  it.each([
+    { name: 'a full-screen program that left its text style on', data: 'shell$ \x1b[?1049h\x1b[H1 line\x1b[4;1H\x1b[7;1mstatus\x1b[1;3H', next: 'x' },
+    { name: 'a full-screen program that left a background color on', data: '\x1b[?1049h\x1b[Hone\x1b[3;1H\x1b[41mred', next: 'x' },
+    { name: 'the shell once the full-screen program ends', data: '0123456789\x1b[1;4H\x1b[?1049h\x1b[H\x1b[7mapp', next: '\x1b[?1049lx' },
+    { name: 'the cursor after a row filled to its last column', data: '\x1b[4;1H0123456789\x1b[1;5H', next: 'x' },
+    { name: 'the cursor still in the last column', data: '0123456789', next: 'x' },
+    { name: 'the cursor of a program that uses origin mode', data: 'one\r\ntwo\x1b[?6h\x1b[2;3H', next: 'x' },
+  ])('restores styles and cursor: $name', async ({ data, next }) => {
+    const { terminal, output } = fixture({ cols: 10, rows: 4 })
+    const drawn = terminal.revision
+    output.write(data)
+    await terminal.changed(drawn, AbortSignal.timeout(1000))
+    const { baseline } = await attach(terminal)
+    if (baseline.type !== 'snapshot') throw new Error('An attachment must start with a snapshot')
+    const original = await emulate(data)
+    const restored = await emulate(baseline.screen)
+    expect(drawing(restored)).toEqual(drawing(original))
+    // The next output shows the style and position that the screen alone does not.
+    await write(original, next)
+    await write(restored, next)
+    expect(drawing(restored)).toEqual(drawing(original))
+  })
+
   it('keeps exit facts and screen until explicit cleanup and never starts a replacement process', async () => {
     const { terminal, output, outcome, handle } = fixture()
     const first = await attach(terminal)
@@ -119,7 +165,7 @@ describe('BrowserTerminal', () => {
     expect(await readFrame(first.iterator)).toMatchObject({ type: 'output', data: 'last output' })
     expect(await readFrame(first.iterator)).toMatchObject({ type: 'state', info: { state: 'failed', error: failure instanceof Error ? failure.message : failure } })
     const second = await attach(terminal)
-    expect(second.baseline).toMatchObject({ type: 'snapshot', screen: 'last output', info: { state: 'failed' } })
+    expect(second.baseline).toMatchObject({ type: 'snapshot', screen: expect.stringContaining('last output') as string, info: { state: 'failed' } })
   })
 
   it('publishes output-stream failure even when the process wait succeeds', async () => {
