@@ -114,8 +114,9 @@
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
             config:
-              customSkillDirs:
-                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+              # The skills of dsh-agent-preset. The executable embeds no package files, so it looks beside itself. Never look
+              # in the working directory, which may be an untrusted repository.
+              customSkillDirs: !!js (() => { const path = process.getBuiltinModule('node:path'), fs = process.getBuiltinModule('node:fs'), mod = process.getBuiltinModule('node:module'); try { return [path.join(path.dirname(mod.createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')]; } catch { const beside = path.join(path.dirname(process.execPath), 'node_modules/@deepseek-ai/dsh-agent-preset/skills'); if (fs.existsSync(beside)) return [beside]; return []; } })()
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
             config:
