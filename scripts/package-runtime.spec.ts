@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { pruneNativeModules } from './package-runtime.ts'
+import { pruneNativeModules, replaceLinks } from './package-runtime.ts'
 
 let modules: string
 
@@ -56,4 +57,25 @@ it('keeps the Windows console host without its debug symbols', () => {
 it('rejects modules without the sandbox launcher', () => {
   rmSync(join(modules, '@deepseek-ai/node-addon-system-linux-x64/bin/landlock-run'))
   expect(() => { pruneNativeModules(modules, 'linux-x64') }).toThrow('landlock-run')
+})
+
+it('replaces links with files that load the same modules', () => {
+  const sharp = join(modules, '@img/sharp-win32-x64')
+  writeFileSync(join(sharp, 'package.json'), '{}')
+  writeFileSync(join(sharp, 'index.cjs'), 'module.exports = 7')
+  writeFileSync(join(sharp, 'versions.json'), '{ "vips": "8" }')
+  symlinkSync('index.cjs', join(sharp, 'sharp.node'))
+  symlinkSync('versions.json', join(sharp, 'versions.js'))
+  replaceLinks(modules)
+  const files = readdirSync(modules, { recursive: true, encoding: 'utf8' })
+  expect(files.filter(name => lstatSync(join(modules, name)).isSymbolicLink())).toEqual([])
+  const load = createRequire(join(modules, 'index.js'))
+  // By path, because a compiled executable does not read the `exports` of a package either.
+  expect(load(join(sharp, 'sharp.node'))).toBe(7)
+  expect(load(join(sharp, 'versions'))).toEqual({ vips: '8' })
+})
+
+it('rejects a link that a file cannot replace', () => {
+  symlinkSync('lib', join(modules, 'node-pty/linked'))
+  expect(() => { replaceLinks(modules) }).toThrow('linked')
 })

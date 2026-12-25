@@ -7,7 +7,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -67,6 +67,25 @@ export function pruneNativeModules(modules: string, npm: string): void {
   }
 }
 
+/**
+ * Replace the links that `ensurePackageRootIndices` made with small modules that load the same files. Windows creates
+ * links only for administrators and in developer mode, and the tar in Git for Windows fails on a link that comes before
+ * its target. Copies would not work: the target of `sharp.node` is JavaScript, which the name turns into a native library.
+ * @param modules - staged `node_modules` directory.
+ * @throws when a target is not CommonJS or JSON, which `require` could not forward.
+ */
+export function replaceLinks(modules: string): void {
+  for (const entry of readdirSync(modules, { recursive: true, withFileTypes: true })) {
+    if (!entry.isSymbolicLink()) continue
+    const link = join(entry.parentPath, entry.name)
+    const target = readlinkSync(link).replaceAll('\\', '/')
+    if (!/\.(?:cjs|json)$/u.test(target)) throw new Error(`Windows archives cannot contain the link ${link} -> ${target}`)
+    rmSync(link)
+    // `require` also tries a name with `.js` added, so `sharp.node` finds `sharp.node.js`.
+    writeFileSync(link.endsWith('.js') ? link : `${link}.js`, `module.exports = require(${JSON.stringify(`./${target}`)})\n`)
+  }
+}
+
 function run(command: string, args: string[], env: Record<string, string> = {}, cwd?: string): void {
   const { status, error } = spawnSync(command, args, { cwd, stdio: 'inherit', env: { ...process.env, ...env } })
   if (error) throw error
@@ -91,6 +110,7 @@ async function main(): Promise<void> {
     copyTargetRipgrep(root, triple, [join(staging, `rg${exe}`)])
     run(process.execPath, [join(root, 'scripts/package-native-system.ts'), staging], { BUN_TARGET: target.bun })
     pruneNativeModules(join(staging, 'node_modules'), target.npm)
+    if (target.npm.startsWith('win32-')) replaceLinks(join(staging, 'node_modules'))
 
     const name = `dsh-runtime-${triple}.tar.gz`
     // COPYFILE_DISABLE keeps macOS metadata files out of archives built on a Mac. The archive has a relative path
