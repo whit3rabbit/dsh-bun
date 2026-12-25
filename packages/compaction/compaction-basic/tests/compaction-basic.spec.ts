@@ -350,6 +350,7 @@ describe('compact configuration and defaults', () => {
     expect(resolved).toEqual({
       thresholdRatio: 0.8,
       headroomTokens: 65_536,
+      defaultHeadroomTokens: true,
       retainTail: false,
       retainRatio: 0.16,
       quoteRatio: 0.16,
@@ -360,6 +361,7 @@ describe('compact configuration and defaults', () => {
       summarizationModel: '',
       maxTokens: 65_536,
       minSummaryTokens: 16_384,
+      defaultMinSummaryTokens: true,
       maxSummaryOmissions: 3,
       summaryToolResultLimits: { thresholdChars: 2048, headChars: 1536, tailChars: 448 },
       maxPressureFailures: 3,
@@ -664,6 +666,43 @@ describe('compact configuration and defaults', () => {
         retainTokens: retained,
         quoteTokens: 0,
       })
+  })
+
+  it.each([
+    // Explicit `maxTokens` reservations and the smallest windows leave a threshold too.
+    [32_768, 0, 26_214, 2_048],
+    [32_768, 8_192, 20_480, 2_048],
+    [65_536, 0, 52_428, 4_096],
+    [127_999, 0, 102_399, 8_000],
+    [1_000, 0, 800, 63],
+    // From 128,000 tokens up the fixed budgets apply.
+    [128_000, 0, 62_464, 16_384],
+    [131_072, 0, 65_536, 16_384],
+  ])('scales the default budgets to window %i with output cap %i', (window, output, threshold, minimum) => {
+    const spec = resolveCompactSpec(resolveTargetPolicy(resolveConfig({}), { provider: MODEL, model: MODEL }), window, output)
+    expect(spec).toMatchObject({ thresholdTokens: threshold, minSummaryTokens: minimum })
+  })
+
+  it('keeps explicit budgets in a small window', () => {
+    const target = { provider: MODEL, model: MODEL }
+    const other = { provider: 'other', model: MODEL }
+    const resolve = (config: BasicCompactionConfig, route = target) =>
+      resolveCompactSpec(resolveTargetPolicy(resolveConfig(config), route), 32_768, 0)
+
+    // An explicit headroom keeps the minimum that follows from it, even when it equals the default.
+    expect(resolve({ headroomTokens: 10_000 })).toMatchObject({ thresholdTokens: 22_768, minSummaryTokens: 10_000 })
+    expect(() => resolve({ headroomTokens: 65_536 })).toThrow(/headroom tokens.*leaving no pressure budget/)
+    expect(resolve({ minSummaryTokens: 3_000 })).toMatchObject({ thresholdTokens: 26_214, minSummaryTokens: 3_000 })
+    expect(resolve({ maxTokens: 1_024 })).toMatchObject({ maxTokens: 1_024, minSummaryTokens: 1_024 })
+
+    // The exact model override decides for its route only.
+    const overridden = { modelPolicies: [{ ...target, headroomTokens: 10_000 }] }
+    expect(resolve(overridden)).toMatchObject({ thresholdTokens: 22_768, minSummaryTokens: 10_000 })
+    expect(resolve(overridden, other)).toMatchObject({ thresholdTokens: 26_214, minSummaryTokens: 2_048 })
+    expect(resolve({ headroomTokens: 10_000, modelPolicies: [{ ...target, thresholdRatio: 0.5 }] }))
+      .toMatchObject({ thresholdTokens: 16_384, minSummaryTokens: 10_000 })
+    expect(resolve({ modelPolicies: [{ ...target, minSummaryTokens: 3_000 }] }))
+      .toMatchObject({ thresholdTokens: 26_214, minSummaryTokens: 3_000 })
   })
 
   it('resolves the quote position from the defaults and the exact model override', () => {
@@ -3154,6 +3193,39 @@ describe('default one-shot summarizer', () => {
     adapter.contextWindow = 1_048_576
     await expect(compact.runSummarize(promptInput('history', budget), owner)).resolves.toMatchObject({ maxTokens: 8_192 })
     expect(adapter.lastOptions).toMatchObject({ maxTokens: 8_192 })
+  })
+
+  it('sends a summary with the default budgets from a nearly full small window', async () => {
+    const { ctx, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }], undefined, 'unused-route', { auto: false })
+    const adapter = new WindowedScriptedAdapter([{ type: 'text', text: 'summary' }])
+    adapter.contextWindow = 32_768
+    ctx.llm.registerAdapter([MODEL], adapter)
+    const owner = agent(await conversation(ctx, 1), MODEL)
+
+    // At the 26,214-token threshold, and a few thousand tokens past it.
+    for (const inputTokens of [26_214, 29_500]) {
+      await expect(compact.runSummarize(promptInput('history', inputTokens), owner)).resolves.toBeDefined()
+      expect(adapter.lastOptions?.maxTokens).toBeGreaterThanOrEqual(2_048)
+    }
+    await expect(compact.runSummarize(promptInput('history', 30_500), owner)).rejects.toThrow(/fewer than 2048 output tokens/)
+
+    // The window of the model that writes the summary decides.
+    adapter.contextWindow = 128_000
+    await expect(compact.runSummarize(promptInput('history', 110_000), owner)).rejects.toThrow(/fewer than 16384 output tokens/)
+  })
+
+  it('compacts a small-window conversation under pressure with the default budgets', async () => {
+    const ctx = createContext(32_768)
+    try {
+      const compact = new TestCompactionEngine(ctx, { auto: false })
+      const below = await conversation(ctx, 2, 'fixture '.repeat(500).trim())
+      expect(await compactIfNeeded(compact, below)).toBeNull()
+      const above = await conversation(ctx, 16, 'fixture '.repeat(500).trim())
+      expect(await compactIfNeeded(compact, above)).not.toBeNull()
+      expect(compact.calls).toHaveLength(1)
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 
   /** A conversation answered on `MODEL`, whose summary request fails, while the agent has `selected` chosen for its next request. */
