@@ -44,6 +44,11 @@ export type {
 export interface OfficeEditorRequest extends Omit<OpenDocumentOptions, 'options'> {
   /** Per-document limit overrides applied on top of this provider's configured Kit options; engine resolution belongs to the provider. */
   readonly options?: Omit<ConverterOptions, 'resolveEnginePackage'>
+  /**
+   * Called at most once, just before a second engine process starts opening a document whose first one may be stuck.
+   * A caller with its own deadline restarts it here, or the second attempt gets only the time that is left.
+   */
+  readonly onSecondAttempt?: () => void
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -404,16 +409,19 @@ export class OfficeKit extends TypertRemoteService {
     checkActive()
     const { openDocument } = await this.loadEditor()
     checkActive()
+    const { onSecondAttempt, ...kitRequest } = request
     const prepared = {
-      ...request,
+      ...kitRequest,
       bytes: withoutExternalLinks(request.bytes),
       options: { ...this.options, ...request.options, resolveEnginePackage },
     }
     if (!canStall(request.format)) return openDocument(prepared)
     const { onProgress, ...silent } = prepared
-    return openWorkbook(this.config.workbookStallMs, request.signal, (signal, attempt) =>
+    return openWorkbook(this.config.workbookStallMs, request.signal, (signal, attempt) => {
+      if (attempt > 0) onSecondAttempt?.()
       // Loading stages of the second attempt would move the reported progress backwards.
-      openDocument({ ...silent, signal, ...(attempt > 0 || onProgress === undefined ? {} : { onProgress }) }))
+      return openDocument({ ...silent, signal, ...(attempt > 0 || onProgress === undefined ? {} : { onProgress }) })
+    })
   }
 
   /**

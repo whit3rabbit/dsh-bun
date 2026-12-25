@@ -486,6 +486,27 @@ test('the open deadline closes a late document and ignores late progress and rej
   } finally { vi.useRealTimers(); await f.dispose() }
 })
 
+test('a second attempt to open a document gets the whole open deadline', async () => {
+  const f = await fixture({ config: { operationTimeoutMs: 1000, channelConnectTimeoutMs: 999 } })
+  try {
+    vi.useFakeTimers()
+    const engine = Promise.withResolvers<EditorDocument>()
+    let request: OfficeEditorRequest | undefined
+    f.officeKit.openDocument.mockImplementationOnce(async (options) => { request = options; return engine.promise })
+    const settled = vi.fn()
+    const rejected = expect(f.open().finally(settled)).rejects.toThrow('Office open exceeded 1000ms.')
+    await vi.advanceTimersByTimeAsync(500)
+    request!.onSecondAttempt!()
+    await vi.advanceTimersByTimeAsync(999)
+    expect(settled).not.toHaveBeenCalled()
+    expect(request!.signal!.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await rejected
+    expect(request!.signal!.aborted).toBe(true)
+    engine.reject(request!.signal!.reason)
+  } finally { vi.useRealTimers(); await f.dispose() }
+})
+
 test('plugin disposal waits for a timed-out open to finish closing its late document', async () => {
   const f = await fixture({ config: { operationTimeoutMs: 1000, channelConnectTimeoutMs: 999 } })
   const late = Promise.withResolvers<EditorDocument>()

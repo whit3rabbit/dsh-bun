@@ -56,7 +56,7 @@ Host 在每次服务启动时确定一次画面的传送方式。`shared` 使用
 
 Host 向每个文档视图下发 `overscanViewports`（默认 0.5）、`reanchorHysteresis`（0.25）、`zoomSettleMs`（120）和 `creditRetryLimit`（3）。前两者是 0–1 的比例，延迟是非负毫秒数，重试次数是正整数。每侧余量以可见视口为单位；滞回值表示重锚前预留的余量比例。Client 负责缩放稳定等待和纹理 credit 重试调度。Desktop 展示错误会使最新渲染窗口失效并重绘，不替换 mount。`maxDocumentBytes` 限制源文件字节数。`maxPagePreviewBytes` 设置编辑器输出上限，Kit 也用它限制每个绘制帧的 RGBA 字节数；它同时限制每次静态预览响应和单个文档的预览缓存。Client 缩小余量，使每个绘制帧同时满足 Kit 单边 4096 像素的限制和编辑器输出上限；可见区域本身仍超出任一上限时再降低渲染 DPR。在可用余量内滚动只更新 `setContentView`；重锚先等待上一次 paint 结束，再等待 `setContentWindow` 确认，用其返回的 generation 绘制。mount 自身的 viewport 更新和 viewport 过期回复会调度最新需求。分页预览 canvas 根据内容状态事件，仅为已提交的视频窗口与可见区域的交集挖洞，不使用逐帧回执。当前放映连接报告帧错误时，预览退出全屏并打开对应格式的回退视图。进入放映时卸载文档 mount，并在保留宽高比、留黑边的矩形中挂载 video；退出后恢复文档 mount。切换工作表或幻灯片时先卸载旧 mount，再创建新 generation。适应页面的幻灯片直接显示原生帧。原生窗口仅覆盖页面一部分或等待纹理 credit 时，才请求当前幻灯片的静态预览。预览随文档缓存，切回时即可显示。
 
-每个已打开的文档还会收到来自现有 Host 配置的 `rendering.operationTimeoutMs`。Client 操作采用此超时，并受 128 个待处理请求的固定安全上限约束。设置到达前，首次打开由 Host 自身的打开截止时间约束。
+每个已打开的文档还会收到来自现有 Host 配置的 `rendering.operationTimeoutMs`。Client 操作采用此超时，并受 128 个待处理请求的固定安全上限约束。设置到达前，首次打开由 Host 自身的打开截止时间约束；Office kit 第二次尝试打开工作簿时，该截止时间会重新计时。
 
 Client 解析 Session 文件地址，并在打开文档时显式发送 `sessionId` 和 `path`。Host 根据该 Session 的工作区解析路径，并执行文件系统权限检查。`address` 用于标识视图，不用于选择 Host 文件。Host 将 Session 和解析后的文件绑定到地址及稳定的标签标识 `owner`，单独的 `revision` 字段为非负安全整数。打开同一修订时会重新连接原有引擎。打开不同修订时，即使渲染进程刚刚重启，也会先关闭旧引擎和通道，再重新加载文件。其他标签保留各自的引擎。文档连续 `orphanRetentionMs`（默认 60,000 毫秒）没有租约时，Host 会回收引擎和通道，包括打开后从未取得租约的文档。关闭标签会立即释放文档。
 
