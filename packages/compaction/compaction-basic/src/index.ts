@@ -105,6 +105,7 @@ function conversationTarget(
 /** Schemas of the policy fields shared by the default policy and exact model overrides. */
 const policySchemas = {
   thresholdRatio: z.number(),
+  maxThresholdTokens: z.number().step(1).min(1),
   headroomTokens: z.number().step(1).min(0),
   retainTail: z.boolean(),
   retainRatio: z.number(),
