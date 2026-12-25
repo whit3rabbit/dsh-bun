@@ -10,7 +10,7 @@ The calling Session's current directory selects the source repository. Creation 
 
 The default destination is `<current checkout root>/.agents/worktrees/<name>`. `repositoryRoot` is the top-level directory of the caller’s current checkout; a linked checkout therefore contains its own pool. The service writes a `.gitignore` containing `*` and a trailing newline only when its allocation creates the configured pool directory. Existing files and ignore rules are preserved. The calling Session’s existing sandbox policy must permit writes to the destination and shared Git administration directory; a Session that works in a linked worktree holds the latter through the [linked-worktree grant](../../packages/experimental/sandbox-policy-git/README.md). Successful Git setup precedes the working-directory change.
 
-`ctx.worktrees.enter(agent, { name })` moves the Session into an existing worktree in the pool of the checkout it works in. The `enter_worktree` tool calls it first for a named request without a start revision, and calls `create` only when it reports `WORKTREE_NOT_FOUND`. The directory must lie inside that pool and be a registered worktree of the repository: a missing name, an unregistered directory, and a link that leaves the pool fail with `WORKTREE_NOT_FOUND`. Entry changes neither Git state nor files and records itself in the Session log.
+`ctx.worktrees.enter(agent, { name })` moves the Session into an existing worktree in the pool of the checkout it works in. The `enter_worktree` tool calls it first for a named request without a start revision, and calls `create` only when it reports `WORKTREE_NOT_FOUND`. The directory must lie inside that pool and be a registered worktree of the repository: a missing name, an unregistered directory, and a link that leaves the pool fail with `WORKTREE_NOT_FOUND`. For a sandboxed Session, so does a pool that is a link out of the checkout, and creation and entry need the checkout root inside the Session's workspace: a sandboxed command can write the files that Git reads the root and the registrations from. Entry changes neither Git state nor files and records itself in the Session log.
 
 `ctx.worktrees.exit(agent)`, which the `exit_worktree` tool calls, returns the Session from the recorded worktree that contains its current directory to the checkout it created or entered that worktree from; the checkout and branch remain. Nested worktrees exit one level at a time. Cancellation or failure can also retain partial artifacts; the error identifies their location. Worktree failures throw `WorktreeError` with a `WORKTREE_*` code; a failure after allocation keeps the wrapped error's `name` and `code`, and caller cancellation stays an `AbortError`. The service aborts and drains pending operations on disposal. The [package README](../../packages/experimental/worktree/README.md) owns configuration and Git requirements.
 
@@ -436,6 +436,8 @@ Creates retained Git worktrees under the mounted filesystem and sandbox provider
  * @throws {WorktreeError} for an invalid request, a fetch request whose `from` is not a remote-tracking branch of a
  *   configured remote, an existing branch or path, or a failed, oversized, or timed-out command, including the
  *   fetch; a failure after allocation keeps its `name` and `code` and adds retained-artifact context.
+ * @throws {WorktreeError} `WORKTREE_NOT_A_CHECKOUT` when a sandboxed Session's workspace does not contain the root
+ *   of the checkout it works in.
  * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation, any command, or any
  *   directory allocation when the Session's tool calls run on an execution host.
  */
@@ -469,9 +471,10 @@ async restore( agent: Agent, request: RestoreWorktreeRequest, signal?: AbortSign
  * @param signal - cancellation of lookup and of the working-directory change.
  * @returns the entered checkout, its branch, and the checkout the Session entered from.
  * @throws {WorktreeError} `WORKTREE_INVALID_ARGUMENT` for a name that is not a relative path inside the pool,
- *   `WORKTREE_NOT_FOUND` when the pool holds no registered worktree of that name, a command failure, and
+ *   `WORKTREE_NOT_FOUND` when the pool holds no registered worktree of that name or a sandboxed Session's pool
+ *   resolves outside the checkout, `WORKTREE_NOT_A_CHECKOUT` as for {@link create}, a command failure, and
  *   `WORKTREE_UNAVAILABLE` after service disposal; or the working-directory service's error when the
- *   registered directory no longer exists.
+ *   registered directory no longer exists or a link replaced it.
  * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation or any command when the Session's
  *   tool calls run on an execution host.
  */
@@ -487,7 +490,7 @@ async enter(agent: Agent, request: EnterWorktreeRequest, signal?: AbortSignal): 
  * @returns the worktree the Session left; the Session now works in its `repositoryRoot`.
  * @throws {WorktreeError} `WORKTREE_NOT_ENTERED` when no recorded worktree contains the current directory and
  *   `WORKTREE_UNAVAILABLE` after service disposal, or the working-directory service's error when the source
- *   checkout no longer exists.
+ *   checkout no longer exists or a link replaced it.
  */
 async exit(agent: Agent, signal?: AbortSignal): Promise<CreatedWorktree | EnteredWorktree>
 
@@ -611,7 +614,8 @@ async restoreMissing(agent: Agent, signal: AbortSignal): Promise<void>
  * @param agent - Agent of a Session with a created worktree.
  * @param signal - cancellation of the directory change.
  * @throws {WorktreeError} `WORKTREE_NO_SESSION_WORKTREE` without a created worktree; `WORKTREE_SESSION_BUSY` while the
- *   Agent has other work; or the working-directory service's error when the source checkout no longer exists.
+ *   Agent has other work; or the working-directory service's error when the source checkout no longer exists or a
+ *   link replaced it.
  */
 async continueInProject(agent: Agent, signal: AbortSignal): Promise<void>
 

@@ -108,8 +108,8 @@ export interface Config {
  * One owner for each Session's directory and its model-visible changes.
  *
  * A Session works in one directory. Relative paths resolve from it, and it is the workspace root that
- * the write boundary, file views, and discovery follow. Only Host operations move it, through {@link set}
- * or the recovery of {@link ensure}. The `working-directory/change` events of a log written while the
+ * the write boundary, file views, and discovery follow. Only Host operations move it, through {@link set},
+ * {@link setCanonical}, or the recovery of {@link ensure}. The `working-directory/change` events of a log written while the
  * model could move the directory do not move it. The service also records the execution host a Session's
  * tool calls run on, which {@link set} and {@link setHost} select.
  */
@@ -223,12 +223,7 @@ export class WorkingDirectoryService extends Service {
         `working-directory: directory does not exist: ${JSON.stringify(original)}; the current working directory ${JSON.stringify(current)} is also unavailable`,
         'WORKING_DIRECTORY_UNAVAILABLE',
       ))
-      if (!sameDirectory(original, restored)) {
-        throw new WorkingDirectoryError(
-          `working-directory: ${JSON.stringify(original)} resolves to ${JSON.stringify(restored)}. A symbolic link may have replaced the directory. Restore it, or select an existing directory for the Session`,
-          'WORKING_DIRECTORY_UNAVAILABLE',
-        )
-      }
+      if (!sameDirectory(original, restored)) throw redirected(original, restored)
       // The recovery keeps the selected execution host, so a Session whose calls run on a host is not returned to
       // this machine by a directory that disappeared.
       this.commit(agent, restored, true, control, this.host(agent.session) ?? null)
@@ -258,12 +253,34 @@ export class WorkingDirectoryService extends Service {
    *   `working-directory/access` listener.
    */
   set(agent: Agent, path: string, signal?: AbortSignal, host?: WorkingDirectoryHost | null): Promise<string> {
+    return this.move(agent, path, signal, host, false)
+  }
+
+  /**
+   * Move one Session's directory to one the caller recorded or checked in its canonical form, and select the local
+   * host. {@link set} follows links, so a link that a command planted since then would choose the write boundary;
+   * this call refuses it instead.
+   * @param agent - live or unpublished Agent owning the Session.
+   * @param directory - canonical absolute directory.
+   * @param signal - cancellation before the durable change.
+   * @returns the directory, committed before fulfillment as {@link set} commits it.
+   * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the directory resolves elsewhere, or
+   *   what {@link set} throws; the recorded directory is then unchanged.
+   */
+  setCanonical(agent: Agent, directory: string, signal?: AbortSignal): Promise<string> {
+    return this.move(agent, directory, signal, undefined, true)
+  }
+
+  private move(
+    agent: Agent, path: string, signal: AbortSignal | undefined, host: WorkingDirectoryHost | null | undefined, canonical: boolean,
+  ): Promise<string> {
     return this.serialize(agent, signal, control => this.ctx.waterfall('working-directory/access', {
       agent, path, signal: control, ...host === undefined ? {} : { host },
     }, async () => {
       if (path.length === 0) throw new WorkingDirectoryError('working-directory: path must not be empty', 'WORKING_DIRECTORY_INVALID')
       const previous = this.get(agent.session)
       const directory = await this.directory(path, previous, control)
+      if (canonical && !sameDirectory(path, directory)) throw redirected(path, directory)
       // A path that names the recorded directory moves nothing. A record that a link redirects is another
       // directory, so the request replaces it with the canonical one.
       this.commit(agent, directory, false, control, host, !sameDirectory(previous, directory))
@@ -368,6 +385,14 @@ export class WorkingDirectoryService extends Service {
 /** Whether a recorded directory is the canonical one, apart from a trailing separator or Windows casing. */
 function sameDirectory(recorded: string, canonical: string): boolean {
   return relative(recorded, canonical) === ''
+}
+
+/** The refusal of a canonical directory that now resolves elsewhere. */
+function redirected(directory: string, target: string): WorkingDirectoryError {
+  return new WorkingDirectoryError(
+    `working-directory: ${JSON.stringify(directory)} resolves to ${JSON.stringify(target)}. A symbolic link may have replaced the directory. Restore it, or select an existing directory for the Session`,
+    'WORKING_DIRECTORY_UNAVAILABLE',
+  )
 }
 
 /** Whether a recorded host selection names the host and directory of one target; `null` selects the local host. */

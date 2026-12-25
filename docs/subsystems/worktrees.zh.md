@@ -10,7 +10,7 @@
 
 默认目标为 `<current checkout root>/.agents/worktrees/<name>`。`repositoryRoot` 是调用方当前检出目录的顶层目录；因此，链接检出目录会在自身内部保存工作树父目录。仅当服务的分配操作创建了配置指定的父目录时，服务才会写入内容为 `*` 加换行符的 `.gitignore`。已有文件与忽略规则保持不变。调用方 Session 的现有沙箱策略必须允许写入目标目录与共享 Git 管理目录；在链接工作树中工作的 Session 通过[链接工作树授权](../../packages/experimental/sandbox-policy-git/README.zh.md)持有后者的写权限。Git 初始化成功后才改变工作目录。
 
-`ctx.worktrees.enter(agent, { name })` 把 Session 移入它所在检出的池中已有的工作树。`enter_worktree` 工具对带名称且不带起始修订的请求先调用它，只有它报告 `WORKTREE_NOT_FOUND` 时才调用 `create`。该目录必须位于池内，并且是仓库已登记的工作树：名称不存在、目录未登记、链接指向池外都以 `WORKTREE_NOT_FOUND` 失败。进入不改变 Git 状态和文件，并在 Session 日志中记录这次进入。
+`ctx.worktrees.enter(agent, { name })` 把 Session 移入它所在检出的池中已有的工作树。`enter_worktree` 工具对带名称且不带起始修订的请求先调用它，只有它报告 `WORKTREE_NOT_FOUND` 时才调用 `create`。该目录必须位于池内，并且是仓库已登记的工作树：名称不存在、目录未登记、链接指向池外都以 `WORKTREE_NOT_FOUND` 失败。对受沙箱限制的 Session，池本身是指向检出之外的链接时同样如此，并且创建和进入都要求检出的根目录位于 Session 的工作区内：Git 读取根目录与登记所用的文件，受沙箱限制的命令可以写入。进入不改变 Git 状态和文件，并在 Session 日志中记录这次进入。
 
 `exit_worktree` 工具调用的 `ctx.worktrees.exit(agent)` 找到包含 Session 当前目录的已记录工作树，把 Session 送回创建或进入该工作树时所在的检出；检出目录与分支保留。嵌套的工作树每次退出一层。取消或失败也可能留下部分产物；错误会指出它们的位置。worktree 失败抛出带 `WORKTREE_*` code 的 `WorktreeError`；分配开始后的失败保留被包装错误的 `name` 与 `code`，调用方取消仍为 `AbortError`。服务销毁时会中止待完成操作并等待它们结束。[包 README](../../packages/experimental/worktree/README.zh.md)拥有配置与 Git 要求。
 
@@ -436,6 +436,8 @@ Creates retained Git worktrees under the mounted filesystem and sandbox provider
  * @throws {WorktreeError} for an invalid request, a fetch request whose `from` is not a remote-tracking branch of a
  *   configured remote, an existing branch or path, or a failed, oversized, or timed-out command, including the
  *   fetch; a failure after allocation keeps its `name` and `code` and adds retained-artifact context.
+ * @throws {WorktreeError} `WORKTREE_NOT_A_CHECKOUT` when a sandboxed Session's workspace does not contain the root
+ *   of the checkout it works in.
  * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation, any command, or any
  *   directory allocation when the Session's tool calls run on an execution host.
  */
@@ -469,9 +471,10 @@ async restore( agent: Agent, request: RestoreWorktreeRequest, signal?: AbortSign
  * @param signal - cancellation of lookup and of the working-directory change.
  * @returns the entered checkout, its branch, and the checkout the Session entered from.
  * @throws {WorktreeError} `WORKTREE_INVALID_ARGUMENT` for a name that is not a relative path inside the pool,
- *   `WORKTREE_NOT_FOUND` when the pool holds no registered worktree of that name, a command failure, and
+ *   `WORKTREE_NOT_FOUND` when the pool holds no registered worktree of that name or a sandboxed Session's pool
+ *   resolves outside the checkout, `WORKTREE_NOT_A_CHECKOUT` as for {@link create}, a command failure, and
  *   `WORKTREE_UNAVAILABLE` after service disposal; or the working-directory service's error when the
- *   registered directory no longer exists.
+ *   registered directory no longer exists or a link replaced it.
  * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation or any command when the Session's
  *   tool calls run on an execution host.
  */
@@ -487,7 +490,7 @@ async enter(agent: Agent, request: EnterWorktreeRequest, signal?: AbortSignal): 
  * @returns the worktree the Session left; the Session now works in its `repositoryRoot`.
  * @throws {WorktreeError} `WORKTREE_NOT_ENTERED` when no recorded worktree contains the current directory and
  *   `WORKTREE_UNAVAILABLE` after service disposal, or the working-directory service's error when the source
- *   checkout no longer exists.
+ *   checkout no longer exists or a link replaced it.
  */
 async exit(agent: Agent, signal?: AbortSignal): Promise<CreatedWorktree | EnteredWorktree>
 
@@ -611,7 +614,8 @@ async restoreMissing(agent: Agent, signal: AbortSignal): Promise<void>
  * @param agent - Agent of a Session with a created worktree.
  * @param signal - cancellation of the directory change.
  * @throws {WorktreeError} `WORKTREE_NO_SESSION_WORKTREE` without a created worktree; `WORKTREE_SESSION_BUSY` while the
- *   Agent has other work; or the working-directory service's error when the source checkout no longer exists.
+ *   Agent has other work; or the working-directory service's error when the source checkout no longer exists or a
+ *   link replaced it.
  */
 async continueInProject(agent: Agent, signal: AbortSignal): Promise<void>
 

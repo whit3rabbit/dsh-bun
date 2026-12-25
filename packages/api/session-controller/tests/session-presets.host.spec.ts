@@ -1,6 +1,6 @@
 /** Session creation, blank-Session reuse, and Agent preset identity through `session.create`. */
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -40,6 +40,8 @@ interface StoredSession {
 }
 
 interface HarnessOptions {
+  /** Main directory of the Workspace and default directory; a temporary directory when omitted. */
+  readonly directory?: string
   /** Declared presets; the first is the default. Omitted, no roster is composed. */
   readonly presets?: readonly string[]
   /** Stored Sessions keyed by id. */
@@ -65,7 +67,7 @@ interface HarnessOptions {
 const WORKSPACE = 'workspace-1' as WorkspaceId
 
 async function harness(options: HarnessOptions = {}) {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-session-preset-')))
+  const cwd = options.directory ?? realpathSync(mkdtempSync(join(tmpdir(), 'dsh-session-preset-')))
   tempDirs.push(cwd)
   const ctx = new Context()
   contexts.push(ctx)
@@ -244,6 +246,31 @@ describe('session.create Agent preset identity', () => {
     expect(await remote.create({ sessionId: brandString<SessionId>('canonical'), cwd: join(cwd, 'missing') }))
       .toMatchObject({ ok: false, error: { code: 'session/conflict', details: { existingCwd: realpathSync.native(real) } } })
     expect(ctx.agents.list().map(agent => agent.id)).toEqual(['canonical'])
+  })
+
+  it.each([
+    { target: 'the main directory of a Workspace', request: { workspaceId: WORKSPACE }, planted: 'the directory' },
+    { target: 'the main directory of a Workspace', request: { workspaceId: WORKSPACE }, planted: 'its parent' },
+    { target: 'the default directory', request: {}, planted: 'the directory' },
+  ])('refuses $target when a link replaced $planted', async ({ request, planted }) => {
+    const directory = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-session-recorded-')))
+    const outside = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-session-outside-')))
+    tempDirs.push(directory, outside)
+    const parent = join(directory, 'parent')
+    const recorded = join(parent, 'project')
+    mkdirSync(recorded, { recursive: true })
+    const { ctx, remote } = await harness({ presets: ['standard'], directory: recorded })
+    await ctx.plugin(LocalFileSystem, { cwd: directory })
+    const replaced = planted === 'its parent' ? parent : recorded
+    renameSync(replaced, `${replaced}-moved`)
+    symlinkSync(outside, replaced)
+
+    const refused = await remote.create({ sessionId: brandString<SessionId>('redirected'), ...request })
+
+    expect(refused).toMatchObject({ ok: false, error: { code: 'session/directory-redirected' } })
+    expect(ctx.agents.list()).toEqual([])
+    // Creation makes a missing project directory, which must not happen behind the link either.
+    expect(readdirSync(outside)).toEqual([])
   })
 
   it('records the requested preset on the Session header', async () => {

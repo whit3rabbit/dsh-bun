@@ -18,7 +18,8 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
  *   the Session's tool calls run on an execution host; return the Session to this machine first. Selecting an
  *   execution host is refused while the Session's directory is in a recorded worktree; leave the worktree first.
  * - `WORKTREE_UNAVAILABLE` — the worktree service was disposed; retry after it is loaded again.
- * - `WORKTREE_NOT_A_CHECKOUT` — the Session's working directory lies in no Git checkout, so there is none to start a worktree from.
+ * - `WORKTREE_NOT_A_CHECKOUT` — the Session's working directory lies in no Git checkout, or the workspace of a sandboxed
+ *   Session does not contain the root of that checkout, so there is none to start or enter a worktree from.
  * - `WORKTREE_SESSION_STARTED` — a turn of the Session started or its requested worktree was created, so the request can no longer change.
  * - `WORKTREE_SESSION_BUSY` — the requested worktree is being created, or the Session's Agent has other work; retry once it ends.
  * - `WORKTREE_NOT_WAITING` — no message of the Session waits for another attempt at its requested worktree, or an attempt is running.

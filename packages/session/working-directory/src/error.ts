@@ -7,7 +7,8 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
  * - `WORKING_DIRECTORY_INVALID` — a requested directory is empty or otherwise malformed.
  * - `WORKING_DIRECTORY_NOT_FOUND` — the requested directory does not exist or is not a directory; the caller picks another path.
  * - `WORKING_DIRECTORY_UNAVAILABLE` — the current directory and the original project are each missing or resolve elsewhere,
- *   the owning service is disposed or not mounted, or `@deepseek-ai/dsh-working-directory-context` is disposed during a prompt assembly.
+ *   a directory to return to resolves elsewhere, the owning service is disposed or not mounted, or
+ *   `@deepseek-ai/dsh-working-directory-context` is disposed during a prompt assembly.
  */
 export const WORKING_DIRECTORY_ERROR_CODES = [
   'WORKING_DIRECTORY_INVALID',

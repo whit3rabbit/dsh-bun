@@ -18,7 +18,7 @@ import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type { WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
-import { within, WorktreeReclamation } from './archive.ts'
+import { WorktreeReclamation } from './archive.ts'
 import { inspectSource, listWorktreeBases, missingSessionWorktree, sourceBlocker } from './checkout.ts'
 import type { GitQuery, SourceCheckout } from './checkout.ts'
 import { WorktreeError } from './error.ts'
@@ -31,7 +31,7 @@ import type { WorktreeProjectionState } from './projection.ts'
 import { checkoutIdentity, cleanupPolicy, registration, removeCheckout } from './removal.ts'
 import type { GitScan } from './removal.ts'
 import {
-  changesSessionWorktree, messageOf, occupiedWorktree, REQUEST_RECORD, sessionWorktreeProjection, WorktreeCreations,
+  changesSessionWorktree, messageOf, occupiedWorktree, REQUEST_RECORD, sessionWorktreeProjection, within, WorktreeCreations,
 } from './session-worktree.ts'
 import type { HeldWork, SessionWorktreeProjectionState } from './session-worktree.ts'
 import type {
@@ -239,6 +239,8 @@ export class WorktreeService extends Service {
    * @throws {WorktreeError} for an invalid request, a fetch request whose `from` is not a remote-tracking branch of a
    *   configured remote, an existing branch or path, or a failed, oversized, or timed-out command, including the
    *   fetch; a failure after allocation keeps its `name` and `code` and adds retained-artifact context.
+   * @throws {WorktreeError} `WORKTREE_NOT_A_CHECKOUT` when a sandboxed Session's workspace does not contain the root
+   *   of the checkout it works in.
    * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation, any command, or any
    *   directory allocation when the Session's tool calls run on an execution host.
    */
@@ -303,9 +305,10 @@ export class WorktreeService extends Service {
    * @param signal - cancellation of lookup and of the working-directory change.
    * @returns the entered checkout, its branch, and the checkout the Session entered from.
    * @throws {WorktreeError} `WORKTREE_INVALID_ARGUMENT` for a name that is not a relative path inside the pool,
-   *   `WORKTREE_NOT_FOUND` when the pool holds no registered worktree of that name, a command failure, and
+   *   `WORKTREE_NOT_FOUND` when the pool holds no registered worktree of that name or a sandboxed Session's pool
+   *   resolves outside the checkout, `WORKTREE_NOT_A_CHECKOUT` as for {@link create}, a command failure, and
    *   `WORKTREE_UNAVAILABLE` after service disposal; or the working-directory service's error when the
-   *   registered directory no longer exists.
+   *   registered directory no longer exists or a link replaced it.
    * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation or any command when the Session's
    *   tool calls run on an execution host.
    */
@@ -332,7 +335,7 @@ export class WorktreeService extends Service {
    * @returns the worktree the Session left; the Session now works in its `repositoryRoot`.
    * @throws {WorktreeError} `WORKTREE_NOT_ENTERED` when no recorded worktree contains the current directory and
    *   `WORKTREE_UNAVAILABLE` after service disposal, or the working-directory service's error when the source
-   *   checkout no longer exists.
+   *   checkout no longer exists or a link replaced it.
    */
   async exit(agent: Agent, signal?: AbortSignal): Promise<CreatedWorktree | EnteredWorktree> {
     const operationSignal = signal === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, signal])
@@ -342,7 +345,7 @@ export class WorktreeService extends Service {
     if (left === undefined) {
       throw new WorktreeError(`cannot exit a worktree: no recorded worktree contains the working directory ${JSON.stringify(cwd)}`, 'WORKTREE_NOT_ENTERED')
     }
-    await this.ctx.workingDirectory.set(agent, left.repositoryRoot, operationSignal)
+    await this.ctx.workingDirectory.setCanonical(agent, left.repositoryRoot, operationSignal)
     return left
   }
 
@@ -544,12 +547,13 @@ export class WorktreeService extends Service {
    * @param agent - Agent of a Session with a created worktree.
    * @param signal - cancellation of the directory change.
    * @throws {WorktreeError} `WORKTREE_NO_SESSION_WORKTREE` without a created worktree; `WORKTREE_SESSION_BUSY` while the
-   *   Agent has other work; or the working-directory service's error when the source checkout no longer exists.
+   *   Agent has other work; or the working-directory service's error when the source checkout no longer exists or a
+   *   link replaced it.
    */
   async continueInProject(agent: Agent, signal: AbortSignal): Promise<void> {
     const created = this.startedIn(agent.session)
     await this.maintain(agent, async (held, work) => {
-      await this.ctx.workingDirectory.set(held, created.repositoryRoot, AbortSignal.any([this.lifetime.signal, signal, work]))
+      await this.ctx.workingDirectory.setCanonical(held, created.repositoryRoot, AbortSignal.any([this.lifetime.signal, signal, work]))
     })
   }
 
@@ -751,6 +755,33 @@ export class WorktreeService extends Service {
     return { branch, revision, fetch }
   }
 
+  /**
+   * Resolve the top level of the checkout around `cwd`. Git reads it from files that a sandboxed command can write:
+   * `core.worktree` names any directory, and without its `.git` entry a nested checkout belongs to the outer one.
+   * The Session returns to this directory from the worktree, so a sandboxed Session must already work in it.
+   * @param policy - the Session's sandbox policy.
+   * @param cwd - the Session's canonical directory.
+   * @param run - Git runner confined by `policy`.
+   * @param signal - cancellation of the path resolution.
+   * @returns the resolved top level.
+   * @throws {WorktreeError} `WORKTREE_NOT_A_CHECKOUT` when `policy` confines writes and its workspace root does not
+   *   contain the top level.
+   */
+  private async checkoutRoot(
+    policy: SandboxExecutionPolicy, cwd: string, run: GitRun, signal: AbortSignal,
+  ): Promise<Awaited<ReturnType<Context['fs']['resolve']>>> {
+    const output = await run(cwd, ['rev-parse', '--show-toplevel'])
+    const root = await this.ctx.fs.resolve(output.stdout.replace(/\r?\n$/, ''), { cwd, signal })
+    const directory = this.ctx.fs.processPath(root)
+    if (policy.mode !== 'danger-full-access' && !within(policy.workspaceRoot, directory)) {
+      throw new WorktreeError(
+        `The Git checkout around ${JSON.stringify(cwd)} has its root at ${JSON.stringify(directory)}, outside the Session's workspace. Start a Session in the root of the checkout to use its worktrees.`,
+        'WORKTREE_NOT_A_CHECKOUT',
+      )
+    }
+    return root
+  }
+
   private async createCheckout(
     agent: Agent,
     { branch, revision, fetch }: WorktreeSpec,
@@ -762,9 +793,7 @@ export class WorktreeService extends Service {
     const policy = this.ctx.sandboxPolicy.resolve({ session: agent.session })
     const run = this.gitRunner(policy, signal)
     await assertBranchName(run, cwd, branch, 'worktree name')
-    const rootOutput = await run(cwd, ['rev-parse', '--show-toplevel'])
-    const rootTarget = await this.ctx.fs.resolve(rootOutput.stdout.replace(/\r?\n$/, ''), { cwd, signal })
-    const repositoryRoot = this.ctx.fs.processPath(rootTarget)
+    const repositoryRoot = this.ctx.fs.processPath(await this.checkoutRoot(policy, cwd, run, signal))
     if (fetch) {
       await fetchRemoteBranch(run, repositoryRoot, revision)
       onPhase?.('prepare')
@@ -784,8 +813,8 @@ export class WorktreeService extends Service {
       const overrides = await filterOverrides(run, path)
       onPhase?.('checkout')
       await run(path, ['--work-tree', path, 'reset', '--hard', '--no-recurse-submodules', baseCommit], undefined, overrides)
-      const canonicalPath = await this.ctx.workingDirectory.set(agent, path, signal)
-      const created: CreatedWorktree = { path: canonicalPath, branch, baseCommit, repositoryRoot }
+      await this.ctx.workingDirectory.setCanonical(agent, path, signal)
+      const created: CreatedWorktree = { path, branch, baseCommit, repositoryRoot }
       appendPluginRecord(agent.session, CREATED_RECORD, created)
       return created
     } catch (error) {
@@ -797,21 +826,23 @@ export class WorktreeService extends Service {
     if (!relativePath(name)) throw new WorktreeError('worktree name must be a relative path inside the worktree pool', 'WORKTREE_INVALID_ARGUMENT')
     const cwd = await this.ctx.workingDirectory.ensure(agent, signal)
     const policy = this.ctx.sandboxPolicy.resolve({ session: agent.session })
-    const rootOutput = await this.gitRunner(policy, signal)(cwd, ['rev-parse', '--show-toplevel'])
-    const rootTarget = await this.ctx.fs.resolve(rootOutput.stdout.replace(/\r?\n$/, ''), { cwd, signal })
+    const rootTarget = await this.checkoutRoot(policy, cwd, this.gitRunner(policy, signal), signal)
     const repositoryRoot = this.ctx.fs.processPath(rootTarget)
     const pool = await this.ctx.fs.resolve(this.config.directory, { cwd: repositoryRoot, signal })
     const poolPath = this.ctx.fs.processPath(pool)
     const target = await this.ctx.fs.resolve(name, { cwd: poolPath, signal })
-    // A link that leaves the pool resolves outside it; only a directory inside the pool may become the workspace.
-    const fields = this.ctx.fs.contains(pool, target)
+    // A link that leaves the pool resolves outside it; only a directory inside the pool may become the workspace. The
+    // pool can be a link too. A sandboxed command can write that link and the Git registration of a directory behind
+    // it, so only a Session without a sandbox follows it.
+    const poolAllowed = policy.mode === 'danger-full-access' || this.ctx.fs.contains(rootTarget, pool)
+    const fields = poolAllowed && this.ctx.fs.contains(pool, target)
       ? await registration(this.ctx, repositoryRoot, target, this.gitScanner(policy, signal), signal)
       : undefined
     if (fields === undefined) {
       throw new WorktreeError(`cannot enter worktree ${JSON.stringify(name)}: ${poolPath} holds no registered worktree of that name`, 'WORKTREE_NOT_FOUND')
     }
     const branch = fields.find(field => field.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length)
-    const path = await this.ctx.workingDirectory.set(agent, this.ctx.fs.processPath(target), signal)
+    const path = await this.ctx.workingDirectory.setCanonical(agent, this.ctx.fs.processPath(target), signal)
     const entered: EnteredWorktree = { path, ...branch === undefined ? {} : { branch }, repositoryRoot }
     appendPluginRecord(agent.session, ENTERED_RECORD, entered)
     return entered
