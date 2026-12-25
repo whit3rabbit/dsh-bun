@@ -145,7 +145,10 @@ async function build(tag: string, src: string, out: string): Promise<string[]> {
   run('tar', ['-czf', files.app, '-C', join(bundle, 'macos'), app])
   cpSync(cli, files.cli)
   cpSync(rg, files.rg)
-  return Object.values(files)
+  const archive = `dsh-runtime-${TRIPLE}.tar.gz`
+  run('bun', ['scripts/package-runtime.ts', TRIPLE, out], src, env)
+  run('bun', ['scripts/verify-runtime-archive.ts', join(out, archive)], src, env)
+  return [...Object.values(files), join(out, archive), join(out, `${archive}.sha256`)]
 }
 
 async function main(): Promise<void> {

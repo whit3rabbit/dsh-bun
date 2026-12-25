@@ -18,7 +18,7 @@ on:
   pull_request:
     paths:
       - docker/**
-      - scripts/package-linux-runtime.ts
+      - scripts/package-runtime.ts
       - scripts/package-native-system.ts
       - .github/workflows/docker.yml
 
