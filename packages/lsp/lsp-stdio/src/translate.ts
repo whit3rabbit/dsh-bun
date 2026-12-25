@@ -6,10 +6,14 @@
  */
 
 import type {
+  LspDiagnostic,
+  LspFileEdits,
   LspHover,
   LspLocation,
   LspOperation,
   LspRange,
+  LspSeverity,
+  LspTextEdit,
 } from '@deepseek-ai/dsh-lsp'
 import { LspError } from '@deepseek-ai/dsh-lsp'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -52,8 +56,12 @@ function capabilityValue(capabilities: WireServerCapabilities, operation: LspOpe
   }
 }
 
-/** A provider capability is present when the server sent `true` or an options object (not `false`/absent). */
-function supportsCapability(value: WireProviderCapability): boolean {
+/**
+ * A provider capability is present when the server sent `true` or an options object (not `false`/absent).
+ * @param value - the capability field from the server's `initialize` result.
+ * @returns true when the server has the capability.
+ */
+export function supportsCapability(value: WireProviderCapability): boolean {
   if (value === undefined) return false
   if (typeof value === 'boolean') return value
   return true
@@ -249,6 +257,85 @@ function isMarkedString(value: unknown): value is WireMarkedString {
   if (value === null || typeof value !== 'object') return false
   const record = value as Record<string, unknown>
   return typeof record.language === 'string' && typeof record.value === 'string'
+}
+
+/** The protocol's severities, by their number minus one. */
+const SEVERITIES: readonly LspSeverity[] = ['error', 'warning', 'information', 'hint']
+
+/**
+ * Normalize a list of wire diagnostics, from a pulled report or a published notification.
+ * @param payload - the raw `items` or `diagnostics` array.
+ * @returns the normalized diagnostics in server order.
+ * @throws LspError `LSP_MALFORMED_RESPONSE` when it is not an array of diagnostics.
+ */
+export function normalizeDiagnostics(payload: unknown): LspDiagnostic[] {
+  if (!Array.isArray(payload)) throw malformedResponse('LSP diagnostics were not an array')
+  return payload.map((value: unknown) => {
+    const { range, severity, message, code, source } = record(value, 'LSP diagnostic')
+    if (!isRange(range) || typeof message !== 'string') throw malformedResponse('LSP diagnostic had no range or message')
+    return {
+      range: toRange(range),
+      severity: SEVERITIES[Number(severity) - 1] ?? 'error',
+      message,
+      ...typeof code === 'string' || typeof code === 'number' ? { code: String(code) } : {},
+      ...typeof source === 'string' ? { source } : {},
+    }
+  })
+}
+
+/**
+ * Normalize a `textDocument/diagnostic` report. The host sends no previous result id, so a server may
+ * only answer with a full report.
+ * @param payload - the raw report.
+ * @returns the normalized diagnostics.
+ * @throws LspError `LSP_MALFORMED_RESPONSE` when it is not a full report.
+ */
+export function normalizeDiagnosticReport(payload: unknown): LspDiagnostic[] {
+  const { kind, items } = record(payload, 'LSP diagnostic report')
+  if (kind !== 'full') throw malformedResponse('LSP diagnostic report was not a full report')
+  return normalizeDiagnostics(items)
+}
+
+/**
+ * Normalize a rename's `WorkspaceEdit` (or `null`). `documentChanges` wins over `changes`, as the
+ * protocol asks. Several entries for one document stay separate.
+ * @param payload - the raw `textDocument/rename` result.
+ * @returns the edits by file (empty for `null`).
+ * @throws LspError `LSP_MALFORMED_RESPONSE` for an invalid edit, or `LSP_UNSUPPORTED_OPERATION` when it
+ *   creates, renames, or deletes files, which this host never announces support for.
+ */
+export function normalizeWorkspaceEdit(payload: unknown): LspFileEdits[] {
+  if (payload === null) return []
+  const { documentChanges, changes } = record(payload, 'LSP rename result')
+  if (Array.isArray(documentChanges)) {
+    return documentChanges.map((value: unknown) => {
+      const change = record(value, 'LSP document change')
+      if (change.kind !== undefined) {
+        throw new LspError('the rename also creates, renames, or deletes files, which is not supported', 'LSP_UNSUPPORTED_OPERATION')
+      }
+      const { uri } = record(change.textDocument, 'LSP document change target')
+      if (typeof uri !== 'string') throw malformedResponse('LSP document change target had no URI')
+      return { uri, edits: normalizeTextEdits(change.edits) }
+    })
+  }
+  if (changes === undefined) return []
+  return Object.entries(record(changes, 'LSP rename changes')).map(([uri, edits]) => ({ uri, edits: normalizeTextEdits(edits) }))
+}
+
+/** Normalize one document's `TextEdit[]`. */
+function normalizeTextEdits(payload: unknown): LspTextEdit[] {
+  if (!Array.isArray(payload)) throw malformedResponse('LSP text edits were not an array')
+  return payload.map((value: unknown) => {
+    const { range, newText } = record(value, 'LSP text edit')
+    if (!isRange(range) || typeof newText !== 'string') throw malformedResponse('LSP text edit had no range or new text')
+    return { range: toRange(range), newText }
+  })
+}
+
+/** Read an untrusted wire value as an object. */
+function record(value: unknown, what: string): Record<string, unknown> {
+  if (value === null || typeof value !== 'object') throw malformedResponse(`${what} was not an object`)
+  return value as Record<string, unknown>
 }
 
 /** Create the stable structured error used for malformed server result payloads. */

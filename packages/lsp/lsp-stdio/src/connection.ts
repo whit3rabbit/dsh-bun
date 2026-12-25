@@ -41,6 +41,14 @@ interface Pending {
   reject: (error: Error) => void
 }
 
+/** A notification that a caller waits for. */
+interface AwaitedNotification {
+  method: string
+  matches: (params: unknown) => boolean
+  resolve: (params: unknown) => void
+  reject: (error: Error) => void
+}
+
 /**
  * Write one JSON-RPC message to the child stdin.
  * @param stdin - the spawned server stdin.
@@ -72,6 +80,7 @@ export class LspConnection {
   private readonly stdin: Writable
   private readonly decoder: MessageDecoder
   private readonly pending = new Map<number, Pending>()
+  private readonly awaited = new Set<AwaitedNotification>()
   private nextId = 1
   private closeReason: Error | undefined
   /** The subprocess provider's launch or run failure; it supersedes the stdin failure it causes. */
@@ -206,6 +215,22 @@ export class LspConnection {
   }
 
   /**
+   * Wait for the first matching notification. Start before the message that causes it.
+   * @param method - the notification method.
+   * @param matches - tests the untrusted params.
+   * @returns the params, or a rejection with the fatal cause when the connection fails; and a way to stop waiting.
+   */
+  waitForNotification(method: string, matches: (params: unknown) => boolean): { params: Promise<unknown>; stop: () => void } {
+    const { promise, resolve, reject } = Promise.withResolvers<unknown>()
+    // The caller may fail before it awaits this.
+    promise.catch(() => {})
+    const awaited: AwaitedNotification = { method, matches, resolve, reject }
+    if (this.closeReason === undefined) this.awaited.add(awaited)
+    else reject(this.closeReason)
+    return { params: promise, stop: () => { this.awaited.delete(awaited) } }
+  }
+
+  /**
    * Send a `$/cancelRequest` for an in-flight request id (best-effort; ignores write failure).
    * @param requestId - the numeric id of the request to cancel.
    */
@@ -264,7 +289,12 @@ export class LspConnection {
       return
     }
     if (typeof method === 'string') {
-      // A server→client notification (e.g. diagnostics, logs): ignored by this MVP host.
+      // A server→client notification (e.g. diagnostics, logs) matters only to a caller waiting for it.
+      for (const awaited of this.awaited) {
+        if (awaited.method !== method || !awaited.matches(frame.params)) continue
+        this.awaited.delete(awaited)
+        awaited.resolve(frame.params)
+      }
       return
     }
     if (typeof id === 'number') this.handleResponse(id, frame)
@@ -341,8 +371,9 @@ export class LspConnection {
   }
 
   private failAll(error: Error): void {
-    const waiting = [...this.pending.values()]
+    const waiting = [...this.pending.values(), ...this.awaited]
     this.pending.clear()
+    this.awaited.clear()
     for (const pending of waiting) pending.reject(error)
   }
 }

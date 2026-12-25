@@ -9,14 +9,23 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { LspProviderId } from './brand.ts'
 import type {
+  LspDiagnostic,
+  LspFileChange,
+  LspFileEdits,
+  LspFileRequest,
   LspProvider,
   LspQueryRequest,
   LspQueryResult,
+  LspRenameRequest,
   LspService,
 } from './types.ts'
 
 export { LspProviderId } from './brand.ts'
 export type {
+  LspDiagnostic,
+  LspFileChange,
+  LspFileEdits,
+  LspFileRequest,
   LspHover,
   LspLocation,
   LspOperation,
@@ -26,7 +35,10 @@ export type {
   LspQueryRequest,
   LspQueryResult,
   LspRange,
+  LspRenameRequest,
   LspService,
+  LspSeverity,
+  LspTextEdit,
 } from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -38,8 +50,8 @@ declare module '@deepseek-ai/cordis' {
 /**
  * Structured LSP failure. Extends {@link HarnessError} with a stable `code` that callers route on
  * instead of parsing `message`. The seam raises `LSP_INVALID_PROVIDER`, `LSP_CONFLICT`, and
- * `LSP_UNAVAILABLE`; providers raise `LSP_DISPOSED`, `LSP_UNSUPPORTED_OPERATION`, and
- * `LSP_MALFORMED_RESPONSE`. Providers and consumers add their own documented codes, so `code`
+ * `LSP_UNAVAILABLE`; providers raise `LSP_DISPOSED` and `LSP_MALFORMED_RESPONSE`; both raise
+ * `LSP_UNSUPPORTED_OPERATION`. Providers and consumers add their own documented codes, so `code`
  * stays open and consumers tolerate codes they do not know.
  */
 export class LspError extends HarnessError {
@@ -146,12 +158,40 @@ export class Lsp extends Service implements LspService {
   }
 
   async query(request: LspQueryRequest, signal?: AbortSignal): Promise<LspQueryResult> {
-    const route = this.routes.get(finalExtension(request.filePath))
-    if (route === undefined) {
-      throw new LspError(`no LSP provider handles "${request.filePath}"`, 'LSP_UNAVAILABLE')
-    }
-    return route.provider.query({ ...request, languageId: route.languageId }, signal)
+    const { provider, languageId } = this.routeFor(request.filePath)
+    return provider.query({ ...request, languageId }, signal)
   }
+
+  async diagnose(request: LspFileRequest, signal?: AbortSignal): Promise<readonly LspDiagnostic[]> {
+    const { provider, languageId } = this.routeFor(request.filePath)
+    if (provider.diagnose === undefined) throw unsupported(provider, 'diagnostics')
+    return provider.diagnose({ ...request, languageId }, signal)
+  }
+
+  async rename(request: LspRenameRequest, signal?: AbortSignal): Promise<readonly LspFileEdits[]> {
+    const { provider, languageId } = this.routeFor(request.filePath)
+    if (provider.rename === undefined) throw unsupported(provider, 'rename')
+    return provider.rename({ ...request, languageId }, signal)
+  }
+
+  async filesChanged(workspaceRoot: string, changes: readonly LspFileChange[], signal?: AbortSignal): Promise<void> {
+    if (changes.length === 0) return
+    // Every provider, whatever the extension: a server also reads configuration and manifests.
+    const providers = new Set([...this.routes.values()].map(route => route.provider))
+    await Promise.all([...providers].map(async (provider) => { await provider.filesChanged?.(workspaceRoot, changes, signal) }))
+  }
+
+  /** Select the route for a file, or fail with `LSP_UNAVAILABLE`. */
+  private routeFor(filePath: string): Route {
+    const route = this.routes.get(finalExtension(filePath))
+    if (route === undefined) throw new LspError(`no LSP provider handles "${filePath}"`, 'LSP_UNAVAILABLE')
+    return route
+  }
+}
+
+/** The failure for an optional capability that the selected provider lacks. */
+function unsupported(provider: LspProvider, capability: string): LspError {
+  return new LspError(`LSP provider "${provider.id}" does not support ${capability}`, 'LSP_UNSUPPORTED_OPERATION')
 }
 
 /** Lowercase an extension and ensure it carries a leading dot; `EXTENSION_PATTERN` rejects the rest. */
