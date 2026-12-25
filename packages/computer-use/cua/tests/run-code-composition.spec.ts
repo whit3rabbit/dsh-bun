@@ -1,5 +1,5 @@
 /** Standard-mode CUA through Loader, the native executor, and real persistent Node programs. */
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -74,7 +74,7 @@ class ProgramModel extends LlmAdapter {
 }
 
 async function setup(programs: readonly string[], platform = 'macos', selectorPid?: number, presetFree = false, heldInputState = false, timeoutMs = 30_000, disposeNative?: (state: { closedChannels: number }) => Promise<void>) {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-cua-run-code-'))
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-cua-run-code-')))
   const ctx = new Context()
   onTestFinished(async () => {
     try { await ctx.fiber.dispose() } finally { await rm(directory, { recursive: true, force: true }) }

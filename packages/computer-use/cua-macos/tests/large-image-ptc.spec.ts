@@ -1,6 +1,6 @@
 /** Valid large PNG admission through Loader, Harness tool rendering, disk attachments and a real Node PTC process. */
 import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -42,7 +42,7 @@ const MODEL = 'large-image-vision-fixture'
 
 // The external native substitute is a POSIX executable; it never accesses the desktop.
 it.skipIf(process.platform === 'win32')('delivers a valid PNG larger than 4 MiB through disk storage and Node PTC into the next model image request', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-cua-large-image-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-cua-large-image-')))
   const context = new Context()
   const fixture: { close?: () => Promise<void> } = {}
   onTestFinished(async () => {

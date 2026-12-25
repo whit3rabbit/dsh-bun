@@ -3,7 +3,7 @@
  * @module @deepseek-ai/dsh-working-directory
  */
 
-import { isAbsolute } from 'node:path'
+import { isAbsolute, relative } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
@@ -191,7 +191,9 @@ export class WorkingDirectoryService extends Service {
   }
 
   /**
-   * Validate the current directory and restore the original project when it disappeared.
+   * Validate the current directory and restore the original project when it disappeared. A recorded directory
+   * that resolves to another one counts as disappeared: records are canonical, so a link replaced the directory
+   * or one of its parents, and following it would move the write boundary to a place no Host operation chose.
    * @param agent - live or unpublished Agent owning the Session.
    * @param signal - cancellation for filesystem inspection.
    * @returns the existing directory; a recovery is committed before fulfillment in one event, which keeps the
@@ -199,7 +201,7 @@ export class WorkingDirectoryService extends Service {
    *   would report local directories the Session's tool calls do not use. A notice failure is warned without
    *   reverting the committed state.
    * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the original project is also
-   *   unavailable or the service is disposed, or the rejection of a `working-directory/access` listener.
+   *   unavailable or resolves elsewhere, or the service is disposed, or the rejection of a `working-directory/access` listener.
    */
   ensure(agent: Agent, signal?: AbortSignal): Promise<string> {
     return this.serialize(agent, signal, control => this.ctx.waterfall('working-directory/access', { agent, path: null, signal: control }, async () => {
@@ -209,16 +211,24 @@ export class WorkingDirectoryService extends Service {
       control.throwIfAborted()
       agent.ctx.fiber.assertActive()
       if (info?.type === 'directory') {
+        const canonical = this.ctx.fs.processPath(target)
         if (this.workingDirectoryProjectionHandle.stateOf(agent.session) === null) {
-          agent.session.append('workspace-root/change', { cwd: current })
+          agent.session.append('workspace-root/change', { cwd: canonical })
+          return canonical
         }
-        return current
+        if (sameDirectory(current, canonical)) return current
       }
       const original = agent.session.header.cwd ?? this.defaultDirectory
       const restored = await this.directory(original, original, control, () => new WorkingDirectoryError(
         `working-directory: directory does not exist: ${JSON.stringify(original)}; the current working directory ${JSON.stringify(current)} is also unavailable`,
         'WORKING_DIRECTORY_UNAVAILABLE',
       ))
+      if (!sameDirectory(original, restored)) {
+        throw new WorkingDirectoryError(
+          `working-directory: ${JSON.stringify(original)} resolves to ${JSON.stringify(restored)}. A symbolic link may have replaced the directory. Restore it, or select an existing directory for the Session`,
+          'WORKING_DIRECTORY_UNAVAILABLE',
+        )
+      }
       // The recovery keeps the selected execution host, so a Session whose calls run on a host is not returned to
       // this machine by a directory that disappeared.
       this.commit(agent, restored, true, control, this.host(agent.session) ?? null)
@@ -254,10 +264,9 @@ export class WorkingDirectoryService extends Service {
       if (path.length === 0) throw new WorkingDirectoryError('working-directory: path must not be empty', 'WORKING_DIRECTORY_INVALID')
       const previous = this.get(agent.session)
       const directory = await this.directory(path, previous, control)
-      // A path that names the directory the Session is in moves nothing, also when the recorded directory is
-      // spelled differently. A recorded directory that cannot be resolved is another one: the request moves.
-      const move = await this.namesAnother(previous, directory, control)
-      this.commit(agent, directory, false, control, host, move)
+      // A path that names the recorded directory moves nothing. A record that a link redirects is another
+      // directory, so the request replaces it with the canonical one.
+      this.commit(agent, directory, false, control, host, !sameDirectory(previous, directory))
       return directory
     }))
   }
@@ -339,28 +348,6 @@ export class WorkingDirectoryService extends Service {
     }
   }
 
-  /**
-   * Whether a requested directory names another directory than the recorded one, comparing canonical forms.
-   *
-   * The recorded directory may be a spelling of the directory the request names, such as a symbolic link, a
-   * trailing separator, or a `..` segment, which moves nothing.
-   * @param previous - the recorded directory, as it was spelled when it was recorded.
-   * @param directory - the canonical directory the request resolves to.
-   * @param signal - cancellation of the comparison's filesystem inspection.
-   * @returns whether the request moves the Session; a recorded directory that cannot be resolved counts as another.
-   */
-  private async namesAnother(previous: string, directory: string, signal: AbortSignal): Promise<boolean> {
-    if (previous === directory) return false
-    let canonical: string
-    try {
-      canonical = this.ctx.fs.processPath(await this.ctx.fs.resolve(previous, { signal }))
-    } catch {
-      // The recorded directory names no directory the request could match; the access moves it.
-      return true
-    }
-    return canonical !== directory
-  }
-
   private serialize<T>(agent: Agent, signal: AbortSignal | undefined, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const session = agent.session
     const control = signal === undefined
@@ -376,6 +363,11 @@ export class WorkingDirectoryService extends Service {
     this.pending.set(session, settled.then(() => {}, () => {}))
     return settled
   }
+}
+
+/** Whether a recorded directory is the canonical one, apart from a trailing separator or Windows casing. */
+function sameDirectory(recorded: string, canonical: string): boolean {
+  return relative(recorded, canonical) === ''
 }
 
 /** Whether a recorded host selection names the host and directory of one target; `null` selects the local host. */

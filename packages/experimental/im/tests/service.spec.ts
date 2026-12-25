@@ -518,7 +518,7 @@ describe('ImService facade', () => {
       retryIntervalMs: 1,
       beforeMount: async (ctx) => {
         provideByName(ctx, 'loader', { await: () => settled })
-        ctx.provide('fs', { resolve: async () => ({}), processPath: () => '', writeBytes: async () => ({}) } as never)
+        ctx.provide('fs', { resolve: async () => ({}), processPath: () => process.cwd(), writeBytes: async () => ({}) } as never)
         ctx.provide('workingDirectory', { ensure: async () => process.cwd() } as never)
         const domain = await ctx.storageDomain.open(imSessionsDomain)
         await domain.table('sessions').put(key, {

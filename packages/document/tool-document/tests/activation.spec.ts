@@ -1,7 +1,7 @@
 /** Skill activation and request-header retention through real AgentLoop and Session lifecycles. */
 import { Context } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -70,7 +70,7 @@ async function harness(script: StreamChunk[][] = [], options: {
   officeFirst?: boolean
 } = {}) {
   const ctx = new Context()
-  const cwd = await mkdtemp(join(tmpdir(), 'office-activation-'))
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'office-activation-')))
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(cwd, { recursive: true, force: true }) })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true, tools: { mode: options.ptc ? 'ptc' : 'native' } })
   if (options.ptc) await ctx.plugin(SkillRuntime)
@@ -252,7 +252,7 @@ describe('Office skill admission', () => {
   })
 
   it.each([false, true])('uses only recorded native declarations after persisted resume and fork (PTC=%s)', async (ptc) => {
-    const root = await mkdtemp(join(tmpdir(), 'office-resume-'))
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'office-resume-')))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
     const first = await harness([response(), response()], { root, ptc })
     await turn(first.agent, '/office')
