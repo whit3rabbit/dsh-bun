@@ -15,6 +15,7 @@ import type {} from '@deepseek-ai/dsh-cmdline'
 import { handleError } from './error.ts'
 import { PackageManifests } from './package-manifest.ts'
 import { ModuleFiles } from './module-files.ts'
+import { entryModules, expireDirectory, expirePackages, forgetFailedImports, moduleLinks, onBun } from './bun-modules.ts'
 import type {} from '@deepseek-ai/cordis-plugin-timer'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
@@ -324,7 +325,7 @@ class Hmr extends Service {
     return this.esmCache()?.get(url)
   }
 
-  /** This thread's Node ES module cache; `undefined` under Bun and the packed worker loader, which keep none. */
+  /** This thread's Node ES module cache; `undefined` under Bun, which uses `require.cache`, and the packed worker loader. */
   private esmCache(): ModuleLoader['loadCache'] | undefined {
     if (this.internal === undefined) return undefined
     const cache = Reflect.get(this.internal, 'loadCache') as ModuleLoader['loadCache'] | undefined
@@ -344,6 +345,11 @@ class Hmr extends Service {
     return cache === undefined ? [] : [...Map.prototype.keys.call(cache) as Iterable<string>]
   }
 
+  /** Whether loaded modules can be listed and evicted: through Node's ES module cache, or Bun's `require.cache`. */
+  private get replacesModules(): boolean {
+    return onBun || this.esmCache() !== undefined
+  }
+
   /** ES module cache keys and CommonJS cache filenames as URLs. */
   private* loadedUrls(): Generator<string> {
     yield* this.esmUrls()
@@ -359,10 +365,14 @@ class Hmr extends Service {
   }
 
   async* [Service.init](): AsyncGenerator<() => Promise<void>, void, unknown> {
-    if (this.internal === undefined) return
+    if (this.internal === undefined && !onBun) return
     const mainJob = this.mainJob()
     let host: Promise<Set<string>> | undefined
-    this.hostModules = () => host ??= mainJob === undefined ? Promise.resolve(new Set()) : loadDependencies(mainJob, new Set(), true)
+    const readHost = (): Promise<Set<string>> => {
+      if (onBun) return Promise.resolve(entryModules(this.loadedUrls()))
+      return mainJob === undefined ? Promise.resolve(new Set()) : loadDependencies(mainJob, new Set(), true)
+    }
+    this.hostModules = () => host ??= readHost()
     yield async () => {
       this.closing = true
       await this.watcher?.close()
@@ -423,6 +433,10 @@ class Hmr extends Service {
 
     const { loader } = this.ctx
     const { root, ignored } = this.config
+    if (this.internal === undefined) {
+      if (root.length > 0) this.ctx.logger.warn('source watching requires Node.js; not watching %o', root)
+      return
+    }
     if (!this.config.base) {
       this.ctx.logger.info('watching %o', root)
     } else {
@@ -816,6 +830,7 @@ class Hmr extends Service {
     await Promise.all([...moduleJobs(this.esmCache())].map(async (job) => {
       for (const child of await linkedJobs(job)) add(job.url, child.url)
     }))
+    if (onBun) for (const [parent, child] of moduleLinks(this.loadedUrls())) add(parent, child)
     for (const [filename, module] of Object.entries(commonJsCache())) {
       // Code that writes `require.cache` directly can store objects that are not Node modules.
       /* v8 ignore next -- Node stores no undefined values in require.cache; the index type admits them */
@@ -875,9 +890,15 @@ class Hmr extends Service {
     return plan
   }
 
+  /** Make the next resolution read a package manifest from disk. */
+  private invalidateManifest(manifest: string): void {
+    if (onBun) expireDirectory(dirname(manifest))
+    else this.manifests.invalidate(manifest)
+  }
+
   /**
    * The plugins a loaded module exports, read from the ES module namespace and the CommonJS exports Node cached for it
-   * without evaluating anything.
+   * without evaluating anything. Bun lists ES module namespaces in the CommonJS cache as well.
    * @param url Loaded module URL.
    * @returns The exported plugins.
    */
@@ -894,7 +915,7 @@ class Hmr extends Service {
    * @param plan The planned replacement.
    */
   private async stopPlanned(plan: ReplacementPlan): Promise<void> {
-    for (const manifest of plan.manifests) this.manifests.invalidate(manifest)
+    for (const manifest of plan.manifests) this.invalidateManifest(manifest)
     this.evict(plan.evicted)
     // Deleting the runtime stops its fibers without the Loader recording the entries as disabled.
     for (const plugin of plan.plugins) this.ctx.registry.delete(plugin)
@@ -916,7 +937,7 @@ class Hmr extends Service {
       const filename = fileURLToPath(url)
       return !host.has(url) && ![...kept].some(dir => filename.startsWith(dir))
     })
-    for (const url of urls) for (const manifest of packageManifests(url, dropped)) this.manifests.invalidate(manifest)
+    for (const url of urls) for (const manifest of packageManifests(url, dropped)) this.invalidateManifest(manifest)
     this.evict(urls)
   }
 
@@ -966,7 +987,7 @@ class Hmr extends Service {
       // Changed modules stay stale until replaced, including when the generation cannot be applied.
       pending = [...comparison?.stale ?? []].map(url => ({ url, reason: 'module-comparison' }))
       const compared = comparison
-      const unavailable = this.esmCache() === undefined
+      const unavailable = !this.replacesModules
       if (!unavailable && compared !== undefined && pending.length > 0) {
         pending = await this.contained('planning module replacement', async () => {
           const plan = await this.planReplacement(compared.stale, compared.roots)
@@ -980,6 +1001,15 @@ class Hmr extends Service {
         // Without an ES module cache no failed module is known.
         if (unavailable) return
         const roots = compared?.roots ?? [realpathSync(profile.dir) + sep]
+        if (onBun) {
+          expirePackages(profile.dir)
+          const inactive = [...this.ctx.loader.entries()].filter(entry => entry.fiber?.state !== FiberState.ACTIVE)
+          forgetFailedImports(inactive.flatMap((entry) => {
+            const { baseUrl } = entry.parent.tree.ctx
+            return baseUrl?.startsWith('file:') ? [{ specifier: entry.options.name, from: fileURLToPath(new URL('.', baseUrl)) }] : []
+          }), roots)
+          return
+        }
         // A dependency installed since the failed import can sit in a directory Node recorded as having no manifest.
         for (const root of roots) this.manifests.invalidate(join(root, 'package.json'))
         // Node keeps these modules in its cache.
