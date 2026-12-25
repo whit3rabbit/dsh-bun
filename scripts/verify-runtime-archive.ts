@@ -128,5 +128,11 @@ try {
     await server.exited
   }
 } finally {
-  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  try {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  } catch (error) {
+    // Windows can keep the directory busy after the server ends. That says nothing about the archive, and an error
+    // thrown here would replace the result of the check.
+    console.warn(`Could not remove ${root}: ${String(error)}`)
+  }
 }
