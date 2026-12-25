@@ -14,16 +14,17 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { estimateContent, ROLE_OVERHEAD } from '@deepseek-ai/dsh-token-meter/estimate'
+import { resolveWindowBudgets } from './config.ts'
 import { fittedOutputCap, inputBudget } from './output-cap.ts'
+import type { ResolvedConfig } from './types.ts'
 
-interface SummaryConfig {
-  readonly summarizationProvider: string
-  readonly summarizationModel: string
-  readonly maxTokens: number
-  readonly minSummaryTokens: number
-}
+type SummaryConfig = Pick<
+  ResolvedConfig,
+  | 'summarizationProvider' | 'summarizationModel' | 'maxTokens'
+  | 'headroomTokens' | 'defaultHeadroomTokens' | 'minSummaryTokens' | 'defaultMinSummaryTokens'
+>
 
-/** The summary request was not sent: its input leaves less than `minSummaryTokens` of output in the summary model's context window. */
+/** The summary request was not sent: its input leaves less than the minimum summary output in the summary model's context window. */
 export class SummaryTooLargeError extends HarnessError {
   /**
    * @param message - names the estimated input, the minimum output, and the summary route.
@@ -194,12 +195,13 @@ export async function summarizeWithLlm(
   let maxTokens = config.maxTokens
   if (info.context !== undefined) {
     const { contextWindow } = info.context
+    const { minSummaryTokens } = resolveWindowBudgets(config, contextWindow)
     maxTokens = fittedOutputCap(config.maxTokens, contextWindow, input.inputTokens + INSTRUCTION_TOKENS)
-    if (maxTokens < config.minSummaryTokens) {
+    if (maxTokens < minSummaryTokens) {
       throw new SummaryTooLargeError(
-        `summarization input of about ${input.inputTokens} tokens leaves fewer than ${config.minSummaryTokens} output tokens `
+        `summarization input of about ${input.inputTokens} tokens leaves fewer than ${minSummaryTokens} output tokens `
         + `in the ${contextWindow}-token context window of ${target.provider}/${target.model}`,
-        inputBudget(config.minSummaryTokens, contextWindow) - INSTRUCTION_TOKENS,
+        inputBudget(minSummaryTokens, contextWindow) - INSTRUCTION_TOKENS,
       )
     }
   }

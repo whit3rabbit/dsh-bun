@@ -29,7 +29,16 @@ const DEFAULT_QUOTE_RATIO = 0.16
 /** Default absolute cap on that dialogue for every routed model. */
 const DEFAULT_QUOTE_TOKENS = 32_768
 
+const DEFAULT_HEADROOM_TOKENS = 65_536
 const DEFAULT_MIN_SUMMARY_TOKENS = 16_384
+
+/** Below this window the two token defaults above leave little or no room for history, so they scale with the window. */
+const FIXED_DEFAULTS_MIN_WINDOW = 128_000
+/** Default headroom of a smaller window, as one part in this many. */
+const SMALL_WINDOW_HEADROOM_SHARE = 8
+/** Largest default minimum summary output of a smaller window, as one part in this many. */
+const SMALL_WINDOW_MIN_SUMMARY_SHARE = 16
+
 const DEFAULT_SUMMARY_TOOL_RESULT_LIMITS = { thresholdChars: 2048, headChars: 1536, tailChars: 448 }
 
 /**
@@ -99,7 +108,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     throw new Error('BasicCompactionConfig: auto must be a boolean')
   }
 
-  const headroomTokens = config.headroomTokens ?? 65_536
+  const headroomTokens = config.headroomTokens ?? DEFAULT_HEADROOM_TOKENS
   const maxTokens = config.maxTokens ?? headroomTokens
   assertPositiveInteger('BasicCompactionConfig.maxTokens (explicit or from headroomTokens)', maxTokens)
   const thresholdRatio = config.thresholdRatio ?? DEFAULT_THRESHOLD_RATIO
@@ -128,7 +137,8 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
         `BasicCompactionConfig: modelPolicies[${index}]`,
       )
     }
-    policy.minSummaryTokens = resolveMinSummaryTokens(
+    // Validated here; `resolveTargetPolicy` supplies the default, which depends on the merged policy.
+    resolveMinSummaryTokens(
       `BasicCompactionConfig: modelPolicies[${index}]`,
       policy.minSummaryTokens ?? config.minSummaryTokens,
       policy.maxTokens ?? maxTokens,
@@ -142,6 +152,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   return deepFreeze({
     thresholdRatio,
     headroomTokens,
+    defaultHeadroomTokens: config.headroomTokens === undefined,
     retainTail,
     ...retention,
     quoteRatio: config.quoteRatio ?? DEFAULT_QUOTE_RATIO,
@@ -152,6 +163,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     summarizationModel: config.summarizationModel ?? '',
     maxTokens,
     minSummaryTokens: resolveMinSummaryTokens('BasicCompactionConfig', config.minSummaryTokens, maxTokens),
+    defaultMinSummaryTokens: config.minSummaryTokens === undefined,
     maxSummaryOmissions: config.maxSummaryOmissions ?? 3,
     summaryToolResultLimits,
     maxPressureFailures: config.maxPressureFailures ?? 3,
@@ -177,10 +189,13 @@ export function resolveTargetPolicy(
   const inheritedRetention: ResolvedRetention = config.retainTokens === undefined
     ? { retainRatio: config.retainRatio }
     : { retainTokens: config.retainTokens }
+  const maxTokens = override?.maxTokens ?? config.maxTokens
+  const defaultMinSummaryTokens = override?.minSummaryTokens === undefined && config.defaultMinSummaryTokens
   return deepFreeze({
     target: { provider: target.provider, model: target.model },
     thresholdRatio: override?.thresholdRatio ?? config.thresholdRatio,
     headroomTokens: override?.headroomTokens ?? config.headroomTokens,
+    defaultHeadroomTokens: override?.headroomTokens === undefined && config.defaultHeadroomTokens,
     retainTail: override?.retainTail ?? config.retainTail,
     ...resolveRetention(override ?? {}, inheritedRetention),
     quoteRatio: override?.quoteRatio ?? config.quoteRatio,
@@ -189,13 +204,39 @@ export function resolveTargetPolicy(
     includeFailedToolCalls: override?.includeFailedToolCalls ?? config.includeFailedToolCalls,
     summarizationProvider: override?.summarizationProvider ?? config.summarizationProvider,
     summarizationModel: override?.summarizationModel ?? config.summarizationModel,
-    maxTokens: override?.maxTokens ?? config.maxTokens,
-    minSummaryTokens: override?.minSummaryTokens ?? config.minSummaryTokens,
+    maxTokens,
+    minSummaryTokens: defaultMinSummaryTokens
+      ? Math.min(DEFAULT_MIN_SUMMARY_TOKENS, maxTokens)
+      : override?.minSummaryTokens ?? config.minSummaryTokens,
+    defaultMinSummaryTokens,
     maxSummaryOmissions: override?.maxSummaryOmissions ?? config.maxSummaryOmissions,
     summaryToolResultLimits: mergeToolResultLimits(config.summaryToolResultLimits, override?.summaryToolResultLimits),
     maxPressureFailures: override?.maxPressureFailures ?? config.maxPressureFailures,
     maxOverflowRetries: override?.maxOverflowRetries ?? config.maxOverflowRetries,
   })
+}
+
+/**
+ * Scale the default headroom and minimum summary output to a small context window.
+ *
+ * Only a policy without an explicit `headroomTokens` scales, and only below {@link FIXED_DEFAULTS_MIN_WINDOW};
+ * an explicit `minSummaryTokens` never does.
+ * @param policy - validated budgets and whether each is a default.
+ * @param contextWindow - positive capacity of the model the budgets apply to.
+ * @returns the budgets to use for that window.
+ */
+export function resolveWindowBudgets(
+  policy: Pick<ResolvedConfig, 'headroomTokens' | 'defaultHeadroomTokens' | 'minSummaryTokens' | 'defaultMinSummaryTokens'>,
+  contextWindow: number,
+): Pick<ResolvedConfig, 'headroomTokens' | 'minSummaryTokens'> {
+  const { headroomTokens, minSummaryTokens } = policy
+  if (!policy.defaultHeadroomTokens || contextWindow >= FIXED_DEFAULTS_MIN_WINDOW) return { headroomTokens, minSummaryTokens }
+  return {
+    headroomTokens: Math.floor(contextWindow / SMALL_WINDOW_HEADROOM_SHARE),
+    minSummaryTokens: policy.defaultMinSummaryTokens
+      ? Math.min(minSummaryTokens, Math.ceil(contextWindow / SMALL_WINDOW_MIN_SUMMARY_SHARE))
+      : minSummaryTokens,
+  }
 }
 
 /**
@@ -239,12 +280,13 @@ export function resolveCompactSpec(
       + "the adapter model's contextWindow above the effective request maxTokens",
     )
   }
-  const pressureBudgetTokens = messageBudgetTokens - policy.headroomTokens
+  const { headroomTokens, minSummaryTokens } = resolveWindowBudgets(policy, contextWindow)
+  const pressureBudgetTokens = messageBudgetTokens - headroomTokens
   if (pressureBudgetTokens <= 0) {
     throw new TargetPressureConfigError(
       targetKey,
       `compaction-basic: ${targetKey} reserves ${reservedCompletionTokens} completion tokens `
-      + `and ${policy.headroomTokens} headroom tokens of its ${contextWindow}-token context `
+      + `and ${headroomTokens} headroom tokens of its ${contextWindow}-token context `
       + 'window, leaving no pressure budget; reduce the effective request maxTokens or '
       + 'compaction headroomTokens, or configure a larger adapter model contextWindow',
     )
@@ -279,7 +321,7 @@ export function resolveCompactSpec(
     summarizationProvider: policy.summarizationProvider,
     summarizationModel: policy.summarizationModel,
     maxTokens: policy.maxTokens,
-    minSummaryTokens: policy.minSummaryTokens,
+    minSummaryTokens,
     maxSummaryOmissions: policy.maxSummaryOmissions,
     summaryToolResultLimits: policy.summaryToolResultLimits,
     maxPressureFailures: policy.maxPressureFailures,
