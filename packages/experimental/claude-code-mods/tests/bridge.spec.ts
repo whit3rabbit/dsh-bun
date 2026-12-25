@@ -1,6 +1,6 @@
 import { executeDefinitionFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -49,7 +49,7 @@ afterEach(async () => {
 })
 
 function scratch(prefix = 'dsh-cc-mods-'): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix))
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)))
   dirs.push(dir)
   return dir
 }

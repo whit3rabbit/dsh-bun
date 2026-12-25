@@ -162,6 +162,15 @@ describe('workspace-write containment', () => {
     expect(existsSync(join(outside, 'escape.txt'))).toBe(false)
   })
 
+  it('rejects a workspace replaced by a symlink to an ungranted sibling', async () => {
+    await rm(workspace, { recursive: true })
+    await symlink(outside, workspace, 'dir')
+    for (const directory of [workspace, outside]) {
+      await expect(fs.writeText(await target(join(directory, 'escape.txt')), 'denied')).rejects.toMatchObject({ code: 'SANDBOX_INVALID_ROOT' })
+    }
+    expect(existsSync(join(outside, 'escape.txt'))).toBe(false)
+  })
+
   it('a write under the workspace lands', async () => {
     const path = join(workspace, 'nested', 'ok.txt')
     const outcome = await fs.writeText(await target(path), 'inside')

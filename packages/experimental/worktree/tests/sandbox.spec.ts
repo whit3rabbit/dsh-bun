@@ -1,29 +1,12 @@
 import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import { SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
-import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
+import type { Context } from '@deepseek-ai/cordis'
 import { runCommand } from '../src/process.ts'
-import { announcedAgent, filterCommand, git, harness, repository, testAgent } from './harness.ts'
+import { announcedAgent, filterCommand, git, harness, repository, sandboxUsable, testAgent } from './harness.ts'
 
 let ctx: Context | undefined
 let root: string | undefined
-
-const sandboxUsable = await (async () => {
-  if (process.platform !== 'darwin' && process.platform !== 'linux') return false
-  const probe = new Context()
-  try {
-    await probe.plugin(LocalSandbox)
-    await probe.sandbox.confine([process.execPath, '--version'], { mode: 'read-only', workspaceRoot: process.cwd() })
-    return true
-  } catch (error: unknown) {
-    if (error instanceof SandboxUnavailableError) return false
-    throw error
-  } finally {
-    await probe.fiber.dispose()
-  }
-})()
 
 afterEach(async () => {
   await ctx?.fiber.dispose()

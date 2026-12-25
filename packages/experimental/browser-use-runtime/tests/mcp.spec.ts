@@ -86,7 +86,7 @@ class PresentationRuntime extends PtcRuntime {
 }
 
 async function load(exclusive = false, mode?: string, toolCallTimeoutMs?: number, toolOrder?: string[], rootRegistry: 'native' | 'ptc' = 'native') {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-browser-mcp-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-browser-mcp-')))
   roots.push(root)
   const model = new FixtureModel()
   const modules = new Map<string, unknown>([

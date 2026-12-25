@@ -8,7 +8,7 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createDetachedSession, unsupportedModel, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
-import SandboxProvider from '@deepseek-ai/dsh-sandbox'
+import SandboxProvider, { SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, SandboxMode, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
@@ -31,6 +31,22 @@ export async function git(cwd: string, ...args: string[]): Promise<string> {
   })
   return result.stdout.trim()
 }
+
+/** Whether this host's local sandbox can confine a command, for specs that check enforcement. */
+export const sandboxUsable = await (async () => {
+  if (process.platform !== 'darwin' && process.platform !== 'linux') return false
+  const probe = new Context()
+  try {
+    await probe.plugin(LocalSandbox)
+    await probe.sandbox.confine([process.execPath, '--version'], { mode: 'read-only', workspaceRoot: process.cwd() })
+    return true
+  } catch (error: unknown) {
+    if (error instanceof SandboxUnavailableError) return false
+    throw error
+  } finally {
+    await probe.fiber.dispose()
+  }
+})()
 
 /** Unconfined fixtures must never accidentally exercise the confined branch. */
 export class UnusedSandbox extends SandboxProvider {

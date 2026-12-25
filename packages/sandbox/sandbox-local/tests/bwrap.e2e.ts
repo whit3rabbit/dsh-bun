@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
 import { bwrapProfileArgs } from '@deepseek-ai/dsh-util-bwrap'
-import { checkExtraWrites, checkRedirectedRoot } from './extra-roots.ts'
+import { checkExtraWrites, checkRedirectedRoot, checkRedirectedWorkspace, REDIRECTED_WORKSPACE_LAYOUTS } from './extra-roots.ts'
 
 /**
  * Keyless backend integration through `confine()` and a real bwrap process. With no rung forced,
@@ -57,6 +57,9 @@ describe.skipIf(!bwrapUsable)('sandbox-local: real bwrap confinement', () => {
   })
   it('rejects a directory grant redirected by a confined command', async () => {
     await checkRedirectedRoot(await provider(), tempDir)
+  })
+  it.each(REDIRECTED_WORKSPACE_LAYOUTS)('never follows a workspace replaced through %s', async (layout) => {
+    await checkRedirectedWorkspace(await provider(), tempDir, layout)
   })
   it('the passing probe selects the bwrap rung naturally — first in the ladder, full enforcement, EROFS dialect', async () => {
     const workdir = await tempDir(tmpdir())

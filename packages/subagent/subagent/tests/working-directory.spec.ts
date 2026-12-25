@@ -1,6 +1,6 @@
 import { startTestActivation } from './local-activation.ts'
 import { mountWorkingDirectoryFixture } from './working-directory-fixture.ts'
-import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -18,7 +18,7 @@ import { TestSessionQuery } from './test-session-query.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-child-directory-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-child-directory-')))
   const origin = join(root, 'origin')
   const first = join(origin, 'first')
   const second = join(origin, 'second')
@@ -63,6 +63,22 @@ describe('subagent working directories', () => {
     expect(ctx.workingDirectory.get(child.session)).toBe(selected)
     await ctx.workingDirectory.set(parent, first)
     expect(ctx.workingDirectory.get(child.session)).toBe(selected)
+    await run.dispose()
+  })
+
+  it('does not record the target of a link that replaced the directory of the parent', async () => {
+    const { ctx, parent, origin, first } = await fixture()
+    const outside = join(origin, '..', 'outside')
+    await mkdir(outside)
+    await ctx.workingDirectory.set(parent, first)
+    await rm(first, { recursive: true })
+    await symlink(outside, first, 'dir')
+    const run = await startTestActivation(ctx, 'spawn', {
+      parent, prompt: [{ type: 'text', text: 'child' }], signal: new AbortController().signal,
+    })
+    await run.result
+    expect(ctx.workingDirectory.get(parent.session)).toBe(origin)
+    expect(ctx.workingDirectory.get(run.localAgent.session)).toBe(origin)
     await run.dispose()
   })
 

@@ -1562,7 +1562,7 @@ interface ForgeLocalDiff {
 }
 ```
 
-`localWrite(session, write)` 对 Session 检出中的整个文件进行暂存、取消暂存或还原，或把暂存区条目恢复到更早的 tree。调用方按下按钮就是授权，所以它的 Git 命令不受 Session 沙箱策略约束，在任何访问模式下都运行。`stage` 和 `restore` 为每个文件带上读者所见改动的 digest；重新读取的 `unstaged` 范围列出的改动不同时，以 `forgePanel/local-stale` 拒绝整次写入。已删除文件的路径上是一个目录时，两者都以 `forgePanel/local-path-replaced` 拒绝；`restore` 还拒绝 `submodule` 为 true 的文件。`stage` 或 `unstage` 的结果带有写入之前的暂存区 tree，对同一批路径执行 `reindex` 即可恢复到它。
+`localWrite(session, write)` 对 Session 检出中的整个文件进行暂存、取消暂存或还原，或把暂存区条目恢复到更早的 tree。调用方按下按钮就是授权，所以它的 Git 命令在任何访问模式下都运行；除非 Session 拥有完全访问权限，沙箱会把这些命令和仓库配置的 filter 限制在检出和 Session 获授权的目录之内。`stage` 和 `restore` 为每个文件带上读者所见改动的 digest；重新读取的 `unstaged` 范围列出的改动不同时，以 `forgePanel/local-stale` 拒绝整次写入。已删除文件的路径上是一个目录时，两者都以 `forgePanel/local-path-replaced` 拒绝；`restore` 还拒绝 `submodule` 为 true 的文件。`stage` 或 `unstage` 的结果带有写入之前的暂存区 tree，对同一批路径执行 `reindex` 即可恢复到它。
 
 ```ts type-equiv
 /** One file of a local write, as the `unstaged` scope listed it for the reader. */
@@ -2619,9 +2619,10 @@ Serves the forge panel. Following a Session inspects the checkout of its current
 
 /**
  * Stage, unstage, or restore whole files in the checkout of the Session's current directory, or return index
- * entries to the tree an earlier write reported. The caller's press authorizes the write, so Git runs without the
- * Session's sandbox policy and under any access mode. The Session's panel inspects the checkout again afterwards,
- * whether or not the write succeeded.
+ * entries to the tree an earlier write reported. The caller's press authorizes the write, so Git runs under any
+ * access mode, but the sandbox confines it to the checkout and the Session's granted directories unless the
+ * Session has full access. The Session's panel inspects the checkout again afterwards, whether or not the write
+ * succeeded.
  * @param session - Session whose checkout is written.
  * @param write - the write; `stage` and `restore` name each file with the digest of the change the reader saw.
  * @param signal - request cancellation.
@@ -2630,7 +2631,7 @@ Serves the forge panel. Following a Session inspects the checkout of its current
  * file's unstaged change is not the one the reader saw; `forgePanel/local-path-replaced` before anything is written
  * when a deleted file's path holds a directory; the errors of {@link ForgePanelController.localDiff} for the
  * `unstaged` scope; an error for a path outside the checkout, a tree that is not a full object name, a restore of a
- * submodule or of a file without index content, or a Git failure.
+ * submodule or of a file without index content, a Git failure, or a missing sandbox.
  */
 @Remote async localWrite(session: Session, write: ForgeLocalWrite, signal: AbortSignal): Promise<ForgeLocalWriteResult>
 

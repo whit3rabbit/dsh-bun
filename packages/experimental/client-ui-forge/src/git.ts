@@ -177,19 +177,23 @@ export function gitIn(ctx: Context, config: GitConfig, session: Session, directo
 }
 
 /**
- * Bind a Git runner that no Session's sandbox policy confines, for a write a person asked for in the interface: the
- * press is that person's authorization, as archiving is for the worktree service's removal of a checkout. Commands
- * keep the mounted subprocess provider, the scrubbed environment, the fixed command prefix, and `config`'s limits.
- * @param ctx - context that provides `subprocess`.
+ * Bind a Git runner for a write a person asked for in the interface. The press authorizes the write, so a read-only
+ * Session's checkout is written too, but not what the repository's configuration makes Git run: a Session that can
+ * write that configuration would otherwise run its filters with the Host's permissions. Commands therefore run under
+ * `workspace-write` bounded by the checkout and the Session's granted directories, and without a sandbox only when
+ * the Session itself has full access.
+ * @param ctx - context that provides `subprocess`, `sandbox`, and `sandboxPolicy`.
  * @param config - executable and process limits.
- * @param directory - working directory of every command.
+ * @param session - Session whose granted directories, such as the Git directory a linked worktree shares, stay writable.
+ * @param root - top-level directory of the checkout, and the working directory of every command.
  * @param signal - cancellation of every command.
  * @returns the runner.
  */
-export function gitUnconfined(ctx: Context, config: GitConfig, directory: string, signal: AbortSignal): Git {
-  const policy: SandboxExecutionPolicy = { mode: 'danger-full-access', workspaceRoot: directory }
+export function gitWriting(ctx: Context, config: GitConfig, session: Session, root: string, signal: AbortSignal): Git {
+  const own = ctx.sandboxPolicy.resolve({ session })
+  const policy: SandboxExecutionPolicy = own.mode === 'danger-full-access' ? own : { ...own, mode: 'workspace-write', workspaceRoot: root }
   return (name, args, allowedExitCodes = [0], configOverrides = {}) =>
-    runGit(ctx, config, policy, directory, name, args, signal, allowedExitCodes, configOverrides)
+    runGit(ctx, config, policy, root, name, args, signal, allowedExitCodes, configOverrides)
 }
 
 /**

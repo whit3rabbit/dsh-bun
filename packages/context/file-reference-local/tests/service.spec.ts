@@ -51,7 +51,7 @@ async function stubAgent(
   id = 'file-reference-agent',
   includeCwd = true,
 ): Promise<{ agent: Agent; dispose: () => Promise<void> }> {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-file-reference-service-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-file-reference-service-')))
   roots.push(root)
   await writeFile(join(root, 'README.md'), 'readme')
   const session = await createLiveSession(ctx, { id: brandString<SessionId>(id), meta: includeCwd ? { cwd: root } : {} })
@@ -120,7 +120,7 @@ describe('LocalFileReferenceService', () => {
     const ctx = await harness()
     try {
       const { agent } = await stubAgent(ctx)
-      const nextRoot = await mkdtemp(join(tmpdir(), 'dsh-file-reference-next-'))
+      const nextRoot = await realpath(await mkdtemp(join(tmpdir(), 'dsh-file-reference-next-')))
       roots.push(nextRoot)
       await writeFile(join(nextRoot, 'NEXT.md'), 'next')
       await ctx.plugin(LocalFileReferenceService)
@@ -653,7 +653,7 @@ describe('LocalFileReferenceService on an execution host', () => {
     const statRelease = Promise.withResolvers<undefined>()
     try {
       const { agent } = await stubAgent(ctx)
-      const nextRoot = await mkdtemp(join(tmpdir(), 'dsh-file-reference-concurrent-local-'))
+      const nextRoot = await realpath(await mkdtemp(join(tmpdir(), 'dsh-file-reference-concurrent-local-')))
       roots.push(nextRoot)
       await writeFile(join(nextRoot, 'MOVED.md'), 'moved')
       await ctx.plugin(LocalFileReferenceService)

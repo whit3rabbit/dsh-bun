@@ -90,22 +90,20 @@ describe('stored working-directory/change events', () => {
     expect(await f.directories(agent.session)).toEqual([fallback, fallback, fallback])
   })
 
-  it('records the canonical project when a Host move or a recovery returns to a symlinked header directory', async () => {
+  it('refuses a header directory spelled through a link until a Host move records its canonical directory', async () => {
     await using f = await fixture()
     const link = join(dirname(f.project), 'link')
     await symlink(f.project, link)
     const agent = await f.harness.create(brandString<SessionId>('linked-origin'), {}, { cwd: link })
     expect(f.ctx.workingDirectory.get(agent.session)).toBe(link)
-
-    await f.ctx.workingDirectory.set(agent, f.outside)
-    await expect(f.ctx.workingDirectory.set(agent, link)).resolves.toBe(f.project)
-    expect(f.ctx.workingDirectory.get(agent.session)).toBe(f.project)
+    // The log cannot tell this link from one planted where the project was.
+    await expect(f.ctx.workingDirectory.ensure(agent)).rejects.toMatchObject({ code: 'WORKING_DIRECTORY_UNAVAILABLE' })
     await f.ctx.workingDirectory.set(agent, f.worktree)
     f.harness.claim(agent, 'next-step', 1)
     await rm(f.worktree, { recursive: true })
+    await expect(f.ctx.workingDirectory.ensure(agent)).rejects.toMatchObject({ code: 'WORKING_DIRECTORY_UNAVAILABLE' })
+    await expect(f.ctx.workingDirectory.set(agent, link)).resolves.toBe(f.project)
+    expect(f.ctx.workingDirectory.get(agent.session)).toBe(f.project)
     await expect(f.ctx.workingDirectory.ensure(agent)).resolves.toBe(f.project)
-    expect(f.harness.claim(agent, 'next-step', 1).map(message => message.content.map(block => block.type === 'text' ? block.text : '').join(''))).toEqual([
-      `The working directory ${JSON.stringify(f.worktree)} is unavailable. The working directory is now ${JSON.stringify(f.project)}.`,
-    ])
   })
 })
