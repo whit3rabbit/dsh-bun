@@ -8,7 +8,7 @@ LSP seam 是一个[能力 seam](../glossary.zh.md#capability-seam)：它在单�
 
 ## 操作与坐标
 
-seam 与模型恰好公开 4 项语义查询；该联合是闭合的，因此新增一项查询会通过编译强制要求同步修改 seam、提供方和工具。位置与范围采用从零开始的 UTF-16 坐标，与协议一致；面向模型的工具采用从 1 开始的光标约定，并在输入和输出时进行转换。
+seam 的 `query` 与模型恰好公开 4 项语义查询；该联合是闭合的，因此新增一项查询会通过编译强制要求同步修改 seam、提供方和工具。位置与范围采用从零开始的 UTF-16 坐标，与协议一致；面向模型的工具采用从 1 开始的光标约定，并在输入和输出时进行转换。
 
 ```ts type-equiv
 /**
@@ -111,6 +111,87 @@ type LspQueryResult =
   | { readonly kind: 'hover'; readonly hover: LspHover | null }
 ```
 
+## 诊断、重命名与文件变更
+
+服务另有三个方法补充查询。内置工具都不使用它们：`lsp` 工具仍只有四种操作；提供检查或重命名的插件自行负责其 schema、预览、权限与写入。
+
+- **`diagnose`** 报告一个文件当前文本中的问题。提供方绝不会用关于旧文本的报告作答；如果服务器不发送报告，调用会一直等待，因此调用方须用 signal 限制等待时间。
+- **`rename`** 提出文本编辑，不写入任何内容。编辑可能涉及工作区之外的文件，因此调用方要检查每个 URI。如果提案还会创建、重命名或删除文件，则调用失败。
+- **`filesChanged`** 告诉运行中的服务器哪些文件在磁盘上发生了变化。服务器会保留已读取的内容，因此缺少该通知时，回答可能描述旧文本。变更由调用方查找；该 seam 不监视任何文件。
+
+对提供方而言，三者都是可选的。所选提供方缺少 `diagnose` 或 `rename` 时，调用以 `LSP_UNSUPPORTED_OPERATION` 失败。
+
+```ts type-equiv
+/** A request about one whole source file. */
+interface LspFileRequest {
+  /** The source file (relative to `workspaceRoot` or absolute; the provider canonicalizes). */
+  readonly filePath: string
+  /** The workspace root the provider resolves against and indexes; required, never defaulted. */
+  readonly workspaceRoot: string
+}
+```
+
+```ts type-equiv
+/** A request to rename the symbol at a position. */
+interface LspRenameRequest extends LspFileRequest {
+  /** The zero-based UTF-16 cursor position of the symbol. */
+  readonly position: LspPosition
+  /** The new name, passed to the server verbatim. */
+  readonly newName: string
+}
+```
+
+```ts type-equiv
+/** How serious a diagnostic is, from the protocol's severities 1 to 4. */
+type LspSeverity = 'error' | 'warning' | 'information' | 'hint'
+```
+
+```ts type-equiv
+/** One problem the server reports in a file. */
+interface LspDiagnostic {
+  /** The affected range. */
+  readonly range: LspRange
+  /** The severity; a server that omits it reports an `error`. */
+  readonly severity: LspSeverity
+  /** The server's message, verbatim. */
+  readonly message: string
+  /** The server's code for this kind of problem, when it has one. */
+  readonly code?: string
+  /** The tool that found the problem (e.g. `typescript`), when the server names it. */
+  readonly source?: string
+}
+```
+
+```ts type-equiv
+/** One replacement of a range by new text. */
+interface LspTextEdit {
+  /** The range to replace; an empty range inserts. */
+  readonly range: LspRange
+  /** The replacement text. */
+  readonly newText: string
+}
+```
+
+```ts type-equiv
+/** The edits a rename proposes in one file. All ranges refer to the text before any of them applies. */
+interface LspFileEdits {
+  /** The document URI, verbatim from the server. It may lie outside the workspace. */
+  readonly uri: string
+  /** The edits in the server's order. */
+  readonly edits: readonly LspTextEdit[]
+}
+```
+
+```ts type-equiv
+/** A file that changed on disk without the server's knowledge. */
+interface LspFileChange {
+  /** The canonical `file:` URI. */
+  readonly uri: string
+  /** What happened to it. */
+  readonly type: 'created' | 'changed' | 'deleted'
+}
+```
+
 ## 提供方与服务
 
 每个提供方拥有一个稳定的品牌化 `id`，以及一份互斥的、小写且以点开头的扩展名映射。`registerProvider` 会原子预留 id 和每个扩展名：注册无效或冲突时不发布任何内容；其 disposer 会释放所有保留项。每次查询独立选择提供方，且选择与顺序无关；没有匹配项时抛出 `LspError` `LSP_UNAVAILABLE`。该 seam 不公开协议类型、进程或文档控制，也不提供通用 JSON-RPC 逃生口。
@@ -134,13 +215,35 @@ interface LspProvider {
    * @returns the normalized, closed-union result.
    */
   query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult>
+  /**
+   * Report the problems in one file's current text. A provider without this method has no diagnostics.
+   * It must never answer with a report about earlier text.
+   * @param request - the file and its derived language id.
+   * @param signal - optional cancellation; a server may never report, so callers should bound the wait.
+   * @returns every reported problem; empty when the server found none.
+   */
+  diagnose?(request: LspFileRequest & { readonly languageId: string }, signal?: AbortSignal): Promise<readonly LspDiagnostic[]>
+  /**
+   * Propose the edits that rename a symbol. Nothing is written. A provider without this method cannot rename.
+   * @param request - the symbol, the new name, and the derived language id.
+   * @param signal - optional cancellation.
+   * @returns the edits by file; empty when nothing can be renamed at the position.
+   */
+  rename?(request: LspRenameRequest & { readonly languageId: string }, signal?: AbortSignal): Promise<readonly LspFileEdits[]>
+  /**
+   * Tell running servers about files that changed on disk. A provider without this method reads files anew.
+   * @param workspaceRoot - the workspace whose servers to tell.
+   * @param changes - the files that changed since the last notice.
+   * @param signal - optional cancellation.
+   */
+  filesChanged?(workspaceRoot: string, changes: readonly LspFileChange[], signal?: AbortSignal): Promise<void>
 }
 ```
 
 ```ts type-equiv
 /**
  * The LSP capability seam (`ctx.lsp`). Owns provider registration/selection and normalized query
- * execution; exposes exactly the four operations and no protocol escape hatch.
+ * execution, diagnostics, and rename proposals; exposes no protocol escape hatch.
  */
 interface LspService {
   /**
@@ -159,6 +262,30 @@ interface LspService {
    * @returns the normalized, closed-union result.
    */
   query(request: LspQueryRequest, signal?: AbortSignal): Promise<LspQueryResult>
+  /**
+   * Report the problems in one file. No match throws `LspError` `LSP_UNAVAILABLE`, and a provider
+   * without diagnostics `LSP_UNSUPPORTED_OPERATION`.
+   * @param request - the file to check.
+   * @param signal - optional cancellation forwarded to the provider.
+   * @returns every reported problem; empty when the server found none.
+   */
+  diagnose(request: LspFileRequest, signal?: AbortSignal): Promise<readonly LspDiagnostic[]>
+  /**
+   * Propose the edits that rename a symbol, without writing them. No match throws `LspError`
+   * `LSP_UNAVAILABLE`, and a provider without rename `LSP_UNSUPPORTED_OPERATION`.
+   * @param request - the symbol and its new name.
+   * @param signal - optional cancellation forwarded to the provider.
+   * @returns the edits by file; empty when nothing can be renamed at the position.
+   */
+  rename(request: LspRenameRequest, signal?: AbortSignal): Promise<readonly LspFileEdits[]>
+  /**
+   * Tell every provider about files that changed on disk. Servers keep what they have read, so without
+   * this a later answer can describe old text. Await it before the query that has to see the change.
+   * @param workspaceRoot - the workspace the files belong to.
+   * @param changes - the files that changed since the last notice.
+   * @param signal - optional cancellation forwarded to the providers.
+   */
+  filesChanged(workspaceRoot: string, changes: readonly LspFileChange[], signal?: AbortSignal): Promise<void>
 }
 ```
 
@@ -176,7 +303,7 @@ interface LspService {
 | `LSP_UNAVAILABLE` | Seam | 没有提供方处理该文件扩展名 | 查询受支持的文件，或添加提供方 |
 | `LSP_WORKSPACE_REQUIRED` | `lsp` 工具 | 调用没有 Agent Session 工作区 | 从 Agent Session 调用该工具 |
 | `LSP_DISPOSED` | 提供方 | 提供方或其服务器实例已被释放 | 在提供方重新挂载后重试 |
-| `LSP_UNSUPPORTED_OPERATION` | 提供方 | 服务器不支持该操作或临时打开／关闭同步 | 选择其他操作或服务器 |
+| `LSP_UNSUPPORTED_OPERATION` | Seam 或提供方 | 提供方或服务器不支持该操作或临时打开／关闭同步，或者重命名需要文件操作 | 选择其他操作或服务器 |
 | `LSP_MALFORMED_RESPONSE` | 提供方 | 服务器的 `initialize` 或查询结果违反协议 | 报告服务器缺陷 |
 | `LSP_FILE_OUTSIDE_WORKSPACE` | stdio 提供方 | 源文件解析到规范工作区之外 | 查询工作区内的文件 |
 | `LSP_UNSUPPORTED_ENCODING` | stdio 提供方 | 服务器协商了 UTF-16 以外的位置编码 | 使用支持 UTF-16 的服务器 |
@@ -186,7 +313,7 @@ interface LspService {
 | `LSP_MESSAGE_TOO_LARGE` | stdio 提供方 | 某条服务器消息超过 `maxMessageBytes` | 缩小查询范围或调大 `maxMessageBytes` |
 | `LSP_SERVER_ERROR` | stdio 提供方 | 服务器以 JSON-RPC 错误应答；消息携带其数字错误码与文本 | 按服务器消息处理 |
 
-传输失败（`LSP_SPAWN_FAILED`、`LSP_SERVER_EXITED`、`LSP_PROTOCOL_ERROR` 或 `LSP_MESSAGE_TOO_LARGE`）后，如果失败的进程干净地完成拆除，stdio 提供方会在新进程上把只读查询重试一次。
+传输失败（`LSP_SPAWN_FAILED`、`LSP_SERVER_EXITED`、`LSP_PROTOCOL_ERROR` 或 `LSP_MESSAGE_TOO_LARGE`）后，如果失败的进程干净地完成拆除，stdio 提供方会在新进程上把该请求重试一次。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -200,7 +327,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.lsp` — `LspService`
 
-The LSP capability seam (`ctx.lsp`). Owns provider registration/selection and normalized query execution; exposes exactly the four operations and no protocol escape hatch.
+The LSP capability seam (`ctx.lsp`). Owns provider registration/selection and normalized query execution, diagnostics, and rename proposals; exposes no protocol escape hatch.
 
 ```ts cordis-catalog
 /**
@@ -220,6 +347,33 @@ registerProvider(provider: LspProvider): () => void
  * @returns the normalized, closed-union result.
  */
 query(request: LspQueryRequest, signal?: AbortSignal): Promise<LspQueryResult>
+
+/**
+ * Report the problems in one file. No match throws `LspError` `LSP_UNAVAILABLE`, and a provider
+ * without diagnostics `LSP_UNSUPPORTED_OPERATION`.
+ * @param request - the file to check.
+ * @param signal - optional cancellation forwarded to the provider.
+ * @returns every reported problem; empty when the server found none.
+ */
+diagnose(request: LspFileRequest, signal?: AbortSignal): Promise<readonly LspDiagnostic[]>
+
+/**
+ * Propose the edits that rename a symbol, without writing them. No match throws `LspError`
+ * `LSP_UNAVAILABLE`, and a provider without rename `LSP_UNSUPPORTED_OPERATION`.
+ * @param request - the symbol and its new name.
+ * @param signal - optional cancellation forwarded to the provider.
+ * @returns the edits by file; empty when nothing can be renamed at the position.
+ */
+rename(request: LspRenameRequest, signal?: AbortSignal): Promise<readonly LspFileEdits[]>
+
+/**
+ * Tell every provider about files that changed on disk. Servers keep what they have read, so without
+ * this a later answer can describe old text. Await it before the query that has to see the change.
+ * @param workspaceRoot - the workspace the files belong to.
+ * @param changes - the files that changed since the last notice.
+ * @param signal - optional cancellation forwarded to the providers.
+ */
+filesChanged(workspaceRoot: string, changes: readonly LspFileChange[], signal?: AbortSignal): Promise<void>
 ```
 
 Source: [`packages/lsp/lsp/src/types.ts`](../../packages/lsp/lsp/src/types.ts)

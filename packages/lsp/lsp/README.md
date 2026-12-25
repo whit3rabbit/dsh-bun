@@ -1,5 +1,5 @@
 ---
-description: "The LSP capability seam (ctx.lsp): provider selection by file extension, four normalized code-navigation operations, and structured errors, for users and maintainers composing or extending code navigation."
+description: "The LSP capability seam (ctx.lsp): provider selection by file extension, four normalized code-navigation operations, diagnostics, rename proposals, and structured errors, for users and maintainers composing or extending code navigation."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-lsp` to give agents language-server navigation for definitions, references, implementations, and hover documentation. Queries select the configured provider by file extension and return normalized results with structured failures, so backend changes do not alter the navigation request or model-visible response. Navigation is read-only and deliberately excludes generic JSON-RPC access, rename, formatting, diagnostics, and symbol lists. This package must be combined with a provider such as `dsh-lsp-stdio` and the model-facing `dsh-tool-lsp`; alone it provides no navigation.
+Use `dsh-lsp` to give agents language-server navigation for definitions, references, implementations, and hover documentation. Queries select the configured provider by file extension and return normalized results with structured failures, so backend changes do not alter the navigation request or model-visible response. Other plugins can also ask for a file's diagnostics and for the edits that rename a symbol; no packaged tool offers them. The service writes nothing and deliberately excludes generic JSON-RPC access, formatting, and symbol lists. This package must be combined with a provider such as `dsh-lsp-stdio` and the model-facing `dsh-tool-lsp`; alone it provides no navigation.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Mount a language-server provider and the `lsp` tool to give agents semantics-bas
 
 ### When to choose it
 
-Choose this service when a deployment wants model-visible code navigation backed by language servers. It covers read-only navigation — definitions, references, implementations, and hover — and deliberately omits mutations (rename, code actions, formatting), symbol lists, and diagnostics. The service is provider-neutral: local stdio servers, remote servers, and sandbox-native providers register the same way, so replacing the backend does not change what the model sees or how it asks.
+Choose this service when a deployment wants model-visible code navigation backed by language servers. It covers navigation (definitions, references, implementations, and hover), diagnostics, and rename proposals. It never writes files, and deliberately omits code actions, formatting, and symbol lists. The service is provider-neutral: local stdio servers, remote servers, and sandbox-native providers register the same way, so replacing the backend does not change what the model sees or how it asks.
 
 ### Composing a navigation stack
 
@@ -58,6 +58,10 @@ Each query asks one of four semantic questions at a cursor position in a source 
 
 `findReferences` always includes declarations, so impact analysis never misses the defining site. Positions are zero-based UTF-16 on the wire; the model-facing tool accepts one-based cursor coordinates and converts them.
 
+### Diagnostics, rename and file changes
+
+Three methods serve plugins that own their tool, preview, permissions and writes. `diagnose()` reports the problems in one file, `rename()` proposes edits without writing them, and `filesChanged()` tells running servers what changed on disk. Call `filesChanged()` before a request that must see an edit: servers keep what they have read, and most rely on this notice. Bound `diagnose()` with a signal, as a server may never report. The [subsystem page](../../../docs/subsystems/lsp.md) has the contracts.
+
 ### Failures and recovery
 
 A query fails with the structured error `LSP_UNAVAILABLE` when no registered provider handles the file's extension — add a provider for that extension or query a supported file. Invalid or conflicting provider registrations fail with `LSP_INVALID_PROVIDER` or `LSP_CONFLICT` before any route is published, and a query against a disposed provider fails with `LSP_DISPOSED`. Consumers catch `LspError` and route on its stable `code`; through the tool, these surface as error results the model can read.
@@ -77,14 +81,14 @@ This section explains the design decisions behind the seam and where the code re
 - **Capability seam, Service Definition role.** The package owns `ctx.lsp` and the provider registry; providers register capabilities, not tools, and `dsh-tool-lsp` is the only owner of the model-facing surface.
 - **Atomic registration.** `registerProvider()` validates and conflict-checks everything before mutating: an invalid or conflicting registration publishes nothing, and its disposer releases the id and every extension reservation together.
 - **Order-independent selection.** `query()` routes by the file's final extension, normalized to lowercase leading-dot form; registration and HMR order never change routing. The language id only synchronizes the transient document and never participates in selection.
-- **Closed vocabulary.** The four-operation union is closed — adding an operation is a compile-enforced change across the seam, providers, and the tool. There is no JSON-RPC escape hatch, and every request field is required, so there is no `resolve()` step.
+- **Closed vocabulary.** The four-operation query union is closed — adding an operation is a compile-enforced change across the seam, providers, and the tool. There is no JSON-RPC escape hatch, and every request field is required, so there is no `resolve()` step.
 - **Provider-owned workspace coordinate.** Location results carry the provider's canonical workspace URI, so consumers relativize file URIs in the execution world's namespace instead of applying host-platform path rules.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `Lsp` service, `registerProvider`/`query`, `finalExtension`, `LspError` codes |
+| [`src/index.ts`](src/index.ts) | Plugin entry: `Lsp` service, `registerProvider`, `query`, `diagnose`, `rename`, `filesChanged`, `finalExtension`, `LspError` codes |
 | [`src/types.ts`](src/types.ts) | Seam vocabulary: request, result, provider, and service contracts |
 | [`src/brand.ts`](src/brand.ts) | `LspProviderId` branded-id type |
 
@@ -125,7 +129,8 @@ No direct invalidation; `dsh-tool-lsp` owns request-prefix changes.
 These limits define the seam's current scope. They are package constraints, not a task backlog.
 
 - **Exclusive extension ownership within one runtime** — two providers cannot both claim `.ts`, even with different language ids; overlaps fail registration. A deployment-configured selector above registrations is the intended extension, which can relax exclusive reservation without adding provider choice to model input.
-- **Four read-only operations only** — symbols and call hierarchy are deferred because they need different schemas; diagnostics need separate freshness and accumulation rules; mutations (rename, code actions, formatting) require separate tools with preview, permission, and write-policy integration.
+- **No packaged tool for diagnostics or rename** — the service reports and proposes; a tool must add preview, permission, and write-policy integration. Symbols and call hierarchy are deferred because they need different schemas, and code actions and formatting because they mutate.
+- **Changes on disk are not watched** — a caller that does not use `filesChanged()` can get answers about old text of files other than the queried one.
 - **No observation API** — availability is observed only by running `query()` and routing the thrown `LspError` codes; there is no provider-change event or capability-status query.
 
 <a id="dev-note"></a>

@@ -10,14 +10,19 @@ import z from '@deepseek-ai/schemastery'
 import { LspError, type LspProviderId } from '@deepseek-ai/dsh-lsp'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type {
+  LspDiagnostic,
+  LspFileChange,
+  LspFileEdits,
+  LspFileRequest,
   LspProvider,
   LspProviderQuery,
   LspQueryResult,
+  LspRenameRequest,
 } from '@deepseek-ai/dsh-lsp'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { abortable, abortError } from './abort.ts'
 import { canonicalizeWorkspace, readHostSource } from './host.ts'
-import type { HostWorkspace } from './host.ts'
+import type { HostSource, HostWorkspace } from './host.ts'
 import { LspInstance } from './instance.ts'
 import type { ConnectionSpawner } from './connection.ts'
 import type { InstanceSpec } from './instance.ts'
@@ -267,19 +272,49 @@ class LocalLspProvider implements LspProvider {
       : AbortSignal.any([signal, this.lifetime.signal])
   }
 
-  async query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult> {
-    // Honor an already-aborted signal before provider I/O so a canceled request never starts a server.
+  query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult> {
+    return this.run(request, signal, (instance, source, querySignal) => instance.query(request, source, querySignal))
+  }
+
+  diagnose(request: LspFileRequest & { readonly languageId: string }, signal?: AbortSignal): Promise<readonly LspDiagnostic[]> {
+    return this.run(request, signal, (instance, source, querySignal) => instance.diagnose(request.languageId, source, querySignal))
+  }
+
+  rename(request: LspRenameRequest & { readonly languageId: string }, signal?: AbortSignal): Promise<readonly LspFileEdits[]> {
+    return this.run(request, signal, (instance, source, querySignal) => instance.rename(request, source, querySignal))
+  }
+
+  async filesChanged(workspaceRoot: string, changes: readonly LspFileChange[], signal?: AbortSignal): Promise<void> {
     this.assertActive(signal)
     const querySignal = this.querySignal(signal)
-    const workspaceResult = canonicalizeWorkspace(this.fs, request.workspaceRoot, querySignal)
+    const { target: { targetKey } } = await this.lookUpWorkspace(workspaceRoot, querySignal)
+    this.assertActive(querySignal)
+    // A server that is not running yet reads the files when it starts.
+    await this.enqueue(targetKey, querySignal, async () => { await this.instances.get(targetKey)?.filesChanged(changes, querySignal) })
+  }
+
+  /** Canonicalize a workspace, visibly to disposal, which waits for it. */
+  private async lookUpWorkspace(workspaceRoot: string, signal: AbortSignal): Promise<HostWorkspace> {
+    const workspaceResult = canonicalizeWorkspace(this.fs, workspaceRoot, signal)
     const workspaceLookup = workspaceResult.then(() => undefined, () => undefined)
     this.workspaceLookups.add(workspaceLookup)
-    let workspace: HostWorkspace
     try {
-      workspace = await workspaceResult
+      return await workspaceResult
     } finally {
       this.workspaceLookups.delete(workspaceLookup)
     }
+  }
+
+  /** Read one source and use it with the workspace's server, replacing a server that died once. */
+  private async run<T>(
+    request: LspFileRequest,
+    signal: AbortSignal | undefined,
+    use: (instance: LspInstance, source: HostSource, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    // Honor an already-aborted signal before provider I/O so a canceled request never starts a server.
+    this.assertActive(signal)
+    const querySignal = this.querySignal(signal)
+    const workspace = await this.lookUpWorkspace(request.workspaceRoot, querySignal)
     this.assertActive(querySignal)
     const workspaceKey = workspace.target.targetKey
     return this.enqueue(workspaceKey, querySignal, async () => {
@@ -294,7 +329,7 @@ class LocalLspProvider implements LspProvider {
       let canRetryTransport = true
       for (;;) {
         const [queryOutcome] = await Promise.allSettled([
-          instance.query(request, source, querySignal),
+          use(instance, source, querySignal),
         ])
         let teardownOutcome: PromiseSettledResult<void> | undefined
         if (instance.dead) {
