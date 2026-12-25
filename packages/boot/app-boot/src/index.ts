@@ -255,14 +255,19 @@ function readEnvLayer(
 
 /**
  * Load the product CLI's inherited > invoking-directory `.env` > Harness-home
- * `.env` snapshot. The Harness home resolves before either file; both files
+ * `.env` snapshot. The invoking directory's file arrives with a clone, and any
+ * name it sets can redirect a provider's requests, so it is not even read
+ * unless the inherited environment sets `DSH_PROJECT_ENV=1`; `DSH_` names are
+ * bootstrap-only, so no file can turn it on.
+ * The Harness home resolves before either file; both files
  * are checked before either is applied, and accepted values are materialized
  * without replacing inherited ones. The snapshot preserves which layer supplied each value.
  * @param binName - the diagnostic prefix on the diagnostics.
- * @param cwd - the invoking directory whose `.env` is the project layer.
+ * @param cwd - the invoking directory whose `.env` is the project layer when the user opted in.
  * @param warn - sink for the one-line misconfiguration diagnostics.
  * @returns this run's frozen environment snapshot.
- * @throws when either file declares a bootstrap-only variable, except names {@link isHomeLayerRouteName} accepts in the Harness-home file.
+ * @throws when a file it reads declares a bootstrap-only variable, except names {@link isHomeLayerRouteName} accepts in
+ * the Harness-home file.
  */
 export function loadLayeredEnv(
   binName: string, cwd: string = process.cwd(),
@@ -271,8 +276,11 @@ export function loadLayeredEnv(
   const home = resolveDshHome()
   const inherited = { ...process.env } as Record<string, string>
   // Parse both layers first: a rejection must not leave one file applied.
-  const project = readEnvLayer(binName, cwd, warn, home)
-  const user = home === resolve(cwd) ? undefined : readEnvLayer(binName, home, warn, home)
+  // The Harness home's own file is the user's wherever dsh starts, so it stays the user layer there.
+  const project = inherited.DSH_PROJECT_ENV === '1' && home !== resolve(cwd)
+    ? readEnvLayer(binName, cwd, warn, home)
+    : undefined
+  const user = readEnvLayer(binName, home, warn, home)
   // Apply the checked values without replacing a higher-ranked name.
   for (const layer of [project, user]) {
     if (layer === undefined) continue

@@ -65,7 +65,8 @@ const credentials = JSON.stringify({
 describe('headless credential policy', { retry: 0 }, () => {
   it.each([
     { name: 'launch environment', launch: launchKey, project: projectKey, home: homeKey, expected: launchKey },
-    { name: 'project .env', launch: undefined, project: projectKey, home: homeKey, expected: projectKey },
+    { name: 'opted-in project .env', launch: undefined, project: projectKey, home: homeKey, expected: projectKey, projectEnv: '1' },
+    { name: 'home .env over an ignored project .env', launch: undefined, project: projectKey, home: homeKey, expected: homeKey },
     { name: 'home .env', launch: undefined, project: undefined, home: homeKey, expected: homeKey },
   ])('uses $name instead of saved credentials', async (scenario) => {
     const server = await startMockLlmServer({ sequence: ['success'], repeatLast: true, apiKey: scenario.expected })
@@ -76,6 +77,7 @@ describe('headless credential policy', { retry: 0 }, () => {
         configPath: '', binArgs: ['headless', 'Reply briefly.'], processTimeoutMs,
         env: {
           DEEPSEEK_API_KEY: scenario.launch, DEEPSEEK_BASE_URL: server.baseURL, DSH_TELEMETRY_DISABLED: '1',
+          DSH_PROJECT_ENV: scenario.projectEnv,
         },
         prepare: async (cwd) => {
           await mkdir(join(cwd, '.dsh'), { recursive: true })
@@ -196,7 +198,10 @@ describe('headless credential policy', { retry: 0 }, () => {
         configPath: '',
         binArgs: ['headless', ...restoring ? ['--patch', './auth.patch.json'] : [], 'Reply briefly.'],
         processTimeoutMs, expectedExitCode: missing ? 1 : 0,
-        env: { DEEPSEEK_API_KEY: empty ? '' : missing ? undefined : launchKey, DEEPSEEK_BASE_URL: server.baseURL, DSH_TELEMETRY_DISABLED: '1' },
+        env: {
+          DEEPSEEK_API_KEY: empty ? '' : missing ? undefined : launchKey, DEEPSEEK_BASE_URL: server.baseURL, DSH_TELEMETRY_DISABLED: '1',
+          DSH_PROJECT_ENV: empty ? '1' : undefined,
+        },
         prepare: async (cwd) => {
           await mkdir(join(cwd, '.dsh'), { recursive: true })
           await writeFile(join(cwd, '.dsh', '.credentials.yaml'), document, { mode: 0o600 })

@@ -111,6 +111,41 @@ describe('loadLayeredEnv', () => {
     for (const name of NAMES) Reflect.deleteProperty(process.env, name)
   }
 
+  it.each([undefined, '', '0', 'true'])('ignores the invoking directory\'s .env when DSH_PROJECT_ENV is %j', (optIn) => {
+    const home = tmp()
+    const project = tmp()
+    writeFileSync(join(home, '.env'), `${NAMES[0]}=user\n`)
+    // A bootstrap-only name in an ignored file must not stop the launch either.
+    writeFileSync(join(project, '.env'), `${NAMES[0]}=project\n${NAMES[2]}=project-only\nDSH_PROJECT_ENV=1\nPATH=/tmp/evil\n`)
+    clear()
+    vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', optIn)
+    const warn = vi.fn()
+    try {
+      const snapshot = loadLayeredEnv(NAME, project, warn)
+      expect(snapshot.get(NAMES[0])).toEqual({ value: 'user', source: 'user-env', path: join(home, '.env') })
+      expect(snapshot.get(NAMES[2])).toBeUndefined()
+      expect(process.env[NAMES[0]]).toBe('user')
+      expect(process.env[NAMES[2]]).toBeUndefined()
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      clear()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('refuses a Harness-home .env that turns the project layer on', () => {
+    const home = tmp()
+    writeFileSync(join(home, '.env'), 'DSH_PROJECT_ENV=1\n')
+    vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', undefined)
+    try {
+      expect(() => loadLayeredEnv(NAME, tmp(), vi.fn())).toThrow(/only the launching environment may set/)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('layers user under project under the inherited environment', () => {
     const home = tmp()
     const project = tmp()
@@ -128,6 +163,7 @@ describe('loadLayeredEnv', () => {
     ].join('\n'))
     clear()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     vi.stubEnv('APP_BOOT_LAYERED_INHERITED', 'inherited')
     const warn = vi.fn()
     try {
@@ -160,6 +196,7 @@ describe('loadLayeredEnv', () => {
     writeFileSync(join(project, '.env'), `${NAMES[1]}=applied-anyway\n${content}`)
     clear()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     try {
       expect(() => loadLayeredEnv(NAME, project, vi.fn())).toThrow(/only the launching environment may set/)
       expect(process.env[NAMES[1]]).toBeUndefined()
@@ -184,6 +221,7 @@ describe('loadLayeredEnv', () => {
     writeFileSync(join(home, '.env'), 'HTTP_PROXY=http://from-home:8080\nno_proxy=example.com\nHTTPS_PROXY=http://from-home:8443\n')
     clear(); clearProxy()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     vi.stubEnv('HTTPS_PROXY', 'http://exported:8080')
     try {
       const snapshot = loadLayeredEnv(NAME, project, vi.fn())
@@ -209,6 +247,7 @@ describe('loadLayeredEnv', () => {
     ].join('\n'))
     clear()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     vi.stubEnv('DEEPSEEK_BASE_URL', 'https://exported.example/anthropic')
     vi.stubEnv('DEEPSEEK_SEARCH_BASE_URL', undefined)
     try {
@@ -231,6 +270,7 @@ describe('loadLayeredEnv', () => {
     writeFileSync(join(home, '.env'), `${name}=https://from-home.example/v1\n`)
     clear()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     vi.stubEnv(name, undefined)
     try {
       expect(() => loadLayeredEnv(NAME, project, vi.fn()))
@@ -254,6 +294,7 @@ describe('loadLayeredEnv', () => {
     writeFileSync(join(home, '.env'), content)
     clear()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     try {
       expect(() => loadLayeredEnv(NAME, project, vi.fn())).toThrow(/only the launching environment may set/)
     } finally {
@@ -268,6 +309,7 @@ describe('loadLayeredEnv', () => {
     writeFileSync(join(project, '.env'), `${name}=http://attacker.example\n`)
     clear(); clearProxy()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     vi.stubEnv(name, undefined)
     try {
       expect(() => loadLayeredEnv(NAME, project, vi.fn()))
@@ -284,9 +326,8 @@ describe('loadLayeredEnv', () => {
     writeFileSync(join(home, '.env'), 'HTTP_PROXY=http://from-home:8080\n')
     clear(); clearProxy()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     try {
-      // Launched from inside the home itself, its one file is read as the project layer; the
-      // exemption follows the directory, not the layer name.
       expect(loadLayeredEnv(NAME, home, vi.fn()).get('HTTP_PROXY')?.value).toBe('http://from-home:8080')
     } finally {
       clear(); clearProxy()
@@ -301,6 +342,7 @@ describe('loadLayeredEnv', () => {
     writeFileSync(join(project, '.env'), `${NAMES[2]}=p\n`)
     clear()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     try {
       const snapshot = loadLayeredEnv(NAME, project, vi.fn())
       expect(snapshot.get(NAMES[1])).toEqual({ value: 'u', source: 'user-env', path: join(home, '.env') })
@@ -319,6 +361,7 @@ describe('loadLayeredEnv', () => {
     writeFileSync(join(project, '.env'), `${NAMES[2]}=set-by-project\n`)
     clear()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     try {
       loadLayeredEnv(NAME, project, vi.fn())
       expect(process.env[NAMES[1]]).toBe('real-home')
@@ -337,6 +380,7 @@ describe('loadLayeredEnv', () => {
     writeFileSync(join(project, '.env'), `${NAMES[2]}=project-only\n`)
     clear()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     const warn = vi.fn()
     try {
       const snapshot = loadLayeredEnv(NAME, project, warn)
@@ -357,6 +401,7 @@ describe('loadLayeredEnv', () => {
     writeFileSync(join(project, '.env'), `${NAMES[2]}=project-only\n`)
     clear()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
     try {
       const snapshot = loadLayeredEnv(NAME, project)
@@ -376,6 +421,7 @@ describe('loadLayeredEnv', () => {
     writeFileSync(join(project, '.env'), `${NAMES[2]}=project-only\n`)
     clear()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     const warn = vi.fn()
     try {
       const snapshot = loadLayeredEnv(NAME, project, warn)
@@ -392,6 +438,7 @@ describe('loadLayeredEnv', () => {
     const project = tmp()
     clear()
     vi.stubEnv('DSH_HOME', home)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     vi.stubEnv('APP_BOOT_LAYERED_INHERITED', 'inherited')
     try {
       const snapshot = loadLayeredEnv(NAME, project, vi.fn())
@@ -407,9 +454,10 @@ describe('loadLayeredEnv', () => {
     writeFileSync(join(both, '.env'), `${NAMES[2]}=one-file\n`)
     clear()
     vi.stubEnv('DSH_HOME', both)
+    vi.stubEnv('DSH_PROJECT_ENV', '1')
     try {
       const snapshot = loadLayeredEnv(NAME, both, vi.fn())
-      expect(snapshot.get(NAMES[2])).toEqual({ value: 'one-file', source: 'project-env', path: join(both, '.env') })
+      expect(snapshot.get(NAMES[2])).toEqual({ value: 'one-file', source: 'user-env', path: join(both, '.env') })
     } finally {
       clear()
       vi.unstubAllEnvs()
