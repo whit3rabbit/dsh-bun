@@ -1,6 +1,10 @@
 /** Identity validation shared by restoration and removal, and the conservative inspection before a checkout is removed. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-fs'
+import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type {} from '@deepseek-ai/dsh-sandbox-policy'
+import { linkedWorktree } from '@deepseek-ai/dsh-sandbox-policy-git'
+import { within } from './archive.ts'
 import type { RestoreWorktreeRequest } from './types.ts'
 
 /** Runs one Git command in the owner's confinement and reports its complete bounded output. */
@@ -82,6 +86,29 @@ export async function registration(
     if (recorded.targetKey === target.targetKey) return entry.fields
   }
   return undefined
+}
+
+/**
+ * The policy archive cleanup runs Git under: `workspace-write` bounded by the source checkout, whatever the
+ * creator's mode. A Session can write the configuration of the repository and of repositories embedded in its
+ * checkout, and `git status` and `git worktree remove` run the filters configured there.
+ * @param ctx - execution-world filesystem and sandbox-policy providers.
+ * @param repositoryRoot - source checkout recorded at creation.
+ * @param signal - cancellation of the lookups.
+ * @returns the policy, which also grants the shared Git directory of a linked source checkout, or null when that
+ *   directory lies outside the source checkout and cannot be granted; removal would then delete the files and fail
+ *   on the registration.
+ */
+export async function cleanupPolicy(ctx: Context, repositoryRoot: string, signal: AbortSignal): Promise<SandboxExecutionPolicy | null> {
+  const policy: SandboxExecutionPolicy = { mode: 'workspace-write', workspaceRoot: repositoryRoot }
+  if ((await ctx.fs.lstat('.git', { cwd: repositoryRoot }, signal))?.type === 'directory') return policy
+  // Windows process confinement ignores additional writable directories.
+  if (process.platform === 'win32') return null
+  const linked = await linkedWorktree(ctx.fs, repositoryRoot, signal)
+  if (linked === undefined) return null
+  // Pointer files in a directory every Session may write prove nothing about the directory above them.
+  if (ctx.sandboxPolicy.additionalWritableRoots?.some(root => within(root, linked.administration)) === true) return null
+  return { ...policy, additionalWritableRoots: [linked.common] }
 }
 
 /**

@@ -28,7 +28,7 @@ import { runCommand, scanCommand } from './process.ts'
 import type { ProcessConfig } from './process.ts'
 import { CREATED_RECORD, ENTERED_RECORD, worktreeProjection } from './projection.ts'
 import type { WorktreeProjectionState } from './projection.ts'
-import { checkoutIdentity, registration, removeCheckout } from './removal.ts'
+import { checkoutIdentity, cleanupPolicy, registration, removeCheckout } from './removal.ts'
 import type { GitScan } from './removal.ts'
 import {
   changesSessionWorktree, messageOf, occupiedWorktree, REQUEST_RECORD, sessionWorktreeProjection, WorktreeCreations,
@@ -669,18 +669,21 @@ export class WorktreeService extends Service {
   /**
    * Inspect a recorded checkout and, when eligible and admitted, remove it and
    * its registration without force or branch deletion. Archiving is the user's
-   * authorization, so Git runs unconfined by any Session's sandbox policy; the
-   * inspection bounds it to a clean checkout of the configured pool registered
-   * on the recorded branch. A rejection can leave a partial directory; the branch stays.
+   * authorization, so no Session's sandbox policy is read; Git runs under
+   * {@link cleanupPolicy}, and the inspection bounds removal to a clean checkout
+   * of the configured pool registered on the recorded branch. A rejection can
+   * leave a partial directory; the branch stays.
    */
   private async removeCheckout(request: RestoreWorktreeRequest, signal: AbortSignal, admit: () => boolean): Promise<boolean> {
-    const control = AbortSignal.any([this.lifetime.signal, signal])
-    control.throwIfAborted()
-    const policy: SandboxExecutionPolicy = { mode: 'danger-full-access', workspaceRoot: request.repositoryRoot }
-    const git = { read: this.gitRunner(policy, control), scan: this.gitScanner(policy, control) }
-    const operation = removeCheckout(this.ctx, this.config.directory, request, git, control, admit)
-    this.pending.add(operation)
-    try { return await operation } finally { this.pending.delete(operation) }
+    return await this.tracked(signal, async (control) => {
+      const policy = await cleanupPolicy(this.ctx, request.repositoryRoot, control)
+      if (policy === null) {
+        this.ctx.logger.warn('Worktree %s is retained: cleanup cannot be granted the Git directory of %s', request.path, request.repositoryRoot)
+        return false
+      }
+      const git = { read: this.gitRunner(policy, control), scan: this.gitScanner(policy, control) }
+      return await removeCheckout(this.ctx, this.config.directory, request, git, control, admit)
+    })
   }
 
   private exclusiveCheckout<T>(path: string, body: () => Promise<T>): Promise<T> {
