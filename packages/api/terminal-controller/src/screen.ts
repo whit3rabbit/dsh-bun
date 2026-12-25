@@ -1,6 +1,35 @@
 /** Plain-text projection of a terminal emulator buffer for readers that cannot render control sequences. */
-import type { IBuffer, IBufferLine } from '@xterm/headless'
+import type { IBuffer, IBufferCell, IBufferLine, Terminal } from '@xterm/headless'
 import type { TerminalScreenPage, TerminalScreenRequest } from './types.ts'
+
+/** The xterm.js internals that can shorten a row; its public API cannot. */
+interface TerminalInternals {
+  readonly _core: { readonly buffers: { readonly alt: { readonly lines: {
+    readonly length: number
+    get(row: number): {
+      readonly length: number
+      replaceCells(start: number, end: number, fill: IBufferCell): void
+      resize(cols: number, fill: IBufferCell): void
+    }
+  } } } }
+}
+
+/**
+ * Cut alternate-screen rows to the terminal's width; call after every column change. When columns shrink, xterm.js
+ * shortens only the rows of the normal buffer. The cells it leaves past the edge are invisible, but the serializer
+ * and {@link renderLines} read whole rows and would treat them as content.
+ * @param terminal - resized emulator with no pending writes.
+ */
+export function trimAlternateRows(terminal: Terminal): void {
+  const { lines } = (terminal as unknown as TerminalInternals)._core.buffers.alt
+  const blank = terminal.buffer.alternate.getNullCell()
+  for (let row = 0; row < lines.length; row++) {
+    const line = lines.get(row)
+    // Unlike resize, replaceCells also blanks a wide character that the new edge cuts in half.
+    line.replaceCells(terminal.cols, line.length, blank)
+    line.resize(terminal.cols, blank)
+  }
+}
 
 /**
  * Last buffer row that carries content: the cursor row or a later non-blank row.

@@ -6,7 +6,7 @@ import type { SerializeAddon as Serializer } from '@xterm/addon-serialize'
 import type { SubprocessTerminalActivity, SubprocessTerminalForeground, SubprocessTerminalHandle, SubprocessTerminalSignal } from '@deepseek-ai/dsh-subprocess'
 import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
 import { AgentTerminalError } from './agent.ts'
-import { cursorLineStart, lastContentRow, pageLines, renderLines } from './screen.ts'
+import { cursorLineStart, lastContentRow, pageLines, renderLines, trimAlternateRows } from './screen.ts'
 import { TerminalFollower } from './stream.ts'
 import { TerminalRetention, type TerminalRetentionPolicy } from './retention.ts'
 import type {
@@ -148,6 +148,7 @@ export class BrowserTerminal {
                 || !Number.isSafeInteger(command.rows) || command.rows < 1 || command.rows > limits.maxRows) throw new Error('Terminal dimensions exceed the configured limits')
               await this.handle.resize(command.cols, command.rows)
               this.screen.resize(command.cols, command.rows)
+              trimAlternateRows(this.screen)
               this.info = { ...this.info, cols: command.cols, rows: command.rows }
               this.broadcastState()
               break
