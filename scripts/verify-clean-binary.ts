@@ -6,7 +6,7 @@
  */
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createConnection, type AddressInfo } from 'node:net'
 import { delimiter, dirname, join, resolve, sep } from 'node:path'
@@ -65,7 +65,8 @@ if (isWin) {
 }
 
 const cleanPath = strippedPathParts.join(delimiter)
-const tempHome = mkdtempSync(join(tmpdir(), 'dsh-clean-e2e-'))
+// The sandbox refuses a workspace root that resolves elsewhere, as macOS and Windows temporary paths can.
+const tempHome = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-clean-e2e-')))
 
 const cleanEnv: Record<string, string | undefined> = {
   ...process.env,
