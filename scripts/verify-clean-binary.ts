@@ -267,6 +267,45 @@ export function apply(ctx) {
 }
 
 /**
+ * Start an agent with every preset. A preset fails here when its configuration needs a package file that the
+ * executable does not have.
+ * @param executable - the binary to start.
+ * @param form - `alone`, or `installed` with the package files beside it, where coding presets also offer the dsh-doc skill.
+ * @returns the presets that started.
+ * @throws when a preset does not mount, or an installed coding preset lacks dsh-doc.
+ */
+async function verifyPresets(executable: string, form: 'alone' | 'installed'): Promise<string> {
+  const home = join(tempHome, `presets-${form}`)
+  installProbe(home, 'presets-probe', `
+export const inject = ['loader', 'agents', 'agentPresets', 'skills']
+export function apply(ctx) {
+  void (async () => {
+    await ctx.loader.await()
+    const results = []
+    for (const { id } of await ctx.agentPresets.list()) {
+      try {
+        const { agent, dispose } = await ctx.agents.create({
+          sessionId: 'preset-' + id, meta: { cwd: ${JSON.stringify(home)} },
+          setup: async (agentCtx) => { await ctx.agentPresets.mount(agentCtx, id) },
+        })
+        const skills = await ctx.skills.list({ scope: agent, cwd: ${JSON.stringify(home)} })
+        await dispose()
+        const expected = ${JSON.stringify(form === 'installed')} && ['standard', 'cordis', 'ptc'].includes(id)
+        results.push([id, !expected || skills.some(({ name }) => name === 'dsh-doc') || 'no dsh-doc skill'])
+      } catch (error) { results.push([id, String(error)]) }
+    }
+    return results
+  })().catch(error => [['presets', String(error)]]).then((results) => { console.log('presets-probe:' + JSON.stringify(results)) })
+}
+`)
+  const results = JSON.parse(await runProbe(executable, home, 'presets-probe')) as [string, boolean | string][]
+  const problems = results.filter(([, result]) => result !== true)
+  if (problems.length > 0) throw new Error(problems.map(([id, result]) => `${id}: ${String(result)}`).join('; '))
+  if (!results.some(([id]) => id === 'ptc')) throw new Error('the ptc preset is missing')
+  return results.map(([id]) => id).join(', ')
+}
+
+/**
  * Switch on every optional bundle embedded in the executable and wait for each plugin they add to start.
  * @param executable - the binary to start, with no package files beside it.
  * @returns how many bundles and plugins ran.
@@ -731,6 +770,8 @@ try {
     ['optional bundles', verifyOptionalBundles(binPath)],
     ['inspector', verifyInspector(binPath)],
     ['office', verifyOffice(builtPath)],
+    ['presets alone', verifyPresets(binPath, 'alone')],
+    ['presets installed', verifyPresets(builtPath, 'installed')],
   ]
   const outcomes = await Promise.all(checks.map(async ([name, check]) => ({
     name, ...await check.then(detail => ({ ok: true, detail }), (error: unknown) => ({ ok: false, detail: String(error) })),
