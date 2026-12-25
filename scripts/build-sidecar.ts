@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { compileBinary } from './compile-binary.ts'
-import { pruneNativeModules } from './package-linux-runtime.ts'
+import { pruneNativeModules } from './package-runtime.ts'
 import { copyTargetRipgrep } from './target-ripgrep.ts'
 
 interface PkgJson {

@@ -130,7 +130,7 @@ jobs:
             - **macOS (Apple Silicon):** `_aarch64.dmg`
             - **macOS (Intel):** `_x64.dmg`
             - **Linux (x64):** `.AppImage` or `.deb`
-            - **Linux servers (x64 and ARM64):** `dsh-runtime-*.tar.gz`, the CLI with the modules it needs for terminals, images and sandboxing
+            - **Complete CLI (macOS, Windows, Linux):** `dsh-runtime-*.tar.gz`, the CLI with the modules it needs for terminals, images and Linux sandboxing
             - **Docker:** see [docker/README.md](https://github.com/${{ github.repository }}/blob/master/docker/README.md)
           releaseDraft: false
           prerelease: false
@@ -148,6 +148,26 @@ jobs:
             cp ./apps/desktop/src-tauri/binaries/rg${{ matrix.ext }} ./rg-${{ matrix.rust_target }}${{ matrix.ext }}
             gh release upload "${RELEASE_TAG}" ./rg-${{ matrix.rust_target }}${{ matrix.ext }} --clobber
           fi
+
+      # The executable above has no terminals or images: those need modules beside it. The linux-runtime job packages Linux.
+      - name: Build the runtime archive
+        if: matrix.os != 'ubuntu-22.04'
+        shell: bash
+        run: bun scripts/package-runtime.ts ${{ matrix.rust_target }} dist/runtime
+
+      # The Intel files are built on an ARM runner. `bun run release:macos --intel` checks them on a Mac with Rosetta.
+      - name: Check that the runtime archive opens a terminal
+        if: matrix.os != 'ubuntu-22.04' && matrix.rust_target != 'x86_64-apple-darwin'
+        shell: bash
+        run: bun scripts/verify-runtime-archive.ts dist/runtime/dsh-runtime-${{ matrix.rust_target }}.tar.gz
+
+      - name: Upload the runtime archive to GitHub Release
+        if: matrix.os != 'ubuntu-22.04'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag_name || github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" dist/runtime/* --clobber
 
       - name: Keep master release as repository Latest
         if: matrix.os == 'ubuntu-22.04' && endsWith(inputs.tag_name || github.ref_name, '-privacy')

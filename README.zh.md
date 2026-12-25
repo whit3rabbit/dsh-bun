@@ -29,13 +29,13 @@
 
 **按所需功能选择。** 上面的单个可执行文件上手最快，但缺少部分原生模块：
 
-| 功能 | 单个可执行文件 | [桌面应用](#desktop) | [Docker](#docker) 或 Linux 运行时压缩包 |
+| 功能 | 单个可执行文件 | [桌面应用](#desktop) | [Docker](#docker) 或运行时压缩包 |
 | --- | --- | --- | --- |
 | 终端和图片附件 | 不支持 | 支持 | 支持 |
-| 在 Windows 和 macOS 上以沙箱运行命令 | 支持 | 支持 | 不适用 |
+| 在 Windows 和 macOS 上以沙箱运行命令 | 支持 | 支持 | 使用压缩包时支持 |
 | 在 Linux 上以沙箱运行命令 | 仅在已安装 `bwrap` 时支持 | 需要 `bwrap` 或 Landlock | 需要 Landlock；压缩包也可使用 `bwrap` |
 
-DSH 会拒绝无法放入沙箱的命令。使用压缩包时，解压 x64 或 ARM64 对应的 `dsh-runtime-<target>.tar.gz`，将 `dsh`、`rg` 和 `node_modules` 保留在同一目录，运行 `./dsh web`。
+DSH 会拒绝无法放入沙箱的命令。使用压缩包时，解压与系统对应的 `dsh-runtime-<target>.tar.gz`，将 `dsh`、`rg` 和 `node_modules` 保留在同一目录，运行 `./dsh web`（Windows 上为 `.\dsh.exe web`）。
 
 > **正在使用旧版 Windows `.exe`？请更新。** 在 `v0.3.0-rc.5-bun1.5.0-r2` 之前，即使选择了沙箱，单个可执行文件也会在没有沙箱的情况下运行命令。
 
