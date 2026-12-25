@@ -922,6 +922,10 @@ interface LlmCallConfigAdapterDefaults {
 
 `PiAiRequestHeaderContext` 包含已准备调用的 provider、model、解析后的模型 `baseURL`，以及可选 Session id 和辅助用途。它不可变且不含消息或认证字段，与本次请求独有的 `Headers` 一起传入同步的 `llm-pi-ai/request-headers` waterfall。[适配器的请求头文档](../../packages/llm/llm-pi-ai/README.zh.md#request-headers)定义贡献的所有权、应用标识的优先级与失败行为。此扩展点仅适用于 pi-ai 推理请求。
 
+## Pi-ai 工具参数 schema
+
+`PiAiToolParametersContext` 包含已准备调用的 provider、model、传输协议（`api`）和解析后的模型 `baseURL`。它不可变，与一个工具已声明的 JSON Schema 一起传入同步的 `llm-pi-ai/tool-parameters` waterfall，其结果会代替已声明的 schema 发送。[适配器的工具参数文档](../../packages/llm/llm-pi-ai/README.zh.md#tool-parameters)定义监听器可以更改的内容与失败行为。此扩展点仅适用于 pi-ai 推理请求。
+
 ## Pi-ai 提供方条目
 
 `llm-pi-ai` 适配器条目在自己的 `providers` 字典中配置路由。需要添加路由而又不重写该字典的配置层，改为写一个 `@deepseek-ai/dsh-llm-pi-ai/provider` 的 Loader 条目。该条目通过 `ctx.piAiProviders.register` 向适配器条目注册自己的路由键和 `PiAiProviderProfile`，并得到一个 `PiAiProviderRegistration`：调用它会撤回路由，`replace` 则就地应用变更后的 profile。多处声明同一条路由时，组合后条目列表中位置最靠后的那处生效，字典按适配器条目所在的位置计。[适配器 README](../../packages/llm/llm-pi-ai/README.zh.md#add-a-route-from-another-composition-layer) 说明条目的配置及其对部署方 home patch 的意义。
@@ -1450,6 +1454,33 @@ Prepare headers for one pi-ai inference call, excluding model discovery. Listene
  * @returns headers passed to pi-ai after Harness attribution is applied.
  */
 'llm-pi-ai/request-headers'(request: PiAiRequestHeaderContext, headers: Headers, next: () => Headers): Headers
+```
+
+Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)
+
+<a id="llm-pi-aitool-parameters--waterfall"></a>
+
+#### `llm-pi-ai/tool-parameters` — waterfall
+
+Adapt one tool's parameter schema to what the selected endpoint accepts, once per tool of each inference call. Only the sent copy changes: the tool registry, argument validation and the Session log keep the declared schema. Listeners run synchronously, must call next(), and adapt the schema it returns. Schemas may be frozen and are shared between calls: return a new object instead of editing one, and the same content for the same input, because a changed schema misses the provider's prompt cache. A throw fails the call with INVALID_REQUEST before inference I/O.
+
+```ts cordis-catalog
+/**
+ * Adapt one tool's parameter schema to what the selected endpoint accepts,
+ * once per tool of each inference call. Only the sent copy changes: the tool
+ * registry, argument validation and the Session log keep the declared schema.
+ * Listeners run synchronously, must call next(), and adapt the schema it
+ * returns. Schemas may be frozen and are shared between calls: return a new
+ * object instead of editing one, and the same content for the same input,
+ * because a changed schema misses the provider's prompt cache. A throw fails
+ * the call with INVALID_REQUEST before inference I/O.
+ * @mode waterfall
+ * @param request - immutable routing metadata from the exact prepared call.
+ * @param parameters - the JSON Schema the tool declares.
+ * @param next - continue through the remaining listeners.
+ * @returns the JSON Schema passed to pi-ai for this tool.
+ */
+'llm-pi-ai/tool-parameters'(request: PiAiToolParametersContext, parameters: Record<string, unknown>, next: () => Record<string, unknown>): Record<string, unknown>
 ```
 
 Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)
