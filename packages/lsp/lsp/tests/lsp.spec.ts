@@ -186,3 +186,35 @@ describe('Lsp registration', () => {
     expect(brandString<LspProviderId>('ts')).toBe('ts')
   })
 })
+
+describe('Lsp optional capabilities', () => {
+  const file = { filePath: 'a.ts', workspaceRoot: '/ws' }
+  const rename = { ...file, position: { line: 0, character: 0 }, newName: 'b' }
+
+  it('pass the request and the derived language id to the provider', async () => {
+    const { lsp } = await mountLsp()
+    const seen: unknown[] = []
+    lsp.registerProvider({
+      ...makeProvider('ts', { '.ts': 'typescript', '.tsx': 'typescriptreact' }),
+      diagnose: (request) => { seen.push(request); return Promise.resolve([]) },
+      rename: (request) => { seen.push(request); return Promise.resolve([]) },
+      filesChanged: (...args) => { seen.push(args.slice(0, 2)); return Promise.resolve() },
+    })
+    lsp.registerProvider(makeProvider('py', { '.py': 'python' }))
+    await expect(lsp.diagnose(file)).resolves.toEqual([])
+    await expect(lsp.rename(rename)).resolves.toEqual([])
+    const changes = [{ uri: 'file:///ws/b.ts', type: 'changed' }] as const
+    await lsp.filesChanged('/ws', changes)
+    await lsp.filesChanged('/ws', [])
+    // One notice for the provider, although it owns two extensions.
+    expect(seen).toEqual([{ ...file, languageId: 'typescript' }, { ...rename, languageId: 'typescript' }, ['/ws', changes]])
+  })
+
+  it('fail for a provider that lacks them, and for an unknown extension', async () => {
+    const { lsp } = await mountLsp()
+    lsp.registerProvider(makeProvider('ts', { '.ts': 'typescript' }))
+    await expect(lsp.diagnose(file)).rejects.toMatchObject({ code: 'LSP_UNSUPPORTED_OPERATION' })
+    await expect(lsp.rename(rename)).rejects.toMatchObject({ code: 'LSP_UNSUPPORTED_OPERATION' })
+    await expect(lsp.diagnose({ ...file, filePath: 'a.rs' })).rejects.toMatchObject({ code: 'LSP_UNAVAILABLE' })
+  })
+})

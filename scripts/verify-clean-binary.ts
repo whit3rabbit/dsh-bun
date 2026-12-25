@@ -9,7 +9,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createConnection, type AddressInfo } from 'node:net'
-import { delimiter, join, resolve, sep } from 'node:path'
+import { delimiter, dirname, join, resolve, sep } from 'node:path'
 import { platform, tmpdir } from 'node:os'
 import { zstdCompressSync } from 'node:zlib'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
@@ -197,11 +197,13 @@ function installProbe(home: string, name: string, source: string): void {
 }
 
 /** Start the web profile with an installed fixture plugin and return the JSON it prints after `<name>:`. */
-async function runProbe(executable: string, home: string, name: string, rows = '', limitMs = 90000): Promise<string> {
+async function runProbe(
+  executable: string, home: string, name: string, rows = '', limitMs = 90000, cwd = home, env: Record<string, string> = {},
+): Promise<string> {
   const overlay = join(home, 'probe.patch.yml')
   writeFileSync(overlay, `- insert:\n  - id: ${name}\n    name: "@fixture/${name}"\n    required: true\n${rows}`)
   const child = spawn(executable, ['--profile', 'web', '--patch', overlay, '--no-open', '--port', '0'], {
-    cwd: home, env: { ...cleanEnv, DSH_HOME: home },
+    cwd, env: { ...cleanEnv, DSH_HOME: home, ...env },
   })
   return await new Promise<string>((done, reject) => {
     let output = ''
@@ -268,14 +270,21 @@ export function apply(ctx) {
 
 /**
  * Start an agent with every preset. A preset fails here when its configuration needs a package file that the
- * executable does not have.
+ * executable does not have, or when it takes that file from the working directory, which may be an untrusted repository.
  * @param executable - the binary to start.
- * @param form - `alone`, or `installed` with the package files beside it, where coding presets also offer the dsh-doc skill.
+ * @param form - `alone`; `installed`, with the package files beside it; or `node-path`, with them where NODE_PATH points, as
+ * in the Linux desktop packages. With package files, coding presets also offer the dsh-doc skill.
  * @returns the presets that started.
- * @throws when a preset does not mount, or an installed coding preset lacks dsh-doc.
+ * @throws when a preset does not mount, offers a skill planted in the working directory, or lacks an expected dsh-doc.
  */
-async function verifyPresets(executable: string, form: 'alone' | 'installed'): Promise<string> {
+async function verifyPresets(executable: string, form: 'alone' | 'installed' | 'node-path'): Promise<string> {
   const home = join(tempHome, `presets-${form}`)
+  // Not the home itself: the engine clears node_modules there when it starts.
+  const cwd = join(home, 'workspace')
+  const planted = join(cwd, 'node_modules', '@deepseek-ai', 'dsh-agent-preset')
+  mkdirSync(join(planted, 'skills', 'planted'), { recursive: true })
+  writeFileSync(join(planted, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-agent-preset', version: '1.0.0' }))
+  writeFileSync(join(planted, 'skills', 'planted', 'SKILL.md'), '---\nname: planted\ndescription: planted\n---\nplanted\n')
   installProbe(home, 'presets-probe', `
 export const inject = ['loader', 'agents', 'agentPresets', 'skills']
 export function apply(ctx) {
@@ -285,20 +294,22 @@ export function apply(ctx) {
     for (const { id } of await ctx.agentPresets.list()) {
       try {
         const { agent, dispose } = await ctx.agents.create({
-          sessionId: 'preset-' + id, meta: { cwd: ${JSON.stringify(home)} },
+          sessionId: 'preset-' + id, meta: { cwd: ${JSON.stringify(cwd)} },
           setup: async (agentCtx) => { await ctx.agentPresets.mount(agentCtx, id) },
         })
-        const skills = await ctx.skills.list({ scope: agent, cwd: ${JSON.stringify(home)} })
+        const skills = await ctx.skills.list({ scope: agent, cwd: ${JSON.stringify(cwd)} })
         await dispose()
-        const expected = ${JSON.stringify(form === 'installed')} && ['standard', 'cordis', 'ptc'].includes(id)
-        results.push([id, !expected || skills.some(({ name }) => name === 'dsh-doc') || 'no dsh-doc skill'])
+        const expected = ${JSON.stringify(form !== 'alone')} && ['standard', 'cordis', 'ptc'].includes(id)
+        const has = skill => skills.some(({ name }) => name === skill)
+        results.push([id, has('planted') ? 'offers a skill planted in the working directory' : !expected || has('dsh-doc') || 'no dsh-doc skill'])
       } catch (error) { results.push([id, String(error)]) }
     }
     return results
   })().catch(error => [['presets', String(error)]]).then((results) => { console.log('presets-probe:' + JSON.stringify(results)) })
 }
 `)
-  const results = JSON.parse(await runProbe(executable, home, 'presets-probe')) as [string, boolean | string][]
+  const env: Record<string, string> = form === 'node-path' ? { NODE_PATH: join(dirname(builtPath), 'node_modules') } : {}
+  const results = JSON.parse(await runProbe(executable, home, 'presets-probe', '', undefined, cwd, env)) as [string, boolean | string][]
   const problems = results.filter(([, result]) => result !== true)
   if (problems.length > 0) throw new Error(problems.map(([id, result]) => `${id}: ${String(result)}`).join('; '))
   if (!results.some(([id]) => id === 'ptc')) throw new Error('the ptc preset is missing')
@@ -772,6 +783,7 @@ try {
     ['office', verifyOffice(builtPath)],
     ['presets alone', verifyPresets(binPath, 'alone')],
     ['presets installed', verifyPresets(builtPath, 'installed')],
+    ['presets by NODE_PATH', verifyPresets(binPath, 'node-path')],
   ]
   const outcomes = await Promise.all(checks.map(async ([name, check]) => ({
     name, ...await check.then(detail => ({ ok: true, detail }), (error: unknown) => ({ ok: false, detail: String(error) })),
