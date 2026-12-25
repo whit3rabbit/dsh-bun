@@ -7320,6 +7320,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'request', description: 'immutable routing metadata from the exact prepared call.' }, { name: 'headers', description: 'fresh profile headers, shared only within this dispatch.' }, { name: 'next', description: 'continue header preparation through the remaining listeners.' }],
   },
   {
+    name: 'llm-pi-ai/tool-parameters',
+    mode: 'waterfall',
+    signature: '\'llm-pi-ai/tool-parameters\'(request: PiAiToolParametersContext, parameters: Record<string, unknown>, next: () => Record<string, unknown>): Record<string, unknown>',
+    summary: 'Adapt one tool\'s parameter schema to what the selected endpoint accepts, once per tool of each inference call.',
+    description: 'Adapt one tool\'s parameter schema to what the selected endpoint accepts, once per tool of each inference call. Only the sent copy changes: the tool registry, argument validation and the Session log keep the declared schema. Listeners run synchronously, must call next(), and adapt the schema it returns. Schemas may be frozen and are shared between calls: return a new object instead of editing one, and the same content for the same input, because a changed schema misses the provider\'s prompt cache. A throw fails the call with INVALID_REQUEST before inference I/O.',
+    parameters: [{ name: 'request', description: 'immutable routing metadata from the exact prepared call.' }, { name: 'parameters', description: 'the JSON Schema the tool declares.' }, { name: 'next', description: 'continue through the remaining listeners.' }],
+  },
+  {
     name: 'llm/adapters-updated',
     mode: 'emit',
     signature: '\'llm/adapters-updated\'(): void',
@@ -11402,6 +11410,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PiAiThinkingTokenBudgetField',
     declaration: 'export type PiAiThinkingTokenBudgetField = NonNullable<OpenAICompletionsCompat[\'thinkingTokenBudgetField\']>;',
+  },
+  {
+    name: 'PiAiToolParametersContext',
+    declaration: 'export interface PiAiToolParametersContext extends Readonly<Pick<GenerateOptions<string>, \'provider\' | \'model\'>> {\n    readonly api: string;\n    readonly baseURL: string;\n}',
   },
   {
     name: 'PlatformSession',

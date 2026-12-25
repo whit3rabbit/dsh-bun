@@ -891,6 +891,10 @@ The [wire reference](../deepseek-llm-api-wire-extensions.md) defines the exact r
 
 `PiAiRequestHeaderContext` contains the prepared call's provider, model, resolved model `baseURL`, and optional Session id and auxiliary purpose. It is immutable, contains no messages or authentication fields, and accompanies a request-owned `Headers` object in the synchronous `llm-pi-ai/request-headers` waterfall. The [adapter's request-header documentation](../../packages/llm/llm-pi-ai/README.md#request-headers) defines contribution ownership, attribution precedence, and failure behavior. This extension point is specific to pi-ai inference requests.
 
+## Pi-ai tool parameter schemas
+
+`PiAiToolParametersContext` contains the prepared call's provider, model, wire protocol (`api`) and resolved model `baseURL`. It is immutable and accompanies one tool's declared JSON Schema in the synchronous `llm-pi-ai/tool-parameters` waterfall, whose result is sent in place of the declared schema. The [adapter's tool parameter documentation](../../packages/llm/llm-pi-ai/README.md#tool-parameters) defines what listeners may change and how failures surface. This extension point is specific to pi-ai inference requests.
+
 ## Pi-ai provider rows
 
 The `llm-pi-ai` adapter row configures its routes in its `providers` dict. A composition layer that adds a route without restating that dict writes a Loader row of `@deepseek-ai/dsh-llm-pi-ai/provider`. The row registers its route key and its `PiAiProviderProfile` with the adapter row through `ctx.piAiProviders.register`, and receives a `PiAiProviderRegistration`: calling it withdraws the route, and `replace` applies a changed profile in place. Of the declarations that name one route, the one that comes last in the composed entry list is in effect, and the dict takes the position of the adapter's row. The [adapter README](../../packages/llm/llm-pi-ai/README.md#add-a-route-from-another-composition-layer) describes the row's config and what it means for a deployment's home patch.
@@ -1409,6 +1413,33 @@ Prepare headers for one pi-ai inference call, excluding model discovery. Listene
  * @returns headers passed to pi-ai after Harness attribution is applied.
  */
 'llm-pi-ai/request-headers'(request: PiAiRequestHeaderContext, headers: Headers, next: () => Headers): Headers
+```
+
+Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)
+
+<a id="llm-pi-aitool-parameters--waterfall"></a>
+
+#### `llm-pi-ai/tool-parameters` — waterfall
+
+Adapt one tool's parameter schema to what the selected endpoint accepts, once per tool of each inference call. Only the sent copy changes: the tool registry, argument validation and the Session log keep the declared schema. Listeners run synchronously, must call next(), and adapt the schema it returns. Schemas may be frozen and are shared between calls: return a new object instead of editing one, and the same content for the same input, because a changed schema misses the provider's prompt cache. A throw fails the call with INVALID_REQUEST before inference I/O.
+
+```ts cordis-catalog
+/**
+ * Adapt one tool's parameter schema to what the selected endpoint accepts,
+ * once per tool of each inference call. Only the sent copy changes: the tool
+ * registry, argument validation and the Session log keep the declared schema.
+ * Listeners run synchronously, must call next(), and adapt the schema it
+ * returns. Schemas may be frozen and are shared between calls: return a new
+ * object instead of editing one, and the same content for the same input,
+ * because a changed schema misses the provider's prompt cache. A throw fails
+ * the call with INVALID_REQUEST before inference I/O.
+ * @mode waterfall
+ * @param request - immutable routing metadata from the exact prepared call.
+ * @param parameters - the JSON Schema the tool declares.
+ * @param next - continue through the remaining listeners.
+ * @returns the JSON Schema passed to pi-ai for this tool.
+ */
+'llm-pi-ai/tool-parameters'(request: PiAiToolParametersContext, parameters: Record<string, unknown>, next: () => Record<string, unknown>): Record<string, unknown>
 ```
 
 Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)

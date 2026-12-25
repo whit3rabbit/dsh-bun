@@ -47,6 +47,9 @@
 /llm-streaming/pi-ai-request-headers:
   en: 8c140f9c5a799f01
   zh: f66b895594247e92
+/llm-streaming/pi-ai-tool-parameter-schemas:
+  en: cdd2acd7481853d6
+  zh: eeaccff34b6e6a4a
 /llm-streaming/pi-ai-provider-rows:
   en: 160e17e0f716a143
   zh: f36e7482282b221f

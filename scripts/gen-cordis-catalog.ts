@@ -617,6 +617,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   DeepSeekLlmApiHeaderRequest: 'llm-streaming.md',
   LlmCallConfig: 'llm-streaming.md',
   PiAiRequestHeaderContext: 'llm-streaming.md',
+  PiAiToolParametersContext: 'llm-streaming.md',
   PiAiProviderProfile: 'llm-streaming.md',
   PiAiProviderRegistration: 'llm-streaming.md',
   ConfigureCall: 'llm-streaming.md',
