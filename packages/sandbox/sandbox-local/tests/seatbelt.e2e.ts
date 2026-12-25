@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
 import { seatbeltProfileArgs } from '../src/profiles.ts'
-import { checkExtraWrites, checkRedirectedRoot } from './extra-roots.ts'
+import { checkExtraWrites, checkRedirectedRoot, checkRedirectedWorkspace, REDIRECTED_WORKSPACE_LAYOUTS } from './extra-roots.ts'
 
 /**
  * Keyless backend integration through `confine()` and a real macOS Seatbelt process, with Linux
@@ -66,6 +66,9 @@ describe.skipIf(!seatbeltUsable)('sandbox-local: real Seatbelt confinement throu
   })
   it('rejects a directory grant redirected by a confined command', async () => {
     await checkRedirectedRoot(await provider(), tempDir)
+  })
+  it.each(REDIRECTED_WORKSPACE_LAYOUTS)('never follows a workspace replaced through %s', async (layout) => {
+    await checkRedirectedWorkspace(await provider(), tempDir, layout)
   })
   it('read-only denies a write — the file must NOT exist, and the kernel speaks the advertised dialect', async () => {
     const workdir = await tempDir(tmpdir())
@@ -132,15 +135,10 @@ describe.skipIf(!seatbeltUsable)('sandbox-local: real Seatbelt confinement throu
       return { workspaceRoot, entry: workspaceRoot }
     }],
     ['a parent of the workspace in a temp area', async () => {
-      const entry = join(await tempDir('/tmp'), 'parent')
+      const entry = join(realpathSync.native(await tempDir('/tmp')), 'parent')
       const workspaceRoot = join(entry, 'workspace')
       mkdirSync(workspaceRoot, { recursive: true })
       return { workspaceRoot, entry }
-    }],
-    ['a link in a temp area that spells the workspace', async () => {
-      const entry = join(await tempDir('/tmp'), 'link')
-      symlinkSync(await tempDir(homedir()), entry)
-      return { workspaceRoot: entry, entry }
     }],
     ['the user temp dir', async () => {
       const entry = await tempDir(homedir())
@@ -171,7 +169,7 @@ describe.skipIf(!seatbeltUsable)('sandbox-local: real Seatbelt confinement throu
   })
 
   it('workspace-write denies planting a link where another process removed the workspace', async () => {
-    const workspaceRoot = join(await tempDir('/tmp'), 'workspace')
+    const workspaceRoot = join(realpathSync.native(await tempDir('/tmp')), 'workspace')
     mkdirSync(workspaceRoot)
     const sandbox = await provider()
     const confined = await sandbox.confine(['ln', '-s', homedir(), workspaceRoot], { mode: 'workspace-write', workspaceRoot })

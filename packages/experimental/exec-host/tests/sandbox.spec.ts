@@ -4,7 +4,7 @@
  * they hold on every host; only the functional probe depends on the host's bubblewrap.
  */
 
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -84,6 +84,15 @@ describe('run policy resolution', () => {
       additionalWritableRoots: [extra],
       writableRoots: [root, extra, canonicalPath('/tmp'), canonicalPath(tmpdir())],
     })
+  })
+
+  it('grants the physical directory of a run directory that is a link on this machine', () => {
+    const root = workspace()
+    const link = join(workspace(), 'link')
+    symlinkSync(root, link, 'junction')
+    const run = confined('workspace-write', link)
+    expect(run.policy.workspaceRoot).toBe(root)
+    expect(run.writableRoots).toContain(root)
   })
 
   it('grants no writable root under read-only', () => {

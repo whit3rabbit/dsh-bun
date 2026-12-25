@@ -5,9 +5,9 @@
  * additional set stays one shared derivation across backend dialects.
  */
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { canonicalPath, workspaceWritableRoots, writableRoots } from '@deepseek-ai/dsh-sandbox'
 
@@ -31,13 +31,41 @@ describe('canonicalPath', () => {
 
 describe('workspaceWritableRoots', () => {
   it('workspace-write grants only the workspace when no extra root is configured', () => {
-    const ws = mkdtempSync(join(tmpdir(), 'dsh-ws-'))
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-ws-')))
     roots.push(ws)
-    expect(workspaceWritableRoots({ mode: 'workspace-write', workspaceRoot: ws })).toEqual([realpathSync.native(ws)])
+    expect(workspaceWritableRoots({ mode: 'workspace-write', workspaceRoot: ws })).toEqual([ws])
+    // A trailing separator names the same directory.
+    expect(workspaceWritableRoots({ mode: 'workspace-write', workspaceRoot: `${ws}${sep}` })).toEqual([ws])
+  })
+
+  it('rejects a workspace root that a link, or a link in place of a parent, resolves elsewhere', () => {
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-ws-')))
+    roots.push(base)
+    const outside = join(base, 'outside')
+    const parent = join(base, 'parent')
+    const ws = join(parent, 'ws')
+    mkdirSync(join(outside, 'ws'), { recursive: true })
+    mkdirSync(ws, { recursive: true })
+    const derive = (mode: 'read-only' | 'workspace-write') => workspaceWritableRoots({ mode, workspaceRoot: ws })
+    expect(derive('workspace-write')).toEqual([ws])
+
+    renameSync(ws, join(base, 'moved'))
+    symlinkSync(outside, ws, 'junction')
+    expect(() => derive('workspace-write')).toThrow(expect.objectContaining({ code: 'SANDBOX_INVALID_ROOT' }))
+    expect(() => derive('workspace-write')).toThrow(`Invalid sandbox workspace root ${JSON.stringify(ws)}: it resolves to ${JSON.stringify(outside)}`)
+    expect(derive('read-only')).toEqual([])
+
+    renameSync(parent, join(base, 'moved-parent'))
+    symlinkSync(outside, parent, 'junction')
+    expect(() => derive('workspace-write')).toThrow(JSON.stringify(join(outside, 'ws')))
+  })
+
+  it('keeps the spelling of a workspace root that does not exist', () => {
+    expect(workspaceWritableRoots({ mode: 'workspace-write', workspaceRoot: '/does/not/exist/anywhere-xyz' })).toEqual(['/does/not/exist/anywhere-xyz'])
   })
 
   it('workspace-write deduplicates physical extra directories and rejects symlink aliases', () => {
-    const ws = mkdtempSync(join(tmpdir(), 'dsh-ws-'))
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-ws-')))
     const extra = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-extra-')))
     const alias = join(ws, 'alias')
     symlinkSync(extra, alias, 'dir')
@@ -105,7 +133,7 @@ describe('writableRoots', () => {
   })
 
   it('workspace-write grants the workspace root plus the platform temp areas, canonical and deduplicated', () => {
-    const ws = mkdtempSync(join(tmpdir(), 'dsh-ws-'))
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-ws-')))
     roots.push(ws)
     const writable = writableRoots({ mode: 'workspace-write', workspaceRoot: ws })
     expect(writable).toContain(realpathSync.native(ws))
@@ -116,7 +144,7 @@ describe('writableRoots', () => {
   })
 
   it('workspace-write includes an explicit extra directory beside the temp areas', () => {
-    const ws = mkdtempSync(join(tmpdir(), 'dsh-ws-'))
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-ws-')))
     const extra = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-extra-')))
     roots.push(ws, extra)
     expect(writableRoots({

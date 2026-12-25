@@ -329,7 +329,7 @@ describe('IM bundle Loader composition', () => {
     ctx.provide('storageDomain', facility)
     ctx.provide('agentPresets', { mount: () => Promise.resolve() } as never)
     ctx.provide('attachments', { saveImages: async () => [] } as never)
-    ctx.provide('fs', { resolve: async () => ({}), processPath: () => '', writeBytes: async () => ({}) } as never)
+    ctx.provide('fs', { resolve: async () => ({}), processPath: () => process.cwd(), writeBytes: async () => ({}) } as never)
     ctx.provide('workingDirectory', { ensure: async () => root } as never)
     const model = new BundleModel()
     ctx.llm.registerAdapter(['mock'], model)

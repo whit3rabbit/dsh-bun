@@ -206,6 +206,7 @@ export function apply(ctx: Context): void {
 
 - **`node:vm` 隔离的是全局对象，不是权限。** 函数只能通过 `host.fs` 和 `host.exec` 抵达目标机器，而运行策略恰好围栏这两个面；若代码找到了进入守护进程的其他通道，该通道不受围栏约束。
 - **强制执行需要目标机器上有可用的 runner。** 守护进程产物只携带“一个程序加 argv”形式的 runner，因此在 Linux 上用 `bwrap` 约束命令，无法携带 Landlock launcher、macOS profile 或 Windows ACL runner。在其他平台上，或在其 bubblewrap 无法创建 profile 的 Linux 主机上，受限模式下的文件操作仍在文件围栏约束下运行，但每个命令都会以 `SANDBOX_UNAVAILABLE` 失败；`danger-full-access` 在这些机器上正常运行。
+- **运行会跟随作为其工作区根目录的链接。** 守护进程在每次运行时解析 `workspaceRoot`，且不保存可供比较的规范路径，因此能写入该目录的父目录的命令可以把它替换为链接，从而移动下一次运行的写入范围。本机上的 Session 会拒绝这样的根目录。
 - **文件围栏与运行的命令授予的临时区域不同。** 在 `workspace-write` 下，`host.fs` 只能写入策略的 workspace 根目录与额外可写根目录，而受限命令还会得到 bwrap profile 提供的临时 `/tmp`。该围栏是针对运行所指名路径的策略检查，而不是内核边界：命令自身的写入由内核拒绝，读取永不受围栏限制。
 - **受限策略在运行时无法放宽。** 升权留给拥有审批的工具：运行的 `host.sandbox` 是只读的，放宽后的重试是以更宽策略发起的新运行。
 - **尚无随产品交付的工具或配置使用此能力。** 现有工具继续使用各自当前的文件系统和子进程服务。

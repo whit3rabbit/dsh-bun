@@ -48,7 +48,7 @@ The command can read the whole host tree, but the write fails with `Read-only fi
 
 ### Failures
 
-Under `workspace-write`, an extra directory that is missing, is not a directory, or is reached through a symlink makes the builder throw `SandboxInvalidRootError` (`SANDBOX_INVALID_ROOT`) before any process starts. `read-only` ignores extra directories. When Bubblewrap cannot set up the sandbox, for example because the host does not allow unprivileged user namespaces, it prints a line that starts with `bwrap: ` on stderr and the command does not run; `BWRAP_RUNNER_FAILURE_RULES` matches that line on any nonzero exit.
+Under `workspace-write`, an extra directory that is missing, is not a directory, or is reached through a symlink makes the builder throw `SandboxInvalidRootError` (`SANDBOX_INVALID_ROOT`) before any process starts. A workspace root that resolves to another directory is refused in the same way. `read-only` ignores extra directories. When Bubblewrap cannot set up the sandbox, for example because the host does not allow unprivileged user namespaces, it prints a line that starts with `bwrap: ` on stderr and the command does not run; `BWRAP_RUNNER_FAILURE_RULES` matches that line on any nonzero exit.
 
 -----
 
@@ -64,7 +64,7 @@ The profile restricts file writes and process visibility; the rest of the host f
 
 `--ro-bind / /` makes the host tree readable and read-only. `--dev /dev` mounts a fresh `/dev`. `--unshare-pid` with `--proc /proc` gives the command a private PID namespace: the command manages its own descendants but cannot see host processes, so procfs links such as `/proc/1/root` cannot bypass the read-only mounts. `--die-with-parent` kills the sandboxed processes when the process that started `bwrap` dies. The [historical private-PID note](../../../.agents/notes/archived/bug-fix/2026-08-06-bwrap-private-pid-namespace.md) records why the PID namespace is private.
 
-Under `workspace-write`, `--tmpfs /tmp` replaces `/tmp` with an empty file system that disappears when the command exits, and one `--bind` per root makes the workspace root and each explicit extra directory writable. `workspaceWritableRoots` from [`dsh-sandbox`](../../sandbox/sandbox/README.md) supplies those roots canonical and deduplicated, and raises `SandboxInvalidRootError` for an unusable extra directory.
+Under `workspace-write`, `--tmpfs /tmp` replaces `/tmp` with an empty file system that disappears when the command exits, and one `--bind` per root makes the workspace root and each explicit extra directory writable. `workspaceWritableRoots` from [`dsh-sandbox`](../../sandbox/sandbox/README.md) supplies those roots canonical and deduplicated, and raises `SandboxInvalidRootError` for an unusable extra directory or a workspace root that a link redirects.
 
 ### Diagnostics
 

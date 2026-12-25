@@ -1,5 +1,5 @@
 /** Real Agent, card service and projections with controlled Creator and profile operations. */
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -62,7 +62,7 @@ export async function deliverBundle(cwd: string, name: string): Promise<string> 
  * @returns the context, the root agent, the service mocks and the card helpers.
  */
 export async function fixture(initial?: PageCardState, profile = 'web') {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-creation-'))
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-creation-')))
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(directory, { recursive: true, force: true }) })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })

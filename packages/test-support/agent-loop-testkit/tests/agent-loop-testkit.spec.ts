@@ -95,7 +95,7 @@ describe('dsh-agent-loop-testkit', () => {
   })
 
   it('keeps an existing filesystem when enabling working directories and their runtime context', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'testkit-filesystem-'))
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'testkit-filesystem-')))
     const ctx = new Context()
     try {
       await ctx.plugin(FsLocal, { cwd: root })
