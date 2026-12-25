@@ -131,7 +131,7 @@ export const InputBar = memo(function InputBar({
       : `${error.message} (${error.code})`)
   }, [promptError, showToast, t, imageLimits])
   useEffect(() => {
-    if (notice?.level === 'error') showToast(notice.text)
+    if (notice?.level === 'error' && notice.homeOnly !== true) showToast(notice.text)
   }, [notice, showToast])
   const rowRef = useRef<HTMLDivElement | null>(null)
   useLayoutEffect(() => {
@@ -446,8 +446,8 @@ export const InputBar = memo(function InputBar({
           onDone={dismissToast}
         />
       )}
-      {notice?.level === 'info' && (
-        <div className={css.notice} role="status">
+      {notice !== null && (notice.homeOnly === true ? variant === 'hero' : notice.level === 'info') && (
+        <div className={clsx(css.notice, notice.level === 'error' && css.noticeError)} role="status">
           {notice.text}
         </div>
       )}

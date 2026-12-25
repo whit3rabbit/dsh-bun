@@ -385,9 +385,9 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
   }
 
   /**
-   * Report unmatched commands as errors and throw on Remote refusal. Admitted commands normally leave
-   * handler feedback to the transcript. With attachments, propagate a handler error so the composer
-   * keeps the draft and files.
+   * Report unmatched commands as errors and throw on Remote refusal. Admitted commands leave handler
+   * feedback to the transcript, and to the composer while the blank home hides it. With attachments,
+   * propagate a handler error so the composer keeps the draft and files.
    * @see [Attachment-carrying submissions](../../README.md#attachment-carrying-submissions)
    */
   private async execute(
@@ -404,6 +404,8 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
     if (attachments.length > 0 && result.value.result.kind === 'error') {
       return { kind: 'error', text: result.value.result.text }
     }
+    const { kind, text } = result.value.result
+    if (text !== undefined && text !== '') this.noticeFor(session.sessionId, kind, text, { homeOnly: true })
     return { kind: 'success' }
   }
 
@@ -431,8 +433,8 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
   }
 
   /**
-   * Fire-and-forget execute for the internal ('handled') paths. Outcomes are
-   * NOT surfaced here: the host executor durably logs the command lifecycle
+   * Fire-and-forget execute for the internal ('handled') paths. Handler outcomes
+   * need no surface here: `execute` shows them on the blank home, the host executor durably logs the command lifecycle
    * (`command/run`/`command/done`), and the mux-broadcast events render as a
    * persistent flow node on every tab. Only an admission failure — which never
    * entered a handler and therefore never logged — falls back to the composer
@@ -461,13 +463,15 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
     })
   }
 
-  /** Route an admission failure to the session's composer notice channel (scope gone = attempt died with it). */
-  private noticeFor(id: SessionId, level: 'info' | 'error', text: string): void {
+  /** Route an outcome to the session's composer notice channel (scope gone = attempt died with it). */
+  private noticeFor(
+    id: SessionId, result: CommandResult['kind'], text: string, options?: { readonly homeOnly: boolean },
+  ): void {
     const actx = this.scopeFor(id)
     if (actx === undefined) return
     const conversation = actx.get('conversation')
     if (conversation === undefined) return
-    conversation.input.for(actx).notify(level, text)
+    conversation.input.for(actx).notify(result === 'error' ? 'error' : 'info', text, options)
   }
 
   /** id → actx interchange (registered exchange point: this service coordinates for projection-only sources). */

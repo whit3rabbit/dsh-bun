@@ -673,10 +673,11 @@ export class SessionInputShell implements SessionInput {
    * Surface a notice from outside the machine (detached command results).
    * @param level - severity tier.
    * @param text - notice body.
+   * @param options - `homeOnly` limits the notice to the blank home.
    */
-  notify(level: 'info' | 'error', text: string): void {
+  notify(level: 'info' | 'error', text: string, options: { readonly homeOnly?: boolean } = {}): void {
     this.noticeSeq += 1
-    this.notices.set({ level, text, seq: this.noticeSeq })
+    this.notices.set({ level, text, seq: this.noticeSeq, ...options })
   }
 
   /**
