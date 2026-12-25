@@ -288,6 +288,35 @@ export interface LlmConfigurableProvider {
   nativeAuth?: LlmNativeAuth
   /** Configuration diagnostic for repair; unaffected models may remain serviceable. */
   error?: string
+  /** Whether listing this shipped provider's models contacts it; absent when the installed catalog answers. */
+  liveListing?: boolean
+  /** What a plugin suggests a configuration surface fills in for this provider; absent when none offers it. */
+  offer?: LlmProviderOffer
+}
+
+/**
+ * A suggestion for configuring one provider. It registers no route and contacts nothing: a configuration
+ * surface copies these values into the profile the user saves.
+ */
+export interface LlmProviderOffer {
+  /** Provider name to show in a list of choices. */
+  displayName: string
+  /** Where models run: a server on the user's machine or network, a service that relays to others, or a hosted service. */
+  group: 'local' | 'gateway' | 'hosted'
+  /** Wire protocol; unused while the owning adapter ships the provider. */
+  api?: string
+  /** Endpoint; unused while the owning adapter ships the provider. */
+  baseURL?: string
+  /** HTTPS page where the user creates an API key. */
+  keyURL?: string
+  /** Whether the server normally accepts requests without a key. */
+  keyless?: boolean
+  /** Short remark shown with the name, such as the country of the company that runs the service. */
+  label?: string
+  /** Wire-compatibility switches for the route, in the owning adapter's vocabulary. */
+  compat?: Readonly<Record<string, string | number | boolean>>
+  /** Context window for a model whose size the endpoint does not report. */
+  contextWindow?: number
 }
 
 /** Authentication a provider route performs without a credential reference in its profile. */

@@ -109,7 +109,7 @@ describe('EndpointsSection', () => {
   it('adds a compatible server, its model, and the default model', async () => {
     const host = await show()
     fireEvent.click(await screen.findByRole('button', { name: en.add }))
-    fireEvent.change(screen.getByLabelText(en.service), { target: { value: 'compatible:openai-completions' } })
+    fireEvent.change(screen.getByLabelText(en.service), { target: { value: 'api:openai-completions' } })
     fireEvent.click(screen.getByRole('button', { name: en.save }))
     expect(screen.getByText(en.baseUrlMissing)).toBeTruthy()
 
@@ -130,6 +130,33 @@ describe('EndpointsSection', () => {
     ])
     expect(screen.getByLabelText<HTMLSelectElement>(en.defaultModel).value).toBe('["localhost-1","local-1"]')
     expect(document.body.textContent).not.toContain('none')
+  })
+
+  it('groups the offered services, says what an offer remarks, and links to its key page', async () => {
+    const hosted = { group: 'hosted', api: 'openai-completions', baseURL: 'https://api.acme.test/v1' } as const
+    await show({
+      profiles: { openai: { apiKeyEnv: 'OPENAI_API_KEY' } },
+      offers: {
+        acme: { ...hosted, displayName: 'Acme', label: 'China-based company', keyURL: 'https://acme.test/keys' },
+        ollama: { ...hosted, displayName: 'Ollama', group: 'local', keyless: true },
+      },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: en.add }))
+    const select = screen.getByLabelText<HTMLSelectElement>(en.service)
+    expect(select.selectedOptions[0]!.textContent).toBe(en.serviceOpenaiCompletions)
+    // A group without a member is left out.
+    expect([...select.querySelectorAll('optgroup')].map(group => [group.label, ...[...group.children].map(option => option.textContent)])).toEqual([
+      [en.groupCustom, en.serviceOpenaiCompletions, en.serviceOpenaiResponses, en.serviceAnthropicMessages],
+      [en.groupLocal, 'Ollama'],
+      [en.groupHosted, 'Acme (China-based company)', 'Anthropic', 'OpenAI (already added)'],
+    ])
+    expect(screen.queryByRole('link')).toBeNull()
+    fireEvent.change(select, { target: { value: 'offer:acme' } })
+    expect(select.value).toBe('offer:acme')
+    expect(screen.getByRole('link', { name: t('keyLink', { host: 'acme.test' }) }).getAttribute('href')).toBe('https://acme.test/keys')
+    fireEvent.change(select, { target: { value: 'offer:ollama' } })
+    expect(screen.getByText(en.keyHintOptional)).toBeTruthy()
+    expect(screen.getByText(en.modelsHintLocal)).toBeTruthy()
   })
 
   it('reads 128K as 128,000 and refuses a limit it cannot read', async () => {
@@ -173,6 +200,7 @@ describe('EndpointsSection', () => {
     const host = await show()
     host.calls.discover.mockResolvedValue({ ok: true, value: Array.from({ length: 30 }, (_, index) => ({ id: `model-${String(index)}` })) } as never)
     fireEvent.click(await screen.findByRole('button', { name: en.add }))
+    fireEvent.change(screen.getByLabelText(en.service), { target: { value: 'offer:openai' } })
     const search = await screen.findByLabelText(en.searchModels)
     fireEvent.change(search, { target: { value: 'model-27' } })
     expect(screen.getAllByRole('checkbox')).toHaveLength(1)

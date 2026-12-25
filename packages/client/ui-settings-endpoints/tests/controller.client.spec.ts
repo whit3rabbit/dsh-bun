@@ -8,6 +8,15 @@ const LOCAL = {
   headers: { 'x-team': 'a' }, models: [{ id: 'local-1', contextWindow: 8192 }],
 }
 
+const OFFERS = {
+  ollama: {
+    displayName: 'Ollama', group: 'local', api: 'openai-completions', baseURL: 'http://127.0.0.1:11434/v1', keyless: true,
+    contextWindow: 32_768, compat: { supportsStore: false, maxTokensField: 'max_tokens' },
+  },
+  acme: { displayName: 'Acme', group: 'hosted', api: 'anthropic-messages', baseURL: 'https://api.acme.test', keyURL: 'https://acme.test/keys' },
+  openrouter: { displayName: 'OpenRouter', group: 'gateway' },
+} as const
+
 type Host = Awaited<ReturnType<typeof mount>>
 
 /** Fill the new-endpoint form with a server and its first listed model. */
@@ -33,7 +42,7 @@ describe('reading', () => {
       { id: 'openai', service: { kind: 'catalog', provider: 'openai' }, key: { configured: false }, models: [] },
       { id: 'local', service: { kind: 'compatible', api: 'openai-completions' }, key: { configured: true }, removable: true },
     ])
-    expect(state.available).toEqual(['anthropic'])
+    expect(state.offers.map(({ id, added }) => [id, added])).toEqual([['anthropic', false], ['openai', true]])
     expect(state.defaultModel).toEqual({ provider: 'local', model: 'local-1', usable: true })
   })
 
@@ -71,23 +80,35 @@ describe('adding', () => {
     expect(host.calls.setKey.mock.invocationCallOrder[0]).toBeLessThan(host.calls.mutate.mock.invocationCallOrder[0]!)
     expect(host.profiles['local']).toEqual({
       apiKeyEnv: 'LOCAL_API_KEY', api: 'openai-completions', baseURL: 'http://localhost:1/v1', displayName: 'Local',
+      compat: { supportsStore: false },
       models: [{ id: 'local-1', contextWindow: 128_000 }],
     })
     expect(host.selection).toEqual({ provider: 'local', model: 'local-1' })
     await vi.waitFor(() => { expect(host.store.getSnapshot().defaultModel.usable).toBe(true) })
   })
 
+  it('starts on a server the user names, with nothing filled in or asked', async () => {
+    const host = await mount({ offers: OFFERS })
+    await host.open()
+    host.actions.add()
+    expect(host.store.getSnapshot().form).toMatchObject({
+      draft: { service: { kind: 'compatible', api: 'openai-completions' }, name: '', baseURL: '' }, listing: 'idle',
+    })
+    expect(host.calls.discover).not.toHaveBeenCalled()
+  })
+
   it('lists a hosted service from the installed catalog without contacting an address', async () => {
     const host = await mount()
     await host.open()
     host.actions.add()
+    host.actions.changeService({ kind: 'catalog', provider: 'openai' })
     await vi.waitFor(() => { expect(host.store.getSnapshot().form?.listed).toEqual([{ id: 'gpt-x', name: 'GPT X' }]) })
     expect(host.calls.discover.mock.calls).toEqual([['llm-pi-ai', { provider: 'openai' }]])
 
     host.actions.change({ key: 'sk-1', defaultModel: 'gpt-x' })
     host.actions.save()
     await vi.waitFor(() => { expect(host.selection).toEqual({ provider: 'openai', model: 'gpt-x' }) })
-    expect(host.profiles['openai']).toEqual({ apiKeyEnv: 'OPENAI_API_KEY' })
+    expect(host.profiles['openai']).toEqual({ apiKeyEnv: 'OPENAI_API_KEY', displayName: 'OpenAI' })
   })
 
   it('writes nothing while a requirement is unmet', async () => {
@@ -124,10 +145,99 @@ describe('adding', () => {
     const host = await mount()
     await host.open()
     host.actions.add()
+    host.actions.changeService({ kind: 'catalog', provider: 'openai' })
     host.actions.changeService({ kind: 'compatible', api: 'openai-completions' })
     await Promise.resolve()
     await Promise.resolve()
     expect(host.store.getSnapshot().form).toMatchObject({ listed: [], listing: 'idle' })
+  })
+})
+
+describe('adding an offered service', () => {
+  const service = (host: Host, id: string) => host.store.getSnapshot().offers.find(offer => offer.id === id)!.service
+  const choose = async (host: Host, id: string): Promise<void> => {
+    await host.open()
+    host.actions.add()
+    host.actions.changeService(service(host, id))
+  }
+  const saved = (host: Host) => vi.waitFor(() => { expect(host.store.getSnapshot().form).toBeUndefined() })
+
+  it('fills in a local server, asks it only on request, and stores it without a typed key', async () => {
+    const host = await mount({ offers: OFFERS })
+    await choose(host, 'ollama')
+    expect(host.store.getSnapshot().form?.draft).toMatchObject({ name: 'Ollama', baseURL: 'http://127.0.0.1:11434/v1', key: '' })
+    expect(host.calls.discover).not.toHaveBeenCalled()
+
+    host.actions.fetchModels()
+    await vi.waitFor(() => { expect(host.store.getSnapshot().form?.listing).toBe('loaded') })
+    expect(host.calls.discover).toHaveBeenCalledWith('llm-pi-ai', { baseURL: 'http://127.0.0.1:11434/v1', api: 'openai-completions' })
+    // The second model is also in an installed catalog, whose size says nothing about what this server loaded.
+    host.actions.toggleModel('local-1')
+    host.actions.toggleModel('vendor/gpt-x')
+    host.actions.toggleModel('by-hand')
+    host.actions.save()
+    await saved(host)
+    expect(host.calls.setKey).toHaveBeenCalledWith('OLLAMA_API_KEY', 'none')
+    expect(host.profiles['ollama']).toMatchObject({
+      apiKeyEnv: 'OLLAMA_API_KEY', displayName: 'Ollama', compat: OFFERS.ollama.compat,
+      models: [{ id: 'local-1', contextWindow: 32_768 }, { id: 'vendor/gpt-x', contextWindow: 32_768 }, { id: 'by-hand', contextWindow: 32_768 }],
+    })
+  })
+
+  it('adds the same server again under another id', async () => {
+    const host = await mount({ offers: OFFERS, profiles: { ollama: LOCAL }, keys: ['LOCAL_API_KEY'], defaultModel: { provider: 'ollama', model: 'local-1' } })
+    await choose(host, 'ollama')
+    host.actions.change({ baseURL: 'http://10.0.0.2:11434/v1' })
+    host.actions.toggleModel('by-hand')
+    host.actions.save()
+    await saved(host)
+    expect(host.profiles['ollama']).toEqual(LOCAL)
+    expect(host.profiles['ollama-2']).toMatchObject({ baseURL: 'http://10.0.0.2:11434/v1', apiKeyEnv: 'OLLAMA_2_API_KEY' })
+  })
+
+  it('keeps a key already held under the same name', async () => {
+    const host = await mount({ offers: OFFERS, keys: ['OLLAMA_API_KEY'] })
+    await choose(host, 'ollama')
+    host.actions.toggleModel('by-hand')
+    host.actions.save()
+    await saved(host)
+    expect(host.calls.setKey).not.toHaveBeenCalled()
+  })
+
+  it('replaces what it filled in when the service changes, and keeps a name the user typed', async () => {
+    const host = await mount({ offers: OFFERS })
+    await choose(host, 'ollama')
+    host.actions.changeService(service(host, 'acme'))
+    expect(host.store.getSnapshot().form?.draft).toMatchObject({ name: 'Acme', baseURL: 'https://api.acme.test' })
+    host.actions.change({ name: 'Mine' })
+    host.actions.changeService({ kind: 'compatible', api: 'openai-completions' })
+    expect(host.store.getSnapshot().form).toMatchObject({ offer: undefined, draft: { name: 'Mine', baseURL: '' } })
+    // A hosted service still needs its key.
+    host.actions.changeService(service(host, 'acme'))
+    host.actions.save()
+    expect(host.store.getSnapshot().form?.problems).toEqual(['keyMissing', 'modelsMissing', 'defaultMissing'])
+  })
+
+  it('contacts a service with a live list only on request, and stores the sizes it reports', async () => {
+    const host = await mount({ offers: OFFERS })
+    host.calls.discover.mockResolvedValue({ ok: true, value: [{ id: 'new/model', name: 'New', contextWindow: 256_000, maxTokens: 32_000 }] } as never)
+    await choose(host, 'openrouter')
+    expect(host.calls.discover).not.toHaveBeenCalled()
+    host.actions.fetchModels()
+    await vi.waitFor(() => { expect(host.store.getSnapshot().form?.listing).toBe('loaded') })
+    expect(host.calls.discover.mock.calls).toEqual([['llm-pi-ai', { provider: 'openrouter' }]])
+    host.actions.toggleModel('new/model')
+    host.actions.change({ key: 'sk-or' })
+    host.actions.save()
+    await saved(host)
+    expect(host.profiles['openrouter']).toEqual({
+      apiKeyEnv: 'OPENROUTER_API_KEY', displayName: 'OpenRouter',
+      models: [{ id: 'new/model', name: 'New', contextWindow: 256_000, maxTokens: 32_000 }],
+    })
+
+    host.calls.discover.mockClear()
+    host.actions.edit(host.store.getSnapshot().endpoints[0]!)
+    expect(host.calls.discover).not.toHaveBeenCalled()
   })
 })
 

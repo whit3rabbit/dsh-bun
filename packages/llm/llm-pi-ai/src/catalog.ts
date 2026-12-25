@@ -803,6 +803,12 @@ function invalid(provider: string, detail: string): never {
 }
 
 /**
+ * Protocol of a model the installed catalog does not list, for a provider that serves every model over it. OpenRouter
+ * publishes models between pi-ai releases, and its catalog entries use Anthropic Messages for some models only.
+ */
+const UNLISTED_MODEL_API: Readonly<Record<string, Api>> = { openrouter: 'openai-completions' }
+
+/**
  * The one wire protocol a catalog route's shipped models agree on. This is what
  * lets a deployment add a model the installed catalog has not caught up with —
  * a provider's newest release — without restating the protocol its siblings
@@ -1011,7 +1017,7 @@ export function resolveRouteModels(
     invalid(provider, 'resolves no models; the installed catalog does not describe this route, so its models'
       + ' must be listed in configuration')
   }
-  const routeApi = sharedCatalogApi(defaults)
+  const routeApi = sharedCatalogApi(defaults) ?? UNLISTED_MODEL_API[provider]
   // Vocabulary before protocols: a withheld or undeclared switch is refused
   // wherever it is written, so it cannot look applied on a route whose models
   // never reach the protocol that would have taken it.

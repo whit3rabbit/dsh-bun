@@ -4,7 +4,7 @@
  * plain data; the controller performs the Host calls.
  */
 
-import type { LlmDiscoveredModel, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
+import type { LlmConfigurableProvider, LlmDiscoveredModel, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
 /** Row id of the pi-ai adapter, whose `providers` dictionary holds every endpoint. */
@@ -16,8 +16,8 @@ export const DEFAULT_MODEL_NS = 'agent-default-model'
 /** Settings namespace of the model shared by session titles and other small tasks. */
 export const AUXILIARY_NS = 'auxiliary-model'
 
-/** Services the adapter ships a model catalog for and this page offers by name. */
-export const HOSTED_SERVICES = ['openai', 'anthropic'] as const
+/** Services the adapter ships a model catalog for and this page lists even when no plugin offers them. */
+export const HOSTED_SERVICES: Readonly<Record<string, string>> = { openai: 'OpenAI', anthropic: 'Anthropic' }
 
 /** Protocols a self-declared endpoint may speak on this page. */
 export const COMPATIBLE_APIS = ['openai-completions', 'openai-responses', 'anthropic-messages'] as const
@@ -37,8 +37,75 @@ const REASONING_EFFORTS: Readonly<Record<string, string>> = { low: 'low', medium
  * catalog the adapter ships, or an address the user declares.
  */
 export type EndpointService =
-  | { readonly kind: 'catalog'; readonly provider: string }
-  | { readonly kind: 'compatible'; readonly api: string }
+  | {
+    readonly kind: 'catalog'
+    readonly provider: string
+    /** Whether listing its models contacts the service, which then happens only when the user asks. */
+    readonly live?: true
+  }
+  | {
+    readonly kind: 'compatible'
+    readonly api: string
+    /** Offer that filled in the address, by id. */
+    readonly offer?: string
+  }
+
+/** One named choice of the service list. */
+export interface EndpointOffer {
+  /** Provider id the offer is for, which a new endpoint takes when it is free. */
+  readonly id: string
+  readonly name: string
+  readonly group: 'local' | 'gateway' | 'hosted'
+  readonly service: EndpointService
+  /** Whether an endpoint is already configured under this id. */
+  readonly added: boolean
+  /** Address to fill in; empty for a catalog service. */
+  readonly baseURL: string
+  readonly keyURL?: string | undefined
+  readonly keyless?: boolean | undefined
+  readonly label?: string | undefined
+  readonly compat?: Readonly<Record<string, string | number | boolean>> | undefined
+  readonly contextWindow?: number | undefined
+}
+
+/**
+ * What a directory entry connects to.
+ * @param entry - configurable provider.
+ * @param api - protocol its stored profile names, if any.
+ * @returns the service.
+ */
+export function serviceOf(entry: LlmConfigurableProvider, api?: string): EndpointService {
+  // A shipped route whose protocol is overridden points at another service, so its address must stay visible.
+  if (entry.declared === true || api !== undefined) return { kind: 'compatible', api: api ?? '' }
+  return { kind: 'catalog', provider: entry.provider, ...entry.liveListing === true ? { live: true } : {} }
+}
+
+/**
+ * The named choices of the service list.
+ * @param directory - configurable providers.
+ * @param saved - ids of saved endpoints.
+ * @returns what plugins offer and the {@link HOSTED_SERVICES}, by name.
+ */
+export function offersOf(directory: readonly LlmConfigurableProvider[], saved: readonly string[]): EndpointOffer[] {
+  return directory.flatMap((entry): EndpointOffer[] => {
+    const { provider, offer } = entry
+    const name = offer?.displayName ?? HOSTED_SERVICES[provider]
+    if (name === undefined) return []
+    const service: EndpointService = entry.declared === true
+      ? { kind: 'compatible', api: offer?.api ?? '', offer: provider }
+      : serviceOf(entry)
+    return [{
+      id: provider,
+      name,
+      group: offer?.group ?? 'hosted',
+      service,
+      // A provider configured in a row of its own is not under `providers`, where this page writes.
+      added: saved.includes(provider) || entry.settingsNs !== ENDPOINTS_NS,
+      baseURL: service.kind === 'compatible' ? offer?.baseURL ?? '' : '',
+      keyURL: offer?.keyURL, keyless: offer?.keyless, label: offer?.label, compat: offer?.compat, contextWindow: offer?.contextWindow,
+    }]
+  }).sort((left, right) => left.name.localeCompare(right.name))
+}
 
 /** One stored model; fields this page does not edit are kept as they were. */
 export interface EndpointModel {
@@ -170,11 +237,14 @@ function modelKey(id: string): string {
  * report from the catalogs installed with the application.
  * @param listed - models the endpoint reported.
  * @param installed - models of the installed catalogs.
+ * @param contextWindow - context window the service's offer states for a model of unreported size. It goes before the
+ * catalogs, because a local server may load a model with less than the model supports.
  * @returns one entry per listed model, in listing order.
  */
 export function describeModels(
   listed: readonly LlmDiscoveredModel[],
   installed: readonly LlmDiscoveredModel[],
+  contextWindow?: number,
 ): EndpointModel[] {
   const known = new Map(installed.map(model => [modelKey(model.id), model]))
   return listed.map((model) => {
@@ -184,7 +254,7 @@ export function describeModels(
     return {
       id: model.id,
       ...model.name === undefined || model.name === model.id ? {} : { name: model.name },
-      contextWindow: model.contextWindow ?? match?.contextWindow ?? UNKNOWN_CONTEXT_WINDOW,
+      contextWindow: model.contextWindow ?? contextWindow ?? match?.contextWindow ?? UNKNOWN_CONTEXT_WINDOW,
       ...maxTokens === undefined ? {} : { maxTokens },
       ...input === undefined ? {} : { input: [...input] },
     }
@@ -250,11 +320,23 @@ export function problemsOf(draft: EndpointDraft, requirements: EndpointRequireme
 }
 
 /** A stored model without the fields the form left undefined. */
-function storedModel(service: EndpointService, model: EndpointModel): JsonValue {
+function storedModel(service: EndpointService, model: EndpointModel, contextWindow: number): JsonValue {
   // A shipped model inherits its limits; nothing supplies them for a declared one.
-  const limits = service.kind === 'compatible' ? { contextWindow: model.contextWindow ?? UNKNOWN_CONTEXT_WINDOW } : {}
+  const limits = service.kind === 'compatible' ? { contextWindow: model.contextWindow ?? contextWindow } : {}
   const fields = Object.entries<JsonValue | undefined>({ ...model, ...limits })
   return Object.fromEntries(fields.filter(([, value]) => value !== undefined)) as JsonValue
+}
+
+/**
+ * The compatibility switches a new endpoint is stored with.
+ * @param service - what it connects to.
+ * @param offer - offer that filled in the form, if any.
+ * @returns the switches, or undefined for none.
+ */
+export function compatFor(service: EndpointService, offer: EndpointOffer | undefined): EndpointOffer['compat'] {
+  if (offer?.compat !== undefined) return offer.compat
+  // The adapter sends an unknown server OpenAI's `store` field, which strict servers refuse.
+  return service.kind === 'compatible' && service.api === 'openai-completions' ? { supportsStore: false } : undefined
 }
 
 /**
@@ -263,9 +345,14 @@ function storedModel(service: EndpointService, model: EndpointModel): JsonValue 
  * @param id - route id.
  * @param draft - checked draft.
  * @param keyRef - credential reference to record; undefined leaves an endpoint that names none as it is.
+ * @param unshown - what the form does not show: the context window of a model whose field is empty, and the
+ * compatibility switches to record, where undefined leaves the stored ones as they are.
  * @returns edits for the {@link ENDPOINTS_NS} row.
  */
-export function endpointEdits(id: string, draft: EndpointDraft, keyRef: string | undefined): SettingsPathOpView[] {
+export function endpointEdits(id: string, draft: EndpointDraft, keyRef: string | undefined, unshown: {
+  readonly contextWindow: number
+  readonly compat?: Readonly<Record<string, string | number | boolean>> | undefined
+}): SettingsPathOpView[] {
   const at = (field: string): string[] => ['providers', id, field]
   const edit = (field: string, value: JsonValue | undefined): SettingsPathOpView =>
     value === undefined ? { op: 'unset', path: at(field) } : { op: 'set', path: at(field), value }
@@ -276,10 +363,11 @@ export function endpointEdits(id: string, draft: EndpointDraft, keyRef: string |
   return [
     ...keyRef === undefined ? [] : [edit('apiKeyEnv', keyRef)],
     ...service.kind === 'compatible' ? [edit('api', service.api)] : [],
+    ...unshown.compat === undefined ? [] : [edit('compat', { ...unshown.compat })],
     edit('baseURL', baseURL === '' ? undefined : baseURL),
     edit('displayName', name === '' ? undefined : name),
     // A catalog service with no list of its own offers every model it ships.
-    edit('models', draft.models.length === 0 ? undefined : draft.models.map(model => storedModel(service, model))),
+    edit('models', draft.models.length === 0 ? undefined : draft.models.map(model => storedModel(service, model, unshown.contextWindow))),
   ]
 }
 

@@ -5,7 +5,7 @@ import Loader, { Group, type Entry, type EntryOptions } from '@deepseek-ai/cordi
 import LlmRuntime, { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import * as ProviderRow from '@deepseek-ai/dsh-llm-pi-ai/provider'
-import type { PiAiProviderRegistration } from '@deepseek-ai/dsh-llm-pi-ai'
+import type { PiAiProviderOffer, PiAiProviderRegistration } from '@deepseek-ai/dsh-llm-pi-ai'
 import { PiAiProviderRegistry, type PiAiRowRoutes } from '../src/registry.ts'
 
 class StubAdapter extends LlmAdapter {
@@ -266,6 +266,75 @@ describe('one route that several declarations name', () => {
   })
 })
 
+describe('a provider offer', () => {
+  const ollama: PiAiProviderOffer = {
+    provider: 'ollama', displayName: 'Ollama', group: 'local', api: 'openai-completions', baseURL: 'http://127.0.0.1:11434/v1',
+    keyless: true, contextWindow: 32_768, compat: { supportsStore: false },
+  }
+  const plugin = (...offers: PiAiProviderOffer[]) => ({
+    name: 'offers',
+    inject: ['piAiProviders'],
+    apply(ctx: Context) { ctx.piAiProviders.offer(offers) },
+  })
+  const listed = (ctx: Context, provider: string) => ctx.llm.listConfigurableProviders().find(entry => entry.provider === provider)
+
+  it('lists a provider for configuration without serving it, and leaves with its plugin', async () => {
+    const ctx = await runtime()
+    await ctx.plugin(LlmPiAi, { excludedCatalogProviders: ['moonshotai'] })
+    expect(listed(ctx, 'moonshotai')).toBeUndefined()
+    const fiber = await ctx.plugin(plugin(ollama, { provider: 'moonshotai', displayName: 'Moonshot AI', group: 'hosted', label: 'China-based company' }))
+
+    const { provider: _provider, ...offer } = ollama
+    expect(listed(ctx, 'ollama')).toEqual({
+      provider: 'ollama', displayName: 'Ollama', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'ollama'], declared: true, offer,
+    })
+    expect(listed(ctx, 'moonshotai')).toMatchObject({ declared: false, offer: { label: 'China-based company' } })
+    expect(ctx.llm.listProviders()).toEqual([])
+
+    await fiber.dispose()
+    expect(listed(ctx, 'ollama')).toBeUndefined()
+    expect(listed(ctx, 'moonshotai')).toBeUndefined()
+  })
+
+  it('stays attached to the provider once it is configured', async () => {
+    const ctx = await runtime()
+    await ctx.plugin(LlmPiAi, { providers: { ollama: { ...gateway, displayName: 'Desk' } } })
+    await ctx.plugin(plugin(ollama))
+    expect(listed(ctx, 'ollama')).toMatchObject({ displayName: 'Desk', offer: { displayName: 'Ollama', contextWindow: 32_768 } })
+    expect(names(ctx)).toEqual(['ollama=Desk'])
+  })
+
+  it.each([
+    ['no protocol', { api: undefined }, 'needs api and baseURL'],
+    ['an address the page must not store', { baseURL: 'file:///etc/passwd' }, 'baseURL that is not an http or https address'],
+    ['a link the page must not show', { keyURL: 'javascript:alert(1)' }, 'keyURL that is not an https address'],
+    ['an unusable size', { contextWindow: 0 }, 'contextWindow that is not a positive integer'],
+    ['a protocol the adapter does not speak', { api: 'telepathy', compat: undefined }, 'telepathy'],
+  ])('is refused with %s, together with the offers beside it', async (_name, fields, message) => {
+    const ctx = await runtime()
+    await ctx.plugin(LlmPiAi)
+    // A plugin is not type checked against the running engine, so these reach the service.
+    const invalid = { ...ollama, provider: 'broken', ...fields } as PiAiProviderOffer
+    await expect(ctx.plugin(plugin(ollama, invalid))).rejects.toThrow(message)
+    expect(listed(ctx, 'ollama')).toBeUndefined()
+  })
+
+  it('is refused when another plugin already makes it, which keeps the first', async () => {
+    const ctx = await runtime()
+    await ctx.plugin(LlmPiAi)
+    await ctx.plugin(plugin(ollama))
+    await expect(ctx.plugin(plugin({ ...ollama, displayName: 'Other' }))).rejects.toThrow('provider "ollama" is already offered')
+    expect(listed(ctx, 'ollama')?.offer?.displayName).toBe('Ollama')
+  })
+
+  it('says which provider is listed live', async () => {
+    const ctx = await runtime()
+    await ctx.plugin(LlmPiAi)
+    expect(listed(ctx, 'openrouter')?.liveListing).toBe(true)
+    expect(listed(ctx, 'openai')?.liveListing).toBeUndefined()
+  })
+})
+
 describe('the provider registry', () => {
   /** A registry whose publication the test controls, with a plugin that registers through it. */
   async function registry() {
@@ -279,7 +348,7 @@ describe('the provider registry', () => {
         new PiAiProviderRegistry(owned, (routes) => {
           if (refuse) throw new Error('publication refused')
           published.push(routes)
-        })
+        }, () => {})
       },
     })
     let handle!: PiAiProviderRegistration

@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/user/guide/providers.md
 /configure-models:
-  en: 377fcb524a7de1ee
-  zh: 2e6cdc905dae6965
+  en: b3c87608d0530443
+  zh: 1565ab9839f2e697
 /configure-models/configure-deepseek:
   en: 2dbcf2b118d86e56
   zh: 5cdc728de0ff3e42

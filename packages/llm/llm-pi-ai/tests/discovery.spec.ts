@@ -143,6 +143,25 @@ describe('draft-provider model discovery', () => {
     expect(server.headers[0]?.['user-agent']).toBe(userAgent())
   })
 
+  it('prefers the context size a local server serves over what the model supports', async () => {
+    const server = await listingServer({
+      body: JSON.stringify({
+        data: [
+          { id: 'llama.cpp', meta: { n_ctx: 8192, n_ctx_train: 262_144 } },
+          { id: 'vllm', max_model_len: 40_960 },
+          { id: 'lm-studio', loaded_context_length: 16_384, max_context_length: 131_072 },
+          { id: 'maximum-only', max_context_length: 131_072 },
+          { id: 'trained-only', meta: { n_ctx_train: 262_144 } },
+        ],
+      }),
+    })
+    const ctx = await harness()
+    const models = await ctx.llm.discoverModels('llm-pi-ai', { baseURL: `${server.url}/v1` })
+    expect(models.map(({ id, contextWindow }) => [id, contextWindow])).toEqual([
+      ['llama.cpp', 8192], ['vllm', 40_960], ['lm-studio', 16_384], ['maximum-only', 131_072], ['trained-only', undefined],
+    ])
+  })
+
   it('reads an enriched models map using route ids and nested capacities', async () => {
     const server = await listingServer({
       body: JSON.stringify({

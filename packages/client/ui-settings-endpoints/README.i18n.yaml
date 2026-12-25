@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-settings-endpoints/README.md
 /:
-  en: 1d9a59f67ffd2275
-  zh: 0a44802ace12662e
+  en: 153cea67abb890cc
+  zh: 283db219a17554f9
 /deepseek-ai-dsh-client-ui-settings-endpoints:
   en: 42c2f281e2ecf6fd
   zh: 8bfd7160742ad4ae
 /deepseek-ai-dsh-client-ui-settings-endpoints/summary:
-  en: 0948dd01c27986b0
-  zh: 7a0955dacb8d4f68
+  en: b3fca779274b3057
+  zh: 1d8a3225b9259196
 /deepseek-ai-dsh-client-ui-settings-endpoints/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-settings-endpoints/use-this-package:
-  en: 3956be343b649c2a
-  zh: 3f175dd1a2465536
+  en: f608cb25e12f222e
+  zh: 456be544483a388b
 /deepseek-ai-dsh-client-ui-settings-endpoints/understand-the-implementation:
-  en: 6b54e068b13ae7e0
-  zh: 4a444f498de9a900
+  en: 660277d90137dd71
+  zh: c54d4e45776133ae
 /deepseek-ai-dsh-client-ui-settings-endpoints/further-exploration:
   en: 6c00b756aa01cfca
   zh: 1c3ba194ad3bc11b
@@ -30,8 +30,8 @@
   en: ca75c51c89c2c9b0
   zh: 6e1c9a8fdde89577
 /deepseek-ai-dsh-client-ui-settings-endpoints/known-limitations-and-deferred-work:
-  en: 38b630cd2ab602c7
-  zh: 15ac5e9e95b9838a
+  en: 59c367b9f0a3d821
+  zh: 1b758586b091f41c
 /deepseek-ai-dsh-client-ui-settings-endpoints/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

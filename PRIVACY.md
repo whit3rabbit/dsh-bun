@@ -43,7 +43,7 @@ Config overrides:
   - `fallbackRegistries: []` — removes fallback npm/mirror registries (such as `registry.npmmirror.com`).
   - `detailNpmFileSources: []` — disables external npm file CDN fetches (`jsdelivr`, `unpkg`, `npmmirror`).
 - `llm-pi-ai`:
-  - `excludedCatalogProviders` — hides 17 DeepSeek and China-hosted providers from the default model catalog directory (user-configured `profiles` remain visible):
+  - `excludedCatalogProviders` — hides 17 DeepSeek and China-hosted providers from the default model catalog directory (providers that the user configured or a plugin offers remain visible):
     - `deepseek`
     - `ant-ling`
     - `kimi-coding`
@@ -93,7 +93,7 @@ Config overrides:
 
 Added rows:
 
-- `ui-settings-endpoints` ([`dsh-client-ui-settings-endpoints`](packages/client/ui-settings-endpoints/README.md)): the Models page of this branch. It connects OpenAI, Anthropic, and compatible endpoints and sets the default and auxiliary models. On first run, a prompt that names no other vendor leads to it. The page contacts a server only for **Fetch models**, at the address in the form.
+- `ui-settings-endpoints` ([`dsh-client-ui-settings-endpoints`](packages/client/ui-settings-endpoints/README.md)): the Models page of this branch. It connects local servers, gateways, and hosted providers and sets the default and auxiliary models. On first run, a prompt that names no other vendor leads to it. The page contacts a server only for **Fetch models**: the address in the form, or OpenRouter. It names OpenAI and Anthropic; a plugin can list more services, including excluded ones, with `ctx.piAiProviders.offer()`, which contacts nothing.
 
 The plugin registry page, `ui-settings-plugin-registry` ([`dsh-client-ui-settings-plugin-registry`](packages/client/ui-settings-plugin-registry/README.md)), comes from `cordis.bun.patch.yml`, which this branch shares with `master`. It sets the npm registry plugins are installed from. It contacts nothing itself. See [Use your own npm registry or plugin index](#own-registry).
 
@@ -401,7 +401,7 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 | Runtime code | `packages/llm/llm-deepseek/src/adapter.ts` | Strips `x-deepseek-harness-user-id`, `-session-id`, `-compact` headers |
 | Runtime code | `packages/llm/llm-deepseek/src/listing.ts` | Uses local `CLIENT_LISTING_KEY = 'deepseek-harness'` for incoming `/models` JSON |
 | Runtime code | `packages/llm/llm-pi-ai/src/config.ts` | Adds volatile `excludedCatalogProviders` config |
-| Runtime code | `packages/llm/llm-pi-ai/src/index.ts` | Filters catalog providers unless explicitly configured in `profiles` |
+| Runtime code | `packages/llm/llm-pi-ai/src/index.ts` | Filters catalog providers unless explicitly configured in `profiles` or offered by a plugin |
 | Runtime code | `packages/llm/llm-pi-ai/src/discovery.ts` | Removes OpenRouter `http-referer` and `x-title` headers |
 | Runtime code | `packages/web/web-fetch-http/src/index.ts` | Changes `DEFAULT_USER_AGENT` to `agent-client/1.0` |
 | Runtime code | `packages/web/web-search-deepseek/src/provider.ts` | Changes `USER_AGENT` to `agent-client/1.0` |

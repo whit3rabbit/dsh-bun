@@ -1,5 +1,5 @@
 ---
-description: "设置中不绑定厂商的模型页：OpenAI、Anthropic 及兼容端点、其 API 密钥与模型，以及默认模型。"
+description: "设置中不绑定厂商的模型页：本地服务器、网关和托管服务商、其 API 密钥与模型，以及默认模型。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-打开**设置 → 模型**，即可连接 OpenAI、Anthropic，或任何兼容其 API 的服务器，选择要使用的模型，并设置新会话使用的模型。隐私构建用本页取代 [`ui-settings-models`](../ui-settings-models/README.zh.md)，页面不含任何厂商账号或登录流程。
+打开**设置 → 模型**，即可连接本机上的模型服务器、OpenRouter 等网关或托管服务商，选择要使用的模型，并设置新会话使用的模型。隐私构建用本页取代 [`ui-settings-models`](../ui-settings-models/README.zh.md)，页面不含任何厂商账号或登录流程。
 
 ## 目录
 
@@ -31,13 +31,16 @@ kind: "package-reference"
 
 | 服务 | 需要填写 |
 | --- | --- |
-| OpenAI、Anthropic | API 密钥。地址和模型列表随应用提供；勾选模型则只提供所选模型。 |
-| OpenAI 兼容（Chat Completions 或 Responses） | 包含版本路径的 Base URL（例如 `http://localhost:11434/v1`）、API 密钥，以及至少一个模型。 |
-| Anthropic 兼容（Messages） | 不含 `/v1` 的 Base URL、API 密钥，以及至少一个模型。 |
+| **自定义：** OpenAI 兼容（Chat Completions 或 Responses） | 包含版本路径的 Base URL（例如 `http://localhost:11434/v1`）、API 密钥，以及至少一个模型。表单默认选中 Chat Completions，大多数本地服务器和网关都使用该协议。 |
+| **自定义：** Anthropic 兼容（Messages） | 不含 `/v1` 的 Base URL、API 密钥，以及至少一个模型。 |
+| **本地服务器** | 至少一个模型。名称和该服务器的常用地址已填好；如果你的地址不同，请修改。 |
+| **网关、托管服务** | API 密钥；如果应用没有附带该服务的模型列表，还需至少一个模型。已知密钥页面时，会显示其链接。 |
 
-**获取模型**向兼容服务器请求其模型列表，也可以手动输入 ID。不需要密钥的服务器仍须在密钥字段填写内容，因为客户端库拒绝空密钥；任意文本均可。在 `cordis.patch.yml` 中配置且没有密钥的端点（例如通过请求头登录的端点），编辑时无需填写密钥。
+OpenAI 和 Anthropic 始终列出。其他具名服务由插件通过 [`ctx.piAiProviders.offer()`](../../llm/llm-pi-ai/README.zh.md#offer-providers-for-configuration) 添加；选择其中一项只会填写表单。需要填写地址的服务可以重复添加。
 
-兼容端点的每个模型都有上下文窗口、最大输出，以及图片和推理强度开关。服务器没有报告的上限，会在模型 ID 匹配时从已安装的 OpenAI 和 Anthropic 目录复制。其他模型的上下文窗口为 128,000 token；如果服务器的上限不同，请改正，因为应用按此数值压缩对话。两个上限都接受 `32768`、`128K`、`1M` 等写法，其中 K 为 1,000，M 为 1,000,000。
+**获取模型**向服务器请求其模型列表，也可以手动输入 ID。客户端库拒绝空密钥。对于列出的、通常不需要密钥的服务器，密钥字段留空时会保存 `none`；对于自定义服务器，请填写任意文本。在 `cordis.patch.yml` 中配置且没有密钥的端点（例如通过请求头登录的端点），编辑时无需填写密钥。
+
+兼容端点的每个模型都有上下文窗口、最大输出，以及图片和推理强度开关。服务器没有报告的上限，会在模型 ID 匹配时从已安装的 OpenAI 和 Anthropic 目录复制。其他模型的上下文窗口为 128,000 token，或该服务的提供信息所给出的大小。如果服务器的上限不同，请改正，因为应用按此数值压缩对话。本地服务器加载模型时使用的上下文往往小于模型支持的上限。两个上限都接受 `32768`、`128K`、`1M` 等写法，其中 K 为 1,000，M 为 1,000,000。
 
 页面顶部的**默认模型**用于新会话。保存第一个端点时会一并设置。
 
@@ -59,7 +62,9 @@ kind: "package-reference"
 
 保存时依次写入密钥、端点和默认模型。密钥最先写入，端点因此不会在没有密钥时变为可选。如果后面的步骤被拒绝，表单保持打开，再次保存会继续处理同一个端点。端点写入携带打开表单时的设置修订号，因此别处的更改会先报告，再被覆盖。
 
-托管服务的模型和复制的上限来自随 [`llm-pi-ai`](../../llm/llm-pi-ai/README.zh.md) 安装的目录，不发起网络请求。**获取模型**是页面上唯一会联系服务器的操作，联系的是表单中的地址。
+随应用提供的服务，其模型和复制的上限来自随 [`llm-pi-ai`](../../llm/llm-pi-ai/README.zh.md) 安装的目录，不发起网络请求。**获取模型**是页面上唯一会联系服务器的操作：联系的是表单中的地址，或 OpenRouter；后者的列表在两次发布之间会变化，因此实时读取。
+
+新的 Chat Completions 端点在保存时带有 `compat.supportsStore: false`，除非其提供信息设置了其他开关；否则适配器会发送 OpenAI 的 `store` 字段，而严格的服务器会拒绝该字段。编辑时 `compat` 保持不变。
 
 </details>
 
@@ -87,7 +92,7 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **两个托管服务**——已安装目录中的其他提供方在 `cordis.patch.yml` 中配置，之后会出现在本页供编辑。
+- **需要密钥以外信息的服务**——Amazon Bedrock、Google Vertex AI 等提供方在 `cordis.patch.yml` 中配置，之后会出现在本页供编辑。
 - **所有任务共用一个辅助模型**——单个任务的模型和辅助模型的推理强度在 `cordis.patch.yml` 中设置。
 - **中英文文案**——其他界面语言显示英文。
 - **固定的推理强度**——开关提供 low、medium 和 high；其他强度在 `cordis.patch.yml` 中配置，不改动开关时保持不变。

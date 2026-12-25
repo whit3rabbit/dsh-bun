@@ -5,7 +5,7 @@
 本指南假定你已按照[根 README](../../../README.zh.md#run)启动 Web UI。模型变更会在下一次请求时生效，不需要重启服务器。
 
 ::: tip 隐私构建
-隐私构建显示另一个模型页，可连接 OpenAI、Anthropic 及兼容端点，没有 DeepSeek 卡片。其字段见[端点页参考](../../../packages/client/ui-settings-endpoints/README.zh.md#use-this-package)。下文的 `cordis.patch.yml` 配置对两者均适用。
+隐私构建显示另一个模型页，可连接本地服务器、网关和托管服务商，没有 DeepSeek 卡片。其字段见[端点页参考](../../../packages/client/ui-settings-endpoints/README.zh.md#use-this-package)。下文的 `cordis.patch.yml` 配置对两者均适用。
 :::
 
 ## 配置 DeepSeek

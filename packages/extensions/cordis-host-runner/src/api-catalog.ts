@@ -3735,14 +3735,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'piAiProviders',
-    summary: 'Service through which provider rows add their routes to the pi-ai adapter.',
-    description: 'Service through which provider rows add their routes to the pi-ai adapter.',
+    summary: 'Service through which plugins add routes to the pi-ai adapter, and suggest providers for the user to configure.',
+    description: 'Service through which plugins add routes to the pi-ai adapter, and suggest providers for the user to configure.',
     methods: [
       {
         signature: 'register(provider: string, profile: PiAiProviderProfile): PiAiProviderRegistration',
         description: 'Register one provider route for the calling plugin; the registration is withdrawn with that plugin.',
         parameters: [{ name: 'provider', description: 'route key.' }, { name: 'profile', description: 'the route\'s profile. Catalog defects are kept as diagnostics on the route; any other invalid field throws.' }],
         returns: 'the registration handle.',
+      },
+      {
+        signature: 'offer(offers: readonly PiAiProviderOffer[]): () => void',
+        description: 'Suggest providers that configuration surfaces list for the user to add. An offer registers no route, stores nothing, and causes no request. Offering an installed provider lists it even when `excludedCatalogProviders` names it. The offers are withdrawn with the calling plugin.',
+        parameters: [{ name: 'offers', description: 'the suggested providers. An offer that is invalid, or that another plugin already makes, throws and none of them is added.' }],
+        returns: 'withdraws these offers.',
       },
     ],
   },

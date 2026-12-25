@@ -1,5 +1,5 @@
 ---
-description: "The vendor-neutral Models page in Settings: OpenAI, Anthropic, and compatible endpoints, their API keys and models, and the default model."
+description: "The vendor-neutral Models page in Settings: local servers, gateways, and hosted providers, their API keys and models, and the default model."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Open **Settings → Models** to connect OpenAI, Anthropic, or any server that speaks one of their APIs, choose which of its models to use, and set the model that new sessions start with. The page replaces [`ui-settings-models`](../ui-settings-models/README.md) in the privacy build and shows no vendor account or sign-in.
+Open **Settings → Models** to connect a model server on your machine, a gateway such as OpenRouter, or a hosted provider, choose which of its models to use, and set the model that new sessions start with. The page replaces [`ui-settings-models`](../ui-settings-models/README.md) in the privacy build and shows no vendor account or sign-in.
 
 ## Table of Contents
 
@@ -31,13 +31,16 @@ Choose **Add endpoint** and pick a **Service**:
 
 | Service | What to enter |
 | --- | --- |
-| OpenAI, Anthropic | An API key. The address and model list ship with the app; check models to offer only those. |
-| OpenAI-compatible (Chat Completions or Responses) | Base URL with its version path, such as `http://localhost:11434/v1`, an API key, and at least one model. |
-| Anthropic-compatible (Messages) | Base URL without `/v1`, an API key, and at least one model. |
+| **Custom:** OpenAI-compatible (Chat Completions or Responses) | Base URL with its version path, such as `http://localhost:11434/v1`, an API key, and at least one model. The form opens on Chat Completions, which most local servers and gateways speak. |
+| **Custom:** Anthropic-compatible (Messages) | Base URL without `/v1`, an API key, and at least one model. |
+| **Local servers** | At least one model. The name and the server's usual address are filled in; change the address if yours differs. |
+| **Gateways, Hosted** | An API key, and at least one model when the app does not ship the service's model list. A link leads to the service's key page where one is known. |
 
-**Fetch models** asks a compatible server for its list. IDs can also be typed. A server that needs no key still needs a value in the key field, because the client library refuses an empty one; any text works. An endpoint configured in `cordis.patch.yml` without a key, such as one that signs in with a header, can be edited without entering one.
+OpenAI and Anthropic are always listed. Plugins add the other named services with [`ctx.piAiProviders.offer()`](../../llm/llm-pi-ai/README.md#offer-providers-for-configuration); choosing one only fills in the form. A service whose address you enter can be added more than once.
 
-Each model of a compatible endpoint has a context window, a maximum output, and switches for images and reasoning levels. Limits the server does not report are copied from the installed OpenAI and Anthropic catalogs when the model ID matches. For any other model the context window is 128,000 tokens; correct it when the server's limit differs, because the app compacts a conversation by this number. Both limits accept forms such as `32768`, `128K`, and `1M`, where K is 1,000 and M is 1,000,000.
+**Fetch models** asks the server for its list. IDs can also be typed. The client library refuses an empty key. For a listed server that normally needs none, an empty field stores `none`; for a custom one, enter any text. An endpoint configured in `cordis.patch.yml` without a key, such as one that signs in with a header, can be edited without entering one.
+
+Each model of a compatible endpoint has a context window, a maximum output, and switches for images and reasoning levels. Limits the server does not report are copied from the installed OpenAI and Anthropic catalogs when the model ID matches. For any other model the context window is 128,000 tokens, or the size that the service's offer states. Correct it when the server's limit differs, because the app compacts a conversation by this number. A local server often loads a model with less context than the model supports. Both limits accept forms such as `32768`, `128K`, and `1M`, where K is 1,000 and M is 1,000,000.
 
 **Default model** at the top of the page applies to new sessions. The first endpoint sets it on save.
 
@@ -59,7 +62,9 @@ Endpoints are entries of the `llm-pi-ai` namespace's `providers` dictionary. The
 
 A save stores the key, then the endpoint, then the default model. The key goes first so that an endpoint never becomes selectable without one. If a later step is refused, the form stays open and a second save continues with the same endpoint. The endpoint write names the settings revision the form was opened at, so a change made elsewhere is reported before it is overwritten.
 
-A hosted service's models and the copied limits come from the catalog installed with [`llm-pi-ai`](../../llm/llm-pi-ai/README.md), without a network request. **Fetch models** is the only action on the page that contacts a server, and it contacts the address in the form.
+The models of a service that ships with the app, and the copied limits, come from the catalog installed with [`llm-pi-ai`](../../llm/llm-pi-ai/README.md), without a network request. **Fetch models** is the only action on the page that contacts a server: the address in the form, or OpenRouter, whose list is read live because it changes between releases.
+
+A new Chat Completions endpoint is stored with `compat.supportsStore: false`, unless its offer sets other switches, because the adapter otherwise sends OpenAI's `store` field, which strict servers refuse. An edit leaves `compat` as it is.
 
 </details>
 
@@ -87,7 +92,7 @@ None; this package neither assembles nor sends a provider request.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Two hosted services** — other providers in the installed catalog are configured in `cordis.patch.yml` and then appear here for editing.
+- **Services that need more than a key** — providers such as Amazon Bedrock and Google Vertex AI are configured in `cordis.patch.yml` and then appear here for editing.
 - **One auxiliary model for every task** — the model of a single task and the auxiliary reasoning effort are set in `cordis.patch.yml`.
 - **English and Chinese copy** — other interface languages show English.
 - **Fixed reasoning levels** — the switch offers low, medium, and high; other levels are configured in `cordis.patch.yml` and are kept while the switch is untouched.

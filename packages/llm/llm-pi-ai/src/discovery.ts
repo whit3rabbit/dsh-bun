@@ -48,6 +48,15 @@ interface ListingLimit {
   output?: unknown
 }
 
+/**
+ * Whether listing an installed provider's models contacts it. OpenRouter publishes models faster than a catalog is released.
+ * @param provider - installed provider id.
+ * @returns false when the installed catalog answers.
+ */
+export function listsLive(provider: string): boolean {
+  return provider === 'openrouter'
+}
+
 /** Per-route capacities OpenRouter nests under each entry. */
 interface ListingTopProvider {
   max_completion_tokens?: unknown
@@ -68,6 +77,13 @@ interface ListingEntry {
   max_tokens?: unknown
   max_output_tokens?: unknown
   maxTokens?: unknown
+  /** Served size, reported by vLLM and servers derived from it. */
+  max_model_len?: unknown
+  /** Size of the loaded instance, which LM Studio reports beside the model's maximum. */
+  loaded_context_length?: unknown
+  max_context_length?: unknown
+  /** llama.cpp server metadata; `n_ctx` is the served size, while its `n_ctx_train` is what the model was trained for. */
+  meta?: { n_ctx?: unknown } | null
   limit?: ListingLimit | null
   top_provider?: ListingTopProvider | null
 }
@@ -174,10 +190,15 @@ function readListing(body: unknown): LlmDiscoveredModel[] {
     if (id === undefined) continue
     const name = label(entry?.name, entry?.display_name, entry?.displayName) ?? id
     const contextWindow = capacity(
+      // A served size goes first: the server refuses or cuts what exceeds it, whatever the model supports.
+      entry?.loaded_context_length,
+      entry?.meta?.n_ctx,
+      entry?.max_model_len,
       entry?.contextWindow,
       entry?.context_window,
       entry?.context_length,
       entry?.max_input_tokens,
+      entry?.max_context_length,
       entry?.limit?.context,
     )
     const maxTokens = capacity(
@@ -286,7 +307,7 @@ export async function discoverModels(
   // entries carry context windows and output caps no listing endpoint reports.
   // OpenRouter is exempt: its live endpoint publishes real-time model catalogs
   // and capacities, so live discovery is attempted first with catalog fallback.
-  if (request.provider !== undefined && request.provider !== 'openrouter') {
+  if (request.provider !== undefined && !listsLive(request.provider)) {
     const installed = catalogModels(request.provider)
     if (installed.size > 0) {
       return [...installed.values()].map(model => ({
@@ -298,7 +319,7 @@ export async function discoverModels(
       }))
     }
   }
-  const isOpenRouter = request.provider === 'openrouter'
+  const isOpenRouter = request.provider !== undefined && listsLive(request.provider)
   const baseURL = request.baseURL ?? (isOpenRouter ? 'https://openrouter.ai/api/v1' : undefined)
   if (baseURL === undefined || baseURL.length === 0) {
     throw new LlmError(
