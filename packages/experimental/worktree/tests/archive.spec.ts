@@ -1,4 +1,4 @@
-import { access, writeFile } from 'node:fs/promises'
+import { access, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -6,7 +6,9 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createLiveSession, prepareStoredSession, unsupportedInbox, unsupportedModel, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
+import { SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, SandboxMode } from '@deepseek-ai/dsh-sandbox'
+import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import { buildSessionHeader, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
@@ -30,7 +32,7 @@ import { CREATED_RECORD, worktreeProjection } from '../src/projection.ts'
 import { ENTERED_RECORD } from '../src/projection.ts'
 import type { WorktreeCleanup } from '../src/index.ts'
 import * as removal from '../src/removal.ts'
-import { git, repository, UnusedSandbox } from './harness.ts'
+import { git, repository, sandboxUsable, UnusedSandbox } from './harness.ts'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -76,10 +78,17 @@ async function fixture(options: {
   mode?: SandboxMode
   /** Point the deployment's default directory inside the checkout the fixture creates. */
   defaultInWorktree?: boolean
+  /** Confine with the host's sandbox, in a repository outside the temporary directories `workspace-write` may write. */
+  localSandbox?: boolean
+  /** Prepare the repository before the Session starts; the result is the checkout the Session works in. */
+  source?: (root: string, temporary: string) => Promise<string>
+  additionalWritableRoots?: (temporary: string) => string[]
 } = {}) {
-  const temporary = await realpath(await mkdtemp(join(tmpdir(), 'dsh-worktree-archive-')))
+  const parent = options.localSandbox === true ? process.cwd() : tmpdir()
+  const temporary = await realpath(await mkdtemp(join(parent, 'dsh-worktree-archive-')))
   cleanups.push(() => rm(temporary, { recursive: true, force: true }))
-  const root = await repository(temporary)
+  const repositoryRoot = await repository(temporary)
+  const root = await options.source?.(repositoryRoot, temporary) ?? repositoryRoot
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
@@ -89,11 +98,14 @@ async function fixture(options: {
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(LocalFileSystem, { cwd: root })
   await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(UnusedSandbox)
-  // A confined default records each policy and runs the command unconfined.
+  await ctx.plugin(options.localSandbox === true ? LocalSandbox : UnusedSandbox)
   const confine = vi.spyOn(ctx.sandbox, 'confine')
-  if (options.mode !== undefined) confine.mockImplementation(async argv => ({ argv: [...argv] }) as ConfinedArgv)
-  await ctx.plugin(SandboxPolicyService, { mode: options.mode ?? 'danger-full-access', workspaceRoot: root })
+  // Without the host's sandbox, record each policy and run the command unconfined.
+  if (options.localSandbox !== true) confine.mockImplementation(async argv => ({ argv: [...argv] }) as ConfinedArgv)
+  await ctx.plugin(SandboxPolicyService, {
+    mode: options.mode ?? 'danger-full-access', workspaceRoot: root,
+    additionalWritableRoots: options.additionalWritableRoots?.(temporary) ?? [],
+  })
   await ctx.plugin(WorkingDirectoryService, options.defaultInWorktree === true
     ? { defaultDirectory: join(root, '.agents', 'worktrees', 'archive-me') }
     : {})
@@ -106,7 +118,10 @@ async function fixture(options: {
   ctx.provide('storageDomain', domain)
   if (options.cache === true) await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 1_000, writeIntervalMs: 60_000 })
   await ctx.plugin(WorkspaceRegistry)
-  const { cache: _cache, mode: _mode, defaultInWorktree: _defaultInWorktree, ...config } = options
+  const {
+    cache: _cache, mode: _mode, defaultInWorktree: _defaultInWorktree, localSandbox: _localSandbox, source: _source,
+    additionalWritableRoots: _additionalWritableRoots, ...config
+  } = options
   const worktrees = ctx.plugin(WorktreeService, config)
   await worktrees
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('archive-owner'), meta: { cwd: root } })
@@ -117,6 +132,13 @@ async function fixture(options: {
 }
 
 type Fixture = Awaited<ReturnType<typeof fixture>>
+
+/** A linked checkout of the fixture's repository as the directory the Session works in. */
+async function linkedSource(root: string, temporary: string): Promise<string> {
+  const linked = join(temporary, 'linked')
+  await git(root, 'worktree', 'add', '-b', 'linked', linked)
+  return linked
+}
 
 /** The settled attempt of `session`, or null when the service registered none. */
 async function settled(f: Fixture, session: Session = f.session): Promise<WorktreeCleanup | null> {
@@ -355,15 +377,59 @@ describe('archive-triggered worktree cleanup', () => {
   it.each([
     ['a live', false],
     ['a cold', true],
-  ])('removes %s creator\'s checkout unconfined even under a recorded read-only mode and a confined default', async (_kind, cold) => {
+  ])('removes %s creator\'s checkout under a recorded read-only mode, confined to the source checkout', async (_kind, cold) => {
     const f = await fixture({ mode: 'read-only' })
     if (!cold) f.session.append('sandbox/mode', { mode: 'read-only' })
     const owner = cold ? await coldCreator(f, 'cold-read-only', { mode: 'read-only' }) : f
     f.confine.mockClear()
     await f.ctx.workspaceRegistry.archiveSession(owner.session.id)
     expect(await settled(f, owner.session)).toMatchObject({ status: 'removed' })
-    expect(f.confine).not.toHaveBeenCalled()
+    expect(f.confine).toHaveBeenCalled()
+    for (const [, policy] of f.confine.mock.calls) expect(policy).toEqual({ mode: 'workspace-write', workspaceRoot: f.root })
     await expect(access(owner.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('fails and keeps the checkout when no sandbox can confine cleanup, even under full access', async () => {
+    const f = await fixture()
+    const warning = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
+    f.confine.mockRejectedValue(new SandboxUnavailableError('workspace-write'))
+    await f.ctx.workspaceRegistry.archiveSession(f.session.id)
+    expect(await settled(f)).toMatchObject({ status: 'failed' })
+    expect(warning).toHaveBeenCalledOnce()
+    await access(join(f.worktree.path, 'tracked.txt'))
+  })
+
+  it('retains a checkout whose repository keeps its Git directory elsewhere', async () => {
+    const f = await fixture({
+      source: async (root, temporary) => {
+        await git(root, 'init', '--separate-git-dir', join(temporary, 'elsewhere.git'))
+        return root
+      },
+    })
+    const warning = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
+    await f.ctx.workspaceRegistry.archiveSession(f.session.id)
+    expect(await settled(f)).toMatchObject({ status: 'retained' })
+    expect(warning).toHaveBeenCalledOnce()
+    await access(join(f.worktree.path, 'tracked.txt'))
+  })
+
+  it('does not trust a linked source whose administration directory the deployment lets Sessions write', async () => {
+    const f = await fixture({
+      source: linkedSource,
+      additionalWritableRoots: temporary => [temporary],
+    })
+    vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
+    await f.ctx.workspaceRegistry.archiveSession(f.session.id)
+    expect(await settled(f)).toMatchObject({ status: 'retained' })
+    await access(join(f.worktree.path, 'tracked.txt'))
+  })
+
+  it('retains a checkout created from a linked checkout on Windows, where cleanup cannot be granted its Git directory', async () => {
+    const f = await fixture({ source: linkedSource })
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    const policy = await removal.cleanupPolicy(f.ctx, f.root, new AbortController().signal)
+    platform.mockRestore()
+    expect(policy).toBeNull()
   })
 
   it('retains a checkout while a cold fork still carries its creation', async () => {
@@ -575,5 +641,57 @@ describe('archive-triggered worktree cleanup', () => {
     await disposing
     expect(await result).toBeNull()
     await access(f.worktree.path)
+  })
+})
+
+// The local sandbox's POSIX kernel runners are covered here; Windows ACL enforcement has its own native lane.
+describe.skipIf(!sandboxUsable)('archive cleanup in the host\'s sandbox', () => {
+  /** Configure a clean filter in `repositoryDirectory` that tries to write inside and outside the source checkout. */
+  async function plantFilter(f: Fixture, repositoryDirectory: string, file: string) {
+    const inside = join(f.root, 'inside')
+    const outside = join(f.temporary, 'outside')
+    const script = join(f.root, '.git', 'filter.sh')
+    await writeFile(script, `echo ran > '${inside}'\necho ran > '${outside}'\ncat\n`)
+    await git(repositoryDirectory, 'config', 'filter.planted.clean', `sh '${script}'`)
+    const attributes = await git(repositoryDirectory, 'rev-parse', '--path-format=absolute', '--git-path', 'info/attributes')
+    await writeFile(attributes, '* filter=planted\n')
+    // A changed time makes `git status` read the file through its filter; the content stays the same.
+    await utimes(join(repositoryDirectory, file), new Date(0), new Date(0))
+    return { inside, outside }
+  }
+
+  it('confines a clean filter the Session configured in the repository', async () => {
+    const f = await fixture({ localSandbox: true, mode: 'workspace-write' })
+    const { inside, outside } = await plantFilter(f, f.worktree.path, 'tracked.txt')
+    await f.ctx.workspaceRegistry.archiveSession(f.session.id)
+    expect(await settled(f)).toMatchObject({ status: 'removed' })
+    await access(inside)
+    await expect(access(outside)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('confines a clean filter only a committed embedded repository configures', async () => {
+    const f = await fixture({ localSandbox: true, mode: 'workspace-write' })
+    vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
+    const embedded = await repository(f.worktree.path)
+    await git(f.worktree.path, 'add', '.')
+    await git(f.worktree.path, 'commit', '-m', 'embedded')
+    const { inside, outside } = await plantFilter(f, embedded, 'tracked.txt')
+    await f.ctx.workspaceRegistry.archiveSession(f.session.id)
+    // Git refuses to remove a checkout with an embedded repository, after `git status` read it.
+    expect(await settled(f)).toMatchObject({ status: 'failed' })
+    await access(inside)
+    await expect(access(outside)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('removes a checkout created from a linked checkout, whose Git directory lies outside it', async () => {
+    const f = await fixture({
+      localSandbox: true,
+      mode: 'workspace-write',
+      source: linkedSource,
+    })
+    await f.ctx.workspaceRegistry.archiveSession(f.session.id)
+    expect(await settled(f)).toMatchObject({ status: 'removed' })
+    await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await git(f.root, 'worktree', 'list', '--porcelain')).not.toContain(f.worktree.path)
   })
 })
