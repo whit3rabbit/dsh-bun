@@ -817,7 +817,10 @@ export interface Config {
   maxDocumentBytes: number
   /** Milliseconds an open document can wait for its first or next renderer lease. */
   orphanRetentionMs: number
-  /** Deadline for the initial open and for each native operation after an editor has started. */
+  /**
+   * Deadline for each attempt to open a document and for each native operation after an editor has started. The Office
+   * kit makes a second attempt only for an `.xlsx` document on macOS whose first one takes too long.
+   */
   operationTimeoutMs: number
   /**
    * Deadline for an engine to connect to its frame-forwarding channel; shorter than `operationTimeoutMs`, whose expiry

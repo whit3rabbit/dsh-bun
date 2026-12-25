@@ -670,7 +670,7 @@ export default class OfficePreview extends TypertRemoteService {
     // Keep observing an opener that ignores abort so a late document cannot escape ownership.
     const tracked: TrackedOpenOptions = { ...options, signal: startup.signal, onProgress: (stage) => {
       if (!startup.signal.aborted) options.onProgress(stage)
-    } }
+    }, onSecondAttempt: () => { timer.refresh() } }
     const opening = kit.openDocument(tracked).then(async (document) => {
       if (!startup.signal.aborted) return document
       try {

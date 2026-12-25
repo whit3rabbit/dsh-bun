@@ -27,7 +27,7 @@ export async function convertWorkbook<T>(
 
 /**
  * Open a workbook, starting a second attempt beside the first after `stallMs`. The first one continues, so a large
- * workbook keeps its progress and the caller's deadline still covers one complete attempt.
+ * workbook keeps its progress. A caller's deadline must allow `stallMs` more than one attempt needs.
  * @param stallMs - milliseconds before the second attempt starts.
  * @param signal - caller cancellation; it keeps applying to the returned document.
  * @param open - one attempt; the number is 0 for the first and 1 for the second.

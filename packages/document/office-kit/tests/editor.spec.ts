@@ -230,13 +230,15 @@ it('opens a stuck workbook with a second attempt on macOS and stops the first', 
   const provider = await mount({ workbookStallMs: 20 })
   const document = fakeDocument()
   kit.openDocument.mockImplementationOnce(stuck).mockResolvedValueOnce(document)
-  const onProgress = vi.fn()
+  const onProgress = vi.fn(), onSecondAttempt = vi.fn(() => { expect(kit.openDocument).toHaveBeenCalledOnce() })
   const controller = new AbortController()
-  expect(await provider.openDocument({ ...workbook, onProgress, signal: controller.signal })).toBe(document)
+  expect(await provider.openDocument({ ...workbook, onProgress, onSecondAttempt, signal: controller.signal })).toBe(document)
+  expect(onSecondAttempt).toHaveBeenCalledOnce()
   const [first, second] = kit.openDocument.mock.calls.map(([options]) => options)
   expect(first?.signal?.aborted).toBe(true)
   expect(first?.onProgress).toBe(onProgress)
   expect(second).not.toHaveProperty('onProgress')
+  for (const options of [first, second]) expect(options).not.toHaveProperty('onSecondAttempt')
   // The document stays open until its caller cancels.
   expect(second?.signal?.aborted).toBe(false)
   controller.abort()
@@ -264,10 +266,11 @@ it('keeps a slow first attempt and closes a second document that opens too late'
 it('reports the first error of a workbook that no attempt opens, and does not repeat a quick failure', async () => {
   onPlatform('darwin')
   const provider = await mount({ workbookStallMs: 10 })
-  const quick = new Error('quick')
+  const quick = new Error('quick'), onSecondAttempt = vi.fn()
   kit.openDocument.mockRejectedValueOnce(quick)
-  await expect(provider.openDocument(workbook)).rejects.toBe(quick)
+  await expect(provider.openDocument({ ...workbook, onSecondAttempt })).rejects.toBe(quick)
   expect(kit.openDocument).toHaveBeenCalledOnce()
+  expect(onSecondAttempt).not.toHaveBeenCalled()
 
   const controller = new AbortController()
   kit.openDocument.mockImplementationOnce(stuck).mockImplementationOnce((options) => {
