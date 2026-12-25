@@ -139,14 +139,14 @@ async function bench(opts: BenchOptions = {}) {
     executions.push({ sessionId, name, result })
   })
   /** Notices the fake conversation face collected (runDetached routing). */
-  const notices: Array<{ scope: SessionId | undefined; level: 'info' | 'error'; text: string }> = []
+  const notices: Array<{ scope: SessionId | undefined; level: 'info' | 'error'; text: string; homeOnly?: boolean }> = []
   /** Composer focuses the fake conversation face collected (popup dismissal). */
   const focuses: Array<SessionId | undefined> = []
   const removeConversation = ctx.provide('conversation', {
     input: {
       for: (actx: Context) => ({
-        notify: (level: 'info' | 'error', text: string) => {
-          notices.push({ scope: scopeOf(actx), level, text })
+        notify: (level: 'info' | 'error', text: string, options?: { homeOnly?: boolean }) => {
+          notices.push({ scope: scopeOf(actx), level, text, ...options })
         },
         focus: () => { focuses.push(scopeOf(actx)) },
       }),
@@ -896,6 +896,22 @@ describe('execute payload', () => {
       name: 'goal',
       result: { kind: 'success' },
     }])
+  })
+
+  it('hands the handler text of claimed and detached commands to the blank home', async () => {
+    let result: CommandResult = { kind: 'success', text: 'line 1\nline 2' }
+    const { source, warm, notices } = await bench({ execute: () => Promise.resolve({ matched: true, result }) })
+    await warm(proj('s1'))
+    const outcome = source.matchSpace!(proj('s1'), '/goal')
+    if (outcome === undefined || outcome === 'handled' || !('claim' in outcome)) throw new Error('expected claim')
+    await expect(outcome.claim.submit('x', new Context(), [])).resolves.toEqual({ kind: 'success' })
+    result = { kind: 'error', text: 'refused' }
+    expect(menuPick(source, 'plan', proj('s1'))).toBe('handled')
+    await vi.waitFor(() => { expect(notices).toHaveLength(2) })
+    expect(notices).toEqual([
+      { scope: sid('s1'), level: 'info', text: 'line 1\nline 2', homeOnly: true },
+      { scope: sid('s1'), level: 'error', text: 'refused', homeOnly: true },
+    ])
   })
 
   it('contains local acknowledgment listeners without changing an admitted result', async () => {

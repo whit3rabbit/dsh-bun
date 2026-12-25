@@ -225,8 +225,9 @@ export interface SessionInput extends InputTarget {
    * session switch still reaches its own session.
    * @param level - severity tier.
    * @param text - notice body.
+   * @param options - `homeOnly` shows the notice inline while the composer is on the blank home, and never after.
    */
-  notify(level: 'info' | 'error', text: string): void
+  notify(level: 'info' | 'error', text: string, options?: { readonly homeOnly?: boolean }): void
 
   /**
    * Return the keyboard to the composer with the caret it last held, for
@@ -310,6 +311,8 @@ export interface InputNotice {
   readonly level: 'info' | 'error'
   readonly text: string
   readonly seq: number
+  /** The transcript also records this text, so the composer shows it only while the blank home hides the transcript. */
+  readonly homeOnly?: boolean
 }
 
 /** Guard union of the scoped consume-token event, checked by the shell. */

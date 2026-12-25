@@ -2245,6 +2245,23 @@ describe('strips and variants', () => {
     expect(view.queryByRole('alert')).toBeNull()
   })
 
+  it('shows a home-only notice inline on the blank home and not in a docked composer', () => {
+    const home = bench({ variant: 'hero' })
+    act(() => { home.shell.notify('info', 'first\nsecond', { homeOnly: true }) })
+    expect(home.view.getByRole('status').textContent).toBe('first\nsecond')
+    act(() => { home.shell.notify('error', 'refused', { homeOnly: true }) })
+    expect(home.view.getByRole('status').textContent).toBe('refused')
+    // A toast fades, and nothing else on the home keeps the text.
+    expect(home.view.queryByRole('alert')).toBeNull()
+    home.view.unmount()
+
+    const docked = bench()
+    act(() => { docked.shell.notify('info', 'first', { homeOnly: true }) })
+    act(() => { docked.shell.notify('error', 'refused', { homeOnly: true }) })
+    expect(docked.view.queryByRole('status')).toBeNull()
+    expect(docked.view.queryByRole('alert')).toBeNull()
+  })
+
   it('hero variant adds the hero class and accessory row renders', () => {
     const { view } = bench({ variant: 'hero', accessory: <i data-testid="acc" /> })
     expect(view.getByTestId('acc')).toBeTruthy()
