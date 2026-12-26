@@ -11,9 +11,11 @@ export interface Viewport {
   readonly height: number
 }
 
-/** Bounds of what one tab keeps. */
+/** Bounds of the tabs and of what each one keeps. */
 export interface TabLimits {
   readonly maxTabs: number
+  /** Longest wait for a new tab. */
+  readonly operationTimeoutMs: number
   readonly maxConsoleEntries: number
   readonly maxNetworkEntries: number
 }
@@ -137,6 +139,10 @@ export class BrowserTabs {
   private readonly preparing = new Set<string>()
   /** Chromium's first page. It stays open and unlisted, because closing the last page can end the browser. */
   private anchor: string | undefined
+  /** Calls of {@link create} that do not know their page's id yet. */
+  private creating = 0
+  /** Pages refused in the meantime, for such a call to find. */
+  private readonly refusedPages = new Map<string, unknown>()
 
   private constructor(
     private readonly connection: CdpConnection,
@@ -284,15 +290,49 @@ export class BrowserTabs {
 
   /**
    * Open an empty tab in its own window. Tabs that share a window stop drawing when another one is in front.
-   * @param signal - cancellation of the wait.
+   * @param signal - cancellation. A tab that opens after it is closed again.
    * @returns the new tab.
+   * @throws {BrowserError} `CDP_FAILED` at the limit, or `CDP_TIMEOUT`.
    */
   async create(signal?: AbortSignal): Promise<Tab> {
     if (this.tabs.size >= this.limits.maxTabs) {
       throw new BrowserError(`${this.limits.maxTabs} tabs are open, which is the limit. Close one first.`, 'CDP_FAILED')
     }
-    const { targetId } = await this.connection.send('Target.createTarget', { url: 'about:blank', newWindow: true, ...this.context }, { signal })
-    return await this.waiter(String(targetId)).promise
+    signal?.throwIfAborted()
+    const opening = this.openPage()
+    const ended = Promise.withResolvers<never>()
+    const cancel = (): void => {
+      const reason: unknown = signal?.reason
+      ended.reject(reason instanceof Error ? reason : new DOMException('browser operation canceled', 'AbortError'))
+    }
+    const { operationTimeoutMs } = this.limits
+    const timer = setTimeout(() => {
+      ended.reject(new BrowserError(`The browser did not open a tab within ${operationTimeoutMs} ms`, 'CDP_TIMEOUT'))
+    }, operationTimeoutMs)
+    signal?.addEventListener('abort', cancel, { once: true })
+    try {
+      return await Promise.race([opening, ended.promise])
+    } catch (error: unknown) {
+      // Nobody would use or close a tab that still opens. Closing one that failed has nothing to do.
+      opening.then(tab => this.close(tab.id)).catch(() => {})
+      throw error
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', cancel)
+    }
+  }
+
+  /** Chromium announces the page before it answers the command, so {@link adopt} can have refused it by then. */
+  private async openPage(): Promise<Tab> {
+    this.creating++
+    try {
+      const answer = await this.connection.send('Target.createTarget', { url: 'about:blank', newWindow: true, ...this.context })
+      const targetId = String(answer.targetId)
+      if (this.refusedPages.has(targetId)) throw this.refusedPages.get(targetId)
+      return await this.waiter(targetId).promise
+    } finally {
+      if (--this.creating === 0) this.refusedPages.clear()
+    }
   }
 
   /**
@@ -540,6 +580,7 @@ export class BrowserTabs {
     } catch (error: unknown) {
       waiter.reject(error)
       this.attached.delete(targetInfo.targetId)
+      if (this.creating > 0) this.refusedPages.set(targetInfo.targetId, error)
       const tab = this.byTarget(targetInfo.targetId)
       if (tab !== undefined) this.forget(tab)
       // A paused page cannot close and blocks the page that opened it. Let it run only once nothing answers its requests.

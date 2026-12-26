@@ -78,7 +78,9 @@ it('disables every control while settings are read-only', () => {
 it.each([
   ['allowedOrigins', 'example.com/path', 'https://example.com'],
   ['allowedOrigins', 'http://localhost:3000/x', 'http://localhost:3000'],
-  ['allowedOrigins', 'localhost:3000', 'https://localhost:3000'],
+  ['allowedOrigins', 'localhost:3000', 'http://localhost:3000'],
+  ['allowedOrigins', '127.0.0.1:3000', 'http://127.0.0.1:3000'],
+  ['allowedOrigins', '[::1]:3000', 'http://[::1]:3000'],
   ['allowedOrigins', '*.example.com', undefined],
   ['allowedOrigins', 'https://user:secret@example.com', undefined],
   ['allowedOrigins', '  ', undefined],

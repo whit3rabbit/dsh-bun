@@ -16,7 +16,7 @@ import { BrowserError } from './error.ts'
 import { launchBrowser, type OwnedBrowser } from './launch.ts'
 import { Screencast, type Viewer } from './live-view.ts'
 import { PageActions } from './page.ts'
-import { SitePolicy } from './policy.ts'
+import { effectivePort, SitePolicy } from './policy.ts'
 import { BrowserTabs, type Tab, type Viewport } from './tabs.ts'
 import type { BrowserView } from './types.ts'
 import { UploadCopies } from './uploads.ts'
@@ -46,6 +46,11 @@ export interface ShownTab {
 interface WebAddresses {
   readonly trustedHosts?: readonly string[]
   readonly publicUrl?: string
+}
+
+/** The field of the optional Inspector that names its unauthenticated debugging port. */
+interface InspectorPort {
+  readonly port?: number
 }
 
 /** Every Agent's browser and site policy. */
@@ -95,7 +100,7 @@ export class BrowserSessions {
           allowedOrigins: config.allowedOrigins.get(),
           blockedOrigins: config.blockedOrigins.get(),
         }),
-        () => ({ port: this.ctx.get('webServer')?.port, hosts: this.harnessHosts() }),
+        () => ({ ports: this.controlPorts(), hosts: this.harnessHosts() }),
       )
       this.policies.set(agent, policy)
     }
@@ -106,14 +111,16 @@ export class BrowserSessions {
    * Get permission for a site, from the user when it is not allowed yet.
    * @param agent - live Agent that will open it.
    * @param url - address on the site.
-   * @param reason - the agent's own explanation.
+   * @param request - the agent's own explanation, and whether the user opened the address.
    * @param signal - cancellation.
    * @returns the permitted origin.
    */
-  requestAccess(agent: Agent, url: string, reason: string | undefined, signal: AbortSignal): Promise<string> {
+  requestAccess(
+    agent: Agent, url: string, request: { reason?: string | undefined; byUser: boolean }, signal: AbortSignal,
+  ): Promise<string> {
     return requestSiteAccess(this.ctx, {
       timeoutMs: this.config.approvalTimeoutMs, entryId: this.ctx.fiber.entry?.options.id, resolve: this.resolve,
-    }, { agent, policy: this.policy(agent), url, reason, signal })
+    }, { agent, policy: this.policy(agent), url, ...request, signal })
   }
 
   /**
@@ -194,6 +201,16 @@ export class BrowserSessions {
     this.changed(sessionId)
   }
 
+  /**
+   * Tell whether a call can get a browser.
+   * @returns true when one is installed, and when the settings name one: a call that cannot start it reports why.
+   */
+  async available(): Promise<boolean> {
+    const { config } = this
+    if (config.cdpEndpoint.get() !== '' || config.executablePath.get() !== '') return true
+    return await this.installed().then(() => true, () => false)
+  }
+
   /** End every browser, because the settings that choose one changed. The next call of an Agent opens another. */
   restart(): void {
     const { engine } = this
@@ -213,6 +230,14 @@ export class BrowserSessions {
     for (const listener of [...this.watchers.get(sessionId) ?? []]) listener()
   }
 
+  /** Ports of this computer that control the agent: the harness, its Inspector, and the browser it is attached to. */
+  private controlPorts(): number[] {
+    const inspector = this.ctx.get('inspector') as InspectorPort | undefined
+    const endpoint = this.config.cdpEndpoint.get()
+    return [this.ctx.get('webServer')?.port, inspector?.port, endpoint === '' ? undefined : effectivePort(new URL(endpoint))]
+      .filter(port => port !== undefined)
+  }
+
   /**
    * Host names that lead to the harness. Read here rather than set by the bundle's configuration, which a profile patch
    * for any other field would replace.
@@ -220,7 +245,13 @@ export class BrowserSessions {
   private harnessHosts(): string[] {
     const startup = this.ctx.get('webStartup') as WebAddresses | undefined
     const { trustedHosts = [], publicUrl } = startup ?? {}
-    return [...this.config.harnessHosts, ...trustedHosts, ...publicUrl === undefined ? [] : [new URL(publicUrl).host]]
+    return [...this.config.harnessHosts, ...trustedHosts, ...publicUrl === undefined ? [] : [new URL(publicUrl).origin]]
+  }
+
+  private installed(): Promise<string> {
+    return findBrowser(this.config.executablePath.get() || undefined, {
+      platform: process.platform, env: process.env, home: homedir(), usable: isExecutableFile,
+    })
   }
 
   /** Start a browser, or attach to the one the settings name. */
@@ -228,11 +259,8 @@ export class BrowserSessions {
     const { config } = this
     const endpoint = config.cdpEndpoint.get()
     if (endpoint !== '') return await attachBrowser({ endpoint, proxyPort, timeoutMs: config.operationTimeoutMs }, signal)
-    const executable = await findBrowser(config.executablePath.get() || undefined, {
-      platform: process.platform, env: process.env, home: homedir(), usable: isExecutableFile,
-    })
     return await launchBrowser({
-      executable, profileRoot: this.profileRoot, proxyPort, headless: config.headless.get(),
+      executable: await this.installed(), profileRoot: this.profileRoot, proxyPort, headless: config.headless.get(),
       disableChromiumSandbox: config.disableChromiumSandbox, timeoutMs: config.operationTimeoutMs,
       shutdownGraceMs: config.shutdownGraceMs,
     }, signal)
@@ -259,8 +287,12 @@ export class BrowserSessions {
       })
       const close = async (): Promise<void> => {
         forget()
-        await browser.close()
-        await Promise.all([proxy.close(), uploads.dispose()])
+        // A profile that cannot be deleted must not keep the proxy listening.
+        try {
+          await browser.close()
+        } finally {
+          await Promise.all([proxy.close(), uploads.dispose()])
+        }
       }
       try {
         const viewport = { width: config.viewportWidth, height: config.viewportHeight }

@@ -32,6 +32,16 @@ describe.skipIf(executable === undefined)('installed browser', { retry: 0, timeo
     expect(tab.info()).toMatchObject({ url: `http://other.test:${other}/`, title: 'other' })
   })
 
+  it('opens an http address as it was given', async () => {
+    const { tabs, policy, go } = await browser()
+    policy.grantSession('http://site.example.com', true)
+    const tab = await tabs.create()
+    // Whether anything answers on port 80 depends on the computer; an upgrade to https would need another permission.
+    const outcome = await go(tab, 'http://site.example.com/').then(() => 'opened', (error: unknown) => (error as { code?: string }).code)
+    expect(['opened', 'NAVIGATION_FAILED']).toContain(outcome)
+    expect(tab.refused).toBeUndefined()
+  })
+
   it('moves through history and reports a missing entry', async () => {
     const site = await serve((req, res) => { html(res, `<title>${req.url}</title>`) })
     const { tabs, go } = await browser()

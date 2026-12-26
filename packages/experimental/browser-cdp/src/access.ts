@@ -9,7 +9,7 @@ import type {} from '@deepseek-ai/dsh-settings'
 import { UserQuestionError, type AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
 import type { AddressResolver } from './address-proxy.ts'
 import { BrowserError } from './error.ts'
-import { isLoopbackHost, parseSiteUrl, type SitePolicy } from './policy.ts'
+import { effectivePort, isLoopbackHost, isPrivateName, parseSiteUrl, type SitePolicy } from './policy.ts'
 import { SITE_ACCESS_QUESTION } from './types.ts'
 
 const ALLOW = 'Allow for this session'
@@ -26,6 +26,8 @@ export interface SiteAccessRequest {
   readonly url: string
   /** The agent's own explanation. */
   readonly reason?: string | undefined
+  /** The user opened the address, which lifts an earlier refusal for the Session. */
+  readonly byUser: boolean
   readonly signal: AbortSignal
 }
 
@@ -39,7 +41,9 @@ export interface SiteAccessOptions {
 }
 
 /**
- * Get permission for a site.
+ * Get permission for a site. A name that no page could look up yet is looked up only after the user allowed it, because
+ * the lookup itself can carry data to whoever runs its domain. When the question said something else about where the name
+ * leads than the lookup shows, the user is asked once more.
  * @param ctx - context with the question and settings services, when they exist.
  * @param options - deadline and storage.
  * @param request - site and requesting Agent.
@@ -56,38 +60,45 @@ export async function requestSiteAccess(ctx: Context, options: SiteAccessOptions
   }
   refuse()
   const host = url.hostname.replace(/^\[|\]$/gu, '')
-  const address = isIP(host) !== 0
-  const literal = address || isLoopbackHost(host)
-  // The address proxy connects a loopback name without a lookup.
-  const loopbackName = literal && !address ? ['127.0.0.1'] : undefined
-  const addresses = address ? [host] : loopbackName ?? await (options.resolve ?? resolveSystem)(host)
-  signal.throwIfAborted()
-  const local = literal ? isLoopbackHost(host) || !isPublicAddress(host) : addresses.some(address => !isPublicAddress(address))
-  const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))
-  if (policy.admitNavigation(url) === undefined && policy.checkAddress(host, port, addresses) === undefined) return origin
-
+  const port = effectivePort(url)
+  const literal = isIP(host) !== 0 || isLoopbackHost(host)
   const settings = ctx.get('settings')
-  // A saved name does not record that it leads to a local address, so such a name is asked about in every Session.
-  const canRemember = options.entryId !== undefined && settings?.writable === true && (literal || !local)
-  const chosen = await ask(ctx, options.timeoutMs, { agent, signal, origin, reason: request.reason, canRemember,
-    localAddresses: local && !literal ? addresses : [], local })
-  signal.throwIfAborted()
-  // The lists can change while the question is open.
-  refuse()
-  switch (chosen) {
-    case ALWAYS_ALLOW:
-      await remember(ctx, options.entryId, 'allowedOrigins', origin)
-      break
-    case ALWAYS_DENY:
-      await remember(ctx, options.entryId, 'blockedOrigins', origin)
-      throw denied(origin)
-    case ALLOW:
-      break
-    default:
-      throw denied(origin)
+  const writable = options.entryId !== undefined && settings?.writable === true
+  const askUser = async (local: boolean, localAddresses: readonly string[], canRemember: boolean): Promise<string> => {
+    const refusal = request.byUser ? undefined : policy.refusedSession(origin)
+    if (refusal !== undefined) throw new BrowserError(refusal.message, refusal.code)
+    const chosen = await ask(ctx, options.timeoutMs, { agent, signal, origin, reason: request.reason, canRemember, localAddresses, local })
+    signal.throwIfAborted()
+    // The lists can change while the question is open.
+    refuse()
+    if (chosen === ALLOW || chosen === ALWAYS_ALLOW) return chosen
+    if (chosen === DENY || chosen === ALWAYS_DENY) policy.refuseSession(origin)
+    if (chosen === ALWAYS_DENY) await remember(ctx, options.entryId, 'blockedOrigins', origin)
+    throw denied(origin)
   }
+
+  // A name that is not looked up yet may still turn out to be local, so nothing is saved before that is known.
+  const unseen = !literal && policy.admitNavigation(url) !== undefined && policy.checkName(host, port) !== undefined
+  const looksLocal = isPrivateName(host)
+  let chosen = unseen ? await askUser(looksLocal, [], writable && !looksLocal) : undefined
+  const addresses = await addressesOf(host, options.resolve ?? resolveSystem)
+  signal.throwIfAborted()
+  const local = addresses.length === 0 ? looksLocal : addresses.some(address => !isPublicAddress(address))
+  const opens = () => policy.admitNavigation(url) === undefined && policy.checkAddress(host, port, addresses, true) === undefined
+  if (chosen === undefined && opens()) return origin
+  // A saved name does not record that it leads to a local address, so such a name is asked about in every Session.
+  if (chosen === undefined || local !== looksLocal) {
+    chosen = await askUser(local, literal ? [] : addresses.filter(address => !isPublicAddress(address)), writable && (literal || !local))
+  }
+  if (chosen === ALWAYS_ALLOW) await remember(ctx, options.entryId, 'allowedOrigins', origin)
   policy.grantSession(origin, local)
   return origin
+}
+
+/** Addresses of a host. The address proxy connects a loopback name without a lookup. */
+async function addressesOf(host: string, resolve: AddressResolver): Promise<readonly string[]> {
+  if (isIP(host) !== 0) return [host]
+  return isLoopbackHost(host) ? ['127.0.0.1'] : await resolve(host)
 }
 
 function denied(origin: string): BrowserError {

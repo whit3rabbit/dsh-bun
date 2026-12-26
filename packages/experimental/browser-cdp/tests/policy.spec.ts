@@ -4,10 +4,10 @@ import { isLoopbackHost, parseSiteUrl, SitePolicy, type SitePolicySettings } fro
 const OWN_PORT = 4100
 const LAN = '192.168.1.20'
 
-function policy(settings: Partial<SitePolicySettings> = {}, hosts: string[] = []): SitePolicy {
+function policy(settings: Partial<SitePolicySettings> = {}, hosts: string[] = [], ports = [OWN_PORT]): SitePolicy {
   return new SitePolicy(
     () => ({ localOnly: false, allowLoopbackWithoutPrompt: true, allowedOrigins: [], blockedOrigins: [], ...settings }),
-    () => ({ port: OWN_PORT, hosts }),
+    () => ({ ports, hosts }),
     () => ['127.0.0.1', '::1', LAN, 'fe80::1'],
   )
 }
@@ -63,6 +63,25 @@ describe('SitePolicy navigation', () => {
     expect(subject.refuseSite(new URL(url))?.code).toBe('DSH_ORIGIN_BLOCKED')
   })
 
+  it('keeps other local services open when the harness has a local public address', () => {
+    for (const own of ['localhost:3080', 'http://localhost:3080', 'http://127.0.0.1:3080/dsh']) {
+      const subject = policy({}, [own])
+      expect(navigate(subject, 'http://localhost:3000/'), own).toBeUndefined()
+      expect(navigate(subject, 'http://127.0.0.1:3080/'), own).toBe('DSH_ORIGIN_BLOCKED')
+      expect(navigate(subject, 'http://app.localhost:3080/'), own).toBe('DSH_ORIGIN_BLOCKED')
+      expect(subject.checkAddress('rebound.test', 3080, ['127.0.0.1'])?.code, own).toBe('DSH_ORIGIN_BLOCKED')
+    }
+    expect(navigate(policy({}, ['http://localhost']), 'http://localhost/')).toBe('DSH_ORIGIN_BLOCKED')
+    expect(navigate(policy({}, ['localhost']), 'https://localhost/')).toBe('DSH_ORIGIN_BLOCKED')
+    expect(navigate(policy({}, ['localhost']), 'http://localhost:3000/')).toBeUndefined()
+  })
+
+  it('refuses every port of a harness address in the network whose port is unknown', () => {
+    expect(navigate(policy({}, ['192.168.1.9']), 'http://192.168.1.9:8080/')).toBe('DSH_ORIGIN_BLOCKED')
+    expect(navigate(policy({}, ['192.168.1.9:8080']), 'http://192.168.1.9:8080/')).toBe('DSH_ORIGIN_BLOCKED')
+    expect(navigate(policy({}, ['192.168.1.9:8080']), 'http://192.168.1.9:3000/')).toBe('NEEDS_REQUEST_ACCESS')
+  })
+
   it('lets the block list win over every grant', () => {
     const subject = policy({
       allowedOrigins: ['https://a.example.com', 'https://b.test'], blockedOrigins: ['*.example.com', 'b.test', 'https://c.test'],
@@ -92,6 +111,8 @@ describe('SitePolicy addresses', () => {
     expect(check(subject, 'cdn.test', 443, PUBLIC)).toBe('NEEDS_REQUEST_ACCESS')
     subject.grantSession('https://example.com', false)
     navigate(subject, 'https://example.com/')
+    expect(check(subject, 'cdn.test', 443, PUBLIC)).toBe('NEEDS_REQUEST_ACCESS')
+    expect(check(subject, 'example.com', 443, PUBLIC)).toBeUndefined()
     expect(check(subject, 'cdn.test', 443, PUBLIC)).toBeUndefined()
   })
 
@@ -107,9 +128,82 @@ describe('SitePolicy addresses', () => {
     expect(name(subject, 'nas.test', 8081)).toBe('NEEDS_REQUEST_ACCESS')
     subject.grantSession('https://example.com', false)
     navigate(subject, 'https://example.com/')
+    expect(name(subject, 'cdn.test')).toBe('NEEDS_REQUEST_ACCESS')
+    expect(name(subject, 'example.com')).toBeUndefined()
+    check(subject, 'example.com', 443, PUBLIC)
     expect(name(subject, 'cdn.test')).toBeUndefined()
     expect(name(subject, 'ads.test')).toBe('ORIGIN_BLOCKED')
     expect(name(policy({ localOnly: true }), 'cdn.test')).toBe('LOCAL_ONLY_BLOCKED')
+  })
+
+  it.each([['http://nas.lan:5000', '192.168.1.5'], ['http://nas.lan:5000', '93.184.215.14'], ['http://192.168.1.5:5000', '192.168.1.5']])(
+    'keeps public addresses closed for the local site %s at %s', (site, address) => {
+      const subject = policy()
+      subject.grantSession(site, true)
+      expect(navigate(subject, `${site}/`)).toBeUndefined()
+      check(subject, new URL(site).hostname, 5000, [address])
+      expect(subject.checkName('evil.example', 443)?.code).toBe('NEEDS_REQUEST_ACCESS')
+      expect(check(subject, 'evil.example', 443, PUBLIC)).toBe('NEEDS_REQUEST_ACCESS')
+    },
+  )
+
+  it('keeps other sites away from a local service that opened without a question', () => {
+    const subject = policy()
+    const local = (here: boolean) => subject.checkAddress('localhost', 3000, ['127.0.0.1', '::1'], here)?.code
+    navigate(subject, 'http://localhost:3000/')
+    expect(local(false)).toBeUndefined()
+    subject.grantSession('https://example.com', false)
+    navigate(subject, 'https://example.com/')
+    check(subject, 'example.com', 443, PUBLIC)
+    expect(local(false)).toBe('NEEDS_REQUEST_ACCESS')
+    expect(local(true)).toBeUndefined()
+    // An encrypted connection does not show which page opened it, so the user decides.
+    expect(navigate(subject, 'http://localhost:4000/')).toBeUndefined()
+    expect(navigate(subject, 'https://localhost:4443/')).toBe('NEEDS_REQUEST_ACCESS')
+    subject.grantSession('http://localhost:3000', true)
+    expect(local(false)).toBeUndefined()
+  })
+
+  it.each(['localhost', '127.0.0.1', '[::1]', LAN])('never opens the debugging port of the attached browser at %s', (host) => {
+    const subject = policy({}, [], [OWN_PORT, 9222])
+    const url = `http://${host}:9222/json/list`
+    subject.grantSession(new URL(url).origin, true)
+    expect(navigate(subject, url)).toBe('DSH_ORIGIN_BLOCKED')
+    expect(check(subject, host, 9222, [host.replace(/[[\]]/gu, '')])).toBe('DSH_ORIGIN_BLOCKED')
+    expect(check(subject, 'rebind.test', 9222, ['127.0.0.1'])).toBe('DSH_ORIGIN_BLOCKED')
+  })
+
+  it('reads a final dot as the same host', () => {
+    const subject = policy({ blockedOrigins: ['evil.example', '*.bad.example', 'https://worse.example', 'dotted.example.'] }, ['dsh.example.com'])
+    subject.grantSession('https://ok.test', false)
+    navigate(subject, 'https://ok.test/')
+    check(subject, 'ok.test', 443, PUBLIC)
+    for (const host of ['evil.example.', 'a.bad.example.', 'worse.example.', 'dotted.example']) {
+      expect(check(subject, host, 443, PUBLIC), host).toBe('ORIGIN_BLOCKED')
+      expect(navigate(subject, `https://${host}/`), host).toBe('ORIGIN_BLOCKED')
+    }
+    expect(check(subject, 'dsh.example.com.', 443, PUBLIC)).toBe('DSH_ORIGIN_BLOCKED')
+    expect(check(subject, 'fine.example.', 443, PUBLIC)).toBeUndefined()
+  })
+
+  it('judges a name that only the outbound proxy can resolve by the name', () => {
+    const subject = policy()
+    subject.grantSession('https://example.com', false)
+    navigate(subject, 'https://example.com/')
+    expect(check(subject, 'example.com', 443, [])).toBeUndefined()
+    expect(check(subject, 'cdn.test', 443, [])).toBeUndefined()
+    for (const host of ['nas', 'nas.lan', 'printer.local.']) expect(check(subject, host, 443, []), host).toBe('NEEDS_REQUEST_ACCESS')
+    expect(check(policy({ localOnly: true }), 'example.com', 443, [])).toBe('LOCAL_ONLY_BLOCKED')
+  })
+
+  it('remembers a refusal until the user allows the site', () => {
+    const subject = policy()
+    subject.refuseSession('https://example.com')
+    expect(navigate(subject, 'https://example.com/')).toBe('ACCESS_DENIED')
+    expect(subject.refusedSession('https://example.com')?.code).toBe('ACCESS_DENIED')
+    subject.grantSession('https://example.com', false)
+    expect(navigate(subject, 'https://example.com/')).toBeUndefined()
+    expect(subject.refusedSession('https://example.com')).toBeUndefined()
   })
 
   it('keeps public addresses closed under localOnly', () => {

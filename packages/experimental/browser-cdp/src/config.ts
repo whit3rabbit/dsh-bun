@@ -1,5 +1,6 @@
 /** Plugin configuration. @module */
 
+import { isIP } from 'node:net'
 import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { LOCAL_ENDPOINT } from './attach.ts'
@@ -63,6 +64,43 @@ const hostName = z.transform(z.string(), (value) => {
   return new URL(address).hostname
 })
 
+function unusable(field: string, value: string, wanted: string): Error {
+  return /* plain-error: load-time configuration check */ new Error(`browser-cdp: ${field} entry ${JSON.stringify(value)} is not ${wanted}`)
+}
+
+/** Origin of a complete site address, or undefined when the text is anything else. */
+function siteOrigin(text: string): string | undefined {
+  if (!/^https?:\/\//iu.test(text) || !URL.canParse(text)) return undefined
+  const url = new URL(text)
+  const only = url.username === '' && url.password === '' && url.pathname === '/' && url.search === '' && url.hash === ''
+  return only && !url.hostname.includes('*') ? url.origin : undefined
+}
+
+const allowedOrigin = z.transform(z.string(), (value) => {
+  const origin = siteOrigin(value.trim())
+  if (origin === undefined) throw unusable('allowedOrigins', value, 'a site address such as https://example.com')
+  return origin
+})
+
+const blockedOrigin = z.transform(z.string(), (value) => {
+  const entry = value.trim().toLowerCase()
+  if (entry.includes('://')) {
+    const origin = siteOrigin(entry)
+    if (origin !== undefined) return origin
+  } else {
+    const pattern = entry.startsWith('*.')
+    const host = pattern ? entry.slice(2) : entry
+    if (!pattern && isIP(host) !== 0) return entry
+    if (/^[^/?#@*\s]+$/u.test(host) && URL.canParse(`http://${host}`)) {
+      const { hostname, port } = new URL(`http://${host}`)
+      // A port stays as written: a pattern has none, and a URL drops port 80.
+      if (pattern && port === '' && !/:\d+$/u.test(host)) return `*.${hostname.replace(/\.$/u, '')}`
+      if (!pattern) return entry
+    }
+  }
+  throw unusable('blockedOrigins', value, 'a site address, a host name, or a pattern such as *.example.com')
+})
+
 /** Loader validation and defaults. */
 export const Config = z.object({
   executablePath: z.string().default('').volatile(),
@@ -71,8 +109,8 @@ export const Config = z.object({
   disableChromiumSandbox: z.boolean().default(false),
   localOnly: z.boolean().default(true).volatile(),
   allowLoopbackWithoutPrompt: z.boolean().default(true).volatile(),
-  allowedOrigins: z.array(z.string()).default([]).volatile(),
-  blockedOrigins: z.array(z.string()).default([]).volatile(),
+  allowedOrigins: z.array(allowedOrigin).default([]).volatile(),
+  blockedOrigins: z.array(blockedOrigin).default([]).volatile(),
   openWrittenPages: z.boolean().default(false).volatile(),
   harnessHosts: z.array(hostName).default([]),
   viewportWidth: count(1_280, 3_840),

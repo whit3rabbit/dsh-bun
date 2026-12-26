@@ -17,11 +17,11 @@ export interface SitePolicySettings {
   readonly blockedOrigins: readonly string[]
 }
 
-/** Where the harness itself listens. No page may reach it. */
+/** Addresses that control the agent: the harness, and the debugging port of a browser it is attached to. No page may reach them. */
 export interface OwnListener {
-  /** Listening port, or undefined when no web server runs. */
-  readonly port: number | undefined
-  /** Host names that lead to the harness through another server. */
+  /** Listening ports on this computer. */
+  readonly ports: readonly number[]
+  /** Hosts, `host:port` pairs, or addresses that lead to the harness through another server. */
   readonly hosts: readonly string[]
 }
 
@@ -76,12 +76,17 @@ export function parseSiteUrl(input: string): URL {
   return url
 }
 
-/** The host name of a URL or authority, without IPv6 brackets. */
+/** The host name of a URL or authority, without IPv6 brackets and without the final dot, which names the same host. */
 function bareHost(host: string): string {
-  return host.replace(/^\[|\]$/gu, '').toLowerCase()
+  return host.replace(/^\[|\]$/gu, '').replace(/\.$/u, '').toLowerCase()
 }
 
-function effectivePort(url: URL): number {
+/**
+ * Port a URL connects to.
+ * @param url - parsed URL.
+ * @returns the port it names, or the default of its scheme.
+ */
+export function effectivePort(url: URL): number {
   if (url.port !== '') return Number(url.port)
   return url.protocol === 'https:' ? 443 : 80
 }
@@ -89,6 +94,17 @@ function effectivePort(url: URL): number {
 /** Whether the host itself, without a lookup, names a non-public address. */
 function isLocalLiteral(host: string): boolean {
   return isLoopbackHost(host) || (isIP(host) !== 0 && !isPublicAddress(host))
+}
+
+/**
+ * Whether a name that cannot be looked up here must be taken for one on the user's network: a single label, or a suffix
+ * reserved or commonly used for private networks.
+ * @param host - host name without brackets.
+ * @returns false for every other name, and for an address.
+ */
+export function isPrivateName(host: string): boolean {
+  const name = bareHost(host)
+  return isIP(name) === 0 && (!name.includes('.') || /\.(?:local|localdomain|lan|home|internal|intranet|private|corp|home\.arpa)$/u.test(name))
 }
 
 /** Loopback names are aliases of one another, so a grant for one covers the same port of all. */
@@ -99,8 +115,16 @@ function endpointKey(host: string, port: number): string {
 /** Site decisions of one browser. Grants last as long as the browser's Session. */
 export class SitePolicy {
   private readonly sessionOrigins = new Set<string>()
+  private readonly refusedOrigins = new Set<string>()
+  /** Local addresses the user allowed. Every page may connect to them. */
   private readonly endpoints = new Set<string>()
+  /** Addresses of this computer that opened without a question. Only pages of this computer may connect to them. */
+  private readonly automatic = new Set<string>()
+  /** Names a tab may open. Whether one is a public site is known only once it is resolved. */
+  private readonly names = new Set<string>()
   private publicOpen = false
+  /** Something from a host other than this computer was admitted, so a page may run its scripts. */
+  private outsideOpen = false
 
   /**
    * @param settings - reads the current settings.
@@ -125,18 +149,20 @@ export class SitePolicy {
     const port = effectivePort(url)
     const refusal = this.refuseAlways(host, port, url.origin)
     if (refusal !== undefined) return refusal
-    const loopback = isLoopbackHost(host)
     const settings = this.settings()
-    const allowed = this.sessionOrigins.has(url.origin)
-      || settings.allowedOrigins.includes(url.origin)
-      || (loopback && settings.allowLoopbackWithoutPrompt && !fromPublicPage)
-    if (!allowed) {
-      return { code: 'NEEDS_REQUEST_ACCESS', message: `The user has not allowed ${url.origin}. Call browser_request_access for it, then try again.` }
+    const endpoint = endpointKey(host, port)
+    if (this.sessionOrigins.has(url.origin) || settings.allowedOrigins.includes(url.origin)) {
+      // A name is not recorded as local: it may resolve to a local address later, which the user has not allowed.
+      if (isLocalLiteral(host)) this.endpoints.add(endpoint)
+      else this.names.add(endpoint)
+      return undefined
     }
-    // A name is not recorded: it may resolve to a local address later, which the user has not allowed.
-    if (isLocalLiteral(host)) this.endpoints.add(endpointKey(host, port))
-    else this.publicOpen = true
-    return undefined
+    if (isLoopbackHost(host) && settings.allowLoopbackWithoutPrompt && !fromPublicPage && (!this.outsideOpen || showsInitiator(url))) {
+      this.automatic.add(endpoint)
+      return undefined
+    }
+    return this.refusedOrigins.has(url.origin) ? refusedByUser(url.origin)
+      : { code: 'NEEDS_REQUEST_ACCESS', message: `The user has not allowed ${url.origin}. Call browser_request_access for it, then try again.` }
   }
 
   /**
@@ -154,10 +180,31 @@ export class SitePolicy {
    * @param local - the user was told that the name leads to this computer or its network, and allowed that.
    */
   grantSession(origin: string, local: boolean): void {
+    this.refusedOrigins.delete(origin)
     this.sessionOrigins.add(origin)
     const url = new URL(origin)
     const host = bareHost(url.hostname)
-    if (local || isLocalLiteral(host)) this.endpoints.add(endpointKey(host, effectivePort(url)))
+    const endpoint = endpointKey(host, effectivePort(url))
+    if (local || isLocalLiteral(host)) this.endpoints.add(endpoint)
+    // The user now allowed the name as a public site.
+    else this.endpoints.delete(endpoint)
+  }
+
+  /**
+   * Remember until this Session's browser policy ends that the user refused a site, so that the agent cannot ask again.
+   * @param origin - origin the user refused.
+   */
+  refuseSession(origin: string): void {
+    this.refusedOrigins.add(origin)
+  }
+
+  /**
+   * Tell whether the user refused a site for the Session.
+   * @param origin - origin under consideration.
+   * @returns the refusal, or undefined when the agent may ask for it.
+   */
+  refusedSession(origin: string): Refusal | undefined {
+    return this.refusedOrigins.has(origin) ? refusedByUser(origin) : undefined
   }
 
   /**
@@ -173,7 +220,8 @@ export class SitePolicy {
     if (always !== undefined) return always
     if (isIP(name) !== 0 || isLoopbackHost(name)) return undefined
     if (this.settings().localOnly) return LOCAL_ONLY_REFUSAL
-    return this.publicOpen || this.endpoints.has(endpointKey(name, port)) ? undefined : NO_PUBLIC_SITE
+    const endpoint = endpointKey(name, port)
+    return this.publicOpen || this.endpoints.has(endpoint) || this.names.has(endpoint) ? undefined : NO_PUBLIC_SITE
   }
 
   /**
@@ -181,24 +229,37 @@ export class SitePolicy {
    * caller connects to one of them.
    * @param host - requested host name or address, brackets allowed.
    * @param port - requested port.
-   * @param addresses - resolved addresses; never empty.
+   * @param addresses - resolved addresses; empty when only the user's outbound proxy can resolve the name.
+   * @param fromThisComputer - a page on this computer, or the caller itself, is known to have started the request.
    * @returns the refusal, or undefined when every address may be used.
    */
-  checkAddress(host: string, port: number, addresses: readonly string[]): Refusal | undefined {
+  checkAddress(host: string, port: number, addresses: readonly string[], fromThisComputer = false): Refusal | undefined {
+    const refusal = this.judgeAddress(host, port, addresses, fromThisComputer)
+    if (refusal === undefined && !isLoopbackHost(bareHost(host))) this.outsideOpen = true
+    return refusal
+  }
+
+  private judgeAddress(
+    host: string, port: number, addresses: readonly string[], fromThisComputer: boolean,
+  ): Refusal | undefined {
     const name = bareHost(host)
     const always = this.refuseAlways(name, port, undefined)
     if (always !== undefined) return always
-    if (port === this.own().port && addresses.some(address => isLoopbackAddress(address) || this.isInterface(address))) return OWN_REFUSAL
+    if (addresses.some(address => this.isOwn(address, port))) return OWN_REFUSAL
     const settings = this.settings()
-    if (settings.localOnly && !addresses.every(isLoopbackAddress)) return LOCAL_ONLY_REFUSAL
-    if (addresses.every(isPublicAddress)) {
+    const endpoint = endpointKey(name, port)
+    if (settings.localOnly && (addresses.length === 0 || !addresses.every(isLoopbackAddress))) return LOCAL_ONLY_REFUSAL
+    if (addresses.length === 0 ? !isPrivateName(name) : addresses.every(isPublicAddress)) {
+      // A name the user allowed as a local address is no public site, wherever it leads now.
+      if (this.names.has(endpoint) && !this.endpoints.has(endpoint)) this.publicOpen = true
       return this.publicOpen ? undefined : NO_PUBLIC_SITE
     }
     // An always-allowed name is not enough here: the saved entry does not say that the user accepted a local address.
-    if (this.endpoints.has(endpointKey(name, port))) return undefined
+    if (this.endpoints.has(endpoint)) return undefined
+    if (this.automatic.has(endpoint) && (fromThisComputer || !this.outsideOpen)) return undefined
     if (isLocalLiteral(name) && settings.allowedOrigins.some((origin) => {
       const url = URL.canParse(origin) ? new URL(origin) : undefined
-      return url !== undefined && endpointKey(bareHost(url.hostname), effectivePort(url)) === endpointKey(name, port)
+      return url !== undefined && endpointKey(bareHost(url.hostname), effectivePort(url)) === endpoint
     })) return undefined
     return { code: 'NEEDS_REQUEST_ACCESS', message: `${host}:${port} is on this computer or its network and has not been allowed.` }
   }
@@ -212,10 +273,14 @@ export class SitePolicy {
     return own.check(address, family === 4 ? 'ipv4' : 'ipv6')
   }
 
-  private refuseAlways(host: string, port: number, origin: string | undefined): Refusal | undefined {
+  private isOwn(host: string, port: number): boolean {
     const own = this.own()
-    const local = port === own.port && (isLoopbackHost(host) || this.isInterface(host))
-    if (local || own.hosts.some(entry => entryHost(entry) === host)) return OWN_REFUSAL
+    return (own.ports.includes(port) && (isLoopbackHost(host) || this.isInterface(host)))
+      || own.hosts.some(entry => leadsToHarness(entry, host, port))
+  }
+
+  private refuseAlways(host: string, port: number, origin: string | undefined): Refusal | undefined {
+    if (this.isOwn(host, port)) return OWN_REFUSAL
     const settings = this.settings()
     if (settings.blockedOrigins.some(pattern => matchesBlocked(pattern, host, port, origin))) {
       return { code: 'ORIGIN_BLOCKED', message: `${origin ?? host} is on the user's block list.` }
@@ -225,7 +290,24 @@ export class SitePolicy {
   }
 }
 
-const OWN_REFUSAL: Refusal = { code: 'DSH_ORIGIN_BLOCKED', message: 'This address belongs to the application running the agent and cannot be opened.' }
+const OWN_REFUSAL: Refusal = {
+  code: 'DSH_ORIGIN_BLOCKED', message: 'This address belongs to the application running the agent, or controls its browser, and cannot be opened.',
+}
+
+function refusedByUser(origin: string): Refusal {
+  return {
+    code: 'ACCESS_DENIED',
+    message: `The user refused ${origin} for this Session. Only the user can open it now, in the browser panel or by adding it to the allowed sites.`,
+  }
+}
+
+/**
+ * Whether Chromium tells the server which site started a request to this URL. It does so without encryption, where the
+ * address proxy can read it, and only for the names and addresses it trusts to be this computer.
+ */
+function showsInitiator(url: URL): boolean {
+  return url.protocol === 'http:' && /^(?:(?:.+\.)?localhost\.?|127(?:\.\d+){3}|\[::1\])$/u.test(url.hostname)
+}
 
 const NO_PUBLIC_SITE: Refusal = { code: 'NEEDS_REQUEST_ACCESS', message: 'No public site has been allowed yet.' }
 
@@ -249,7 +331,24 @@ function matchesBlocked(pattern: string, host: string, port: number, origin: str
   // Ports of a local address are different programs, and its names are aliases.
   if (isLocalLiteral(name)) return endpointKey(name, effectivePort(blocked)) === endpointKey(host, port)
   // Only a navigation knows its scheme. A page request to the same public host is refused on any port.
-  return origin === undefined ? name === host : blocked.origin === origin
+  if (name !== host || origin === undefined) return name === host
+  const opened = new URL(origin)
+  return blocked.protocol === opened.protocol && effectivePort(blocked) === effectivePort(opened)
+}
+
+/**
+ * Whether a configured harness address covers a host and port. Other ports of a local address are different programs,
+ * such as the user's own development server. A public name is refused on every port.
+ */
+function leadsToHarness(entry: string, host: string, port: number): boolean {
+  const withScheme = entry.includes('://')
+  const address = withScheme ? entry : `http://${entry}`
+  const url = URL.canParse(address) ? new URL(address) : undefined
+  const name = bareHost(url?.hostname ?? entry)
+  if (url === undefined || !isLocalLiteral(name)) return name === host
+  if (withScheme || url.port !== '' || /:80$/u.test(entry)) return endpointKey(name, effectivePort(url)) === endpointKey(host, port)
+  // No port was given. The harness's own port on this computer is known; another server in front of it uses a default one.
+  return isLoopbackHost(name) ? isLoopbackHost(host) && (port === 80 || port === 443) : name === host
 }
 
 /** Host of a configured `host`, `host:port`, or address. The port is dropped, which refuses more rather than less. */

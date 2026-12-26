@@ -32,20 +32,23 @@ The [browser bundle](../browser-bundle/README.md) mounts this provider in Web an
 - name: '@deepseek-ai/dsh-browser-cdp'
 ```
 
-Chrome, Edge, Brave, or Chromium must be installed. Set `executablePath` when none is found.
+Chrome, Edge, Brave, or Chromium must be installed. While none is found and the settings name none, the agent gets no browser tools and the log says so. Set `executablePath`, or restart after installing one.
 
 ### Which sites open
 
 | Address | Default |
 |---|---|
 | The harness's own address | Always refused, under every name it is known by |
-| Other services on this computer | Open without a question |
+| The debugging port of a [running browser](#use-a-running-browser) or of the [Inspector](../inspector/README.md) | Always refused |
+| Other services on this computer | Open without a question, for the agent and for pages of this computer |
 | Public sites | Refused while `localOnly` is on; otherwise each site needs approval |
 | Private network addresses | Refused while `localOnly` is on; otherwise each host and port needs approval, which says that the address is local |
 
-`browser_request_access` asks the user. They can allow or refuse a site for the Session, or always. A lasting answer is saved in `allowedOrigins` or `blockedOrigins`; a block wins over a grant. Where nobody can answer, such as in a headless run or a delegated task, access is refused and the message names the setting to change.
+`browser_request_access` asks the user. They can allow or refuse a site for the Session, or always. After a refusal the agent cannot ask for that site again in the Session, but the user can still open it in the sidebar. A lasting answer is saved in `allowedOrigins` or `blockedOrigins`; a block wins over a grant. Where nobody can answer, such as in a headless run or a delegated task, access is refused and the message names the setting to change.
 
-Approval covers where a tab may navigate, including links, redirects, scripts, and new windows. Once one public site is approved, pages may load content from any public address. **An approved page, or JavaScript the agent runs in it, can therefore send data to any public server.**
+Approval covers where a tab may navigate, including links, redirects, scripts, and new windows. Once one public site is approved, pages may load content from any public address. **An approved page, or JavaScript the agent runs in it, can therefore send data to any public server.** Approving a local site does not open public addresses.
+
+A page of another site cannot connect to a local service that merely opened without a question. The address proxy recognizes such a page by the headers Chromium sends to `http://` addresses named `localhost`, `127.x.x.x`, or `[::1]`. While a page of another site can be open, every other local address, such as one with `https://`, needs approval. **Once the user approves a local address, every page can connect to it.**
 
 <a id="use-a-running-browser"></a>
 ### Use a running browser
@@ -53,6 +56,8 @@ Approval covers where a tab may navigate, including links, redirects, scripts, a
 Set `cdpEndpoint` to the debugging address of a Chromium browser on this computer, for example `http://127.0.0.1:9222`. Start that browser with `--remote-debugging-port` and its own `--user-data-dir`. The agent works there in a separate browser context: it cannot see the sign-ins or tabs of the person who runs the browser, and the same site and address rules apply. One Session at a time can use it, until that Session closes. The provider closes only its own tabs, never the browser.
 
 **WebRTC in such a browser can send UDP past the address rules.** Add `--webrtc-ip-handling-policy=disable_non_proxied_udp` to its command line to prevent that. A browser the provider starts itself has this flag.
+
+Such a browser may also load `https://` first when the agent opens an `http://` address. The agent then has to ask for the `https://` site as well. Add `--disable-features=HttpsUpgrades,HttpsFirstBalancedMode` to prevent that.
 
 ### Files
 
@@ -70,10 +75,10 @@ With `openWrittenPages` on, an HTML, SVG, or Markdown file opens in the sidebar 
 | `disableChromiumSandbox` | `false` | Turn off Chromium's own sandbox; only for a container that already isolates the browser |
 | `localOnly` | `true` | Refuse every site that is not on this computer |
 | `allowLoopbackWithoutPrompt` | `true` | Open sites on this computer without a question |
-| `allowedOrigins` | `[]` | Origins that open without a question |
-| `blockedOrigins` | `[]` | Origins, host names, or `*.example.com` patterns that never open |
+| `allowedOrigins` | `[]` | Origins that open without a question; any other text stops the plugin from loading |
+| `blockedOrigins` | `[]` | Origins, host names, or `*.example.com` patterns that never open; any other text stops the plugin from loading |
 | `openWrittenPages` | `false` | Show pages and documents in the sidebar when the agent writes them |
-| `harnessHosts` | `[]` | More names that lead to the harness, for example through a reverse proxy; `--trusted-host` and `--public-url` are included already |
+| `harnessHosts` | `[]` | More names that lead to the harness, for example through a reverse proxy; `--trusted-host` and `--public-url` are included already. Other ports of a local address stay open when the entry gives its port |
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-browser-cdp) lists the remaining limits and timeouts. The four site fields and `openWrittenPages` apply at once. A change of `executablePath`, `headless`, or `cdpEndpoint` closes open browsers, and the next call uses the new value. Other changes restart the provider.
 
@@ -109,13 +114,13 @@ The second command needs an installed browser and skips its tests without one.
 | [`src/uploads.ts`](src/uploads.ts), [`src/written-pages.ts`](src/written-pages.ts) | Private copies of uploaded files, and notices of written pages |
 | [`src/tools.ts`](src/tools.ts) | Tool schemas and results |
 
-**Two gates.** The DevTools `Fetch` domain pauses every main-page document request, and the page is checked again when it commits, because Chromium can show a prefetched page without a request. `Fetch` does not see WebSockets or connections by address, so a proxy inside the harness judges every connection. It refuses a name that could not be admitted anyway without looking it up, because a lookup can itself carry data. Otherwise it resolves the name, checks every address, and connects to one it checked, which stops a name that changes its answer between the check and the connection.
+**Two gates.** The DevTools `Fetch` domain pauses every main-page document request, and the page is checked again when it commits, because Chromium can show a prefetched page without a request. `Fetch` does not see WebSockets or connections by address, so a proxy inside the harness judges every connection. It refuses a name that could not be admitted anyway without looking it up, because a lookup can itself carry data; an access request likewise asks the user first. Otherwise it resolves the name, checks every address, and connects to one it checked, which stops a name that changes its answer between the check and the connection.
 
 **A pipe, not a port.** Any local process can drive a browser that listens on a debugging port. The pipe also makes Chromium exit when the harness is killed.
 
 **Live view.** `ctx.browserCdp` reports a Session's tabs and lets a user interface open, move, resize, and close them; navigation passes the same policy as the tools. The WebSocket route `/api/browser.view` sends JPEG pictures of one tab and accepts mouse, keyboard, and text input. Only an owner login may connect, because a viewer controls the page. Chromium sends the next picture only after a viewer has drawn the last one, so a slow viewer skips pictures instead of queuing them. The person's input does not wait for a running tool call.
 
-**Profiles** live in `$DSH_HOME/browser` and are removed when the browser closes. The next start removes those whose owner is gone.
+**Profiles** live in `$DSH_HOME/browser` and are removed when the browser closes. The next start removes those whose owner is gone, including an earlier process that had the same id.
 
 Failures are `BrowserError` with one of the [listed codes](src/error.ts), or `ToolArgsError` for arguments.
 
@@ -174,9 +179,12 @@ Append-only; results follow the reusable prefix.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Frames are not read** — the element list and page text leave out embedded frames. Screenshots and coordinates include them.
-- **An outbound proxy resolves names** — when the harness uses an HTTP proxy, that proxy resolves public names, so the harness cannot check the address they lead to.
+- **An outbound proxy resolves names** — when the harness uses an HTTP proxy, that proxy resolves public names, so the harness cannot check the address they lead to. A name that only that proxy can resolve counts as public, unless it has no dot or ends like a private name, such as `.lan` or `.internal`.
 - **Chromium's own requests** — the browser makes a few requests of its own to Google. The address proxy refuses them, without looking up their names, until a public site is approved.
-- **An access request looks up its site** — before asking the user, the harness resolves the name, so that the question can say when it leads to a local address. `localOnly` and the block list refuse the site before that.
+- **Public addresses stay open for the Session** — removing a site from `allowedOrigins` stops new navigation to it, but its open pages can still load from public addresses. Add the site to `blockedOrigins`, or close the Session.
+- **The address proxy has no password** — while a browser runs, any program on this computer can send requests through its port, under the same address rules.
+- **A second question for some local sites** — the harness looks a site up only after the user allows it. When an ordinary name then leads to a local address, it asks again and names that address.
+- **Some local requests are refused** — while a page of another site can be open, a page on `localhost` cannot read from `127.0.0.1`, or the reverse, when it hides its address with `no-referrer`.
 - **Attached browsers stay reserved** — a Session holds a running browser until it closes, even when it no longer uses it.
 - **A batch is one call** — `tools/pre-execute` listeners see `browser_batch`, not its steps. The site policy still checks each step.
 - **No saved sign-ins** — every browser starts empty, and closing the Session discards it. Replay restores the conversation, not tabs.

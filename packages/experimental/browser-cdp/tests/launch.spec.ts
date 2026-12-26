@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { findBrowser, isExecutableFile } from '../src/executable.ts'
-import { browserArguments, launchBrowser, sweepProfiles, type LaunchOptions } from '../src/launch.ts'
+import { browserArguments, launchBrowser, PROFILE_PREFIX, sweepProfiles, type LaunchOptions } from '../src/launch.ts'
 
 let root: string
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'dsh-browser-')) })
@@ -55,6 +55,13 @@ describe('browser process', () => {
     await sweepProfiles(root, pid => pid === 11)
     expect((await readdir(root)).sort()).toEqual(['ephemeral-11-a', 'other'])
     await sweepProfiles(join(root, 'none'))
+  })
+
+  it('sweeps profiles of an earlier process with the same id', async () => {
+    const mine = `${PROFILE_PREFIX}a`
+    for (const name of [mine, `ephemeral-${process.pid}-b`, `ephemeral-${process.pid}-1-c`]) await mkdir(join(root, name))
+    await sweepProfiles(root, () => true)
+    expect(await readdir(root)).toEqual([mine])
   })
 
   it('leaves nothing behind when the browser cannot start', async () => {

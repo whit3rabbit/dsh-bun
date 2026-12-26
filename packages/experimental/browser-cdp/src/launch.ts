@@ -35,8 +35,11 @@ export interface OwnedBrowser {
   close(): Promise<void>
 }
 
-/** Start of the name of every throwaway directory, followed by the owner's process id. */
-export const PROFILE_PREFIX = 'ephemeral-'
+/**
+ * Start of the name of every throwaway directory of this process. The start time tells it from an earlier process with
+ * the same id, which is common in a restarted container.
+ */
+export const PROFILE_PREFIX = `ephemeral-${process.pid}-${Math.trunc(performance.timeOrigin)}-`
 
 /**
  * Flags that keep Chromium from contacting its vendor, and send every page request through the proxy.
@@ -54,7 +57,8 @@ const FIXED_FLAGS = [
   '--metrics-recording-only', '--password-store=basic', '--use-mock-keychain',
   // A restored page reports no load event.
   '--disable-back-forward-cache',
-  '--disable-features=OptimizationHints,NetworkTimeServiceQuerying,PreconnectToSearch,AimEnabled,MediaRouter,DialMediaRouteProvider,'
+  // The two Https features load https:// first, so the site policy would refuse a site the user allowed as http://.
+  '--disable-features=HttpsUpgrades,HttpsFirstBalancedMode,OptimizationHints,NetworkTimeServiceQuerying,PreconnectToSearch,AimEnabled,MediaRouter,DialMediaRouteProvider,'
   + 'Translate,InterestFeedContentSuggestions,CertificateTransparencyComponentUpdater,AutofillServerCommunication',
   '--enable-features=SkipListAccountsWithoutGaiaCookies',
 ] as const
@@ -91,7 +95,9 @@ export async function sweepProfiles(root: string, alive: (pid: number) => boolea
   const names = await readdir(root).catch(() => [])
   await Promise.all(names.map(async (name) => {
     const owner = /^ephemeral-(\d+)-/u.exec(name)
-    if (owner === null || alive(Number(owner[1]))) return
+    if (owner === null || name.startsWith(PROFILE_PREFIX)) return
+    const pid = Number(owner[1])
+    if (pid !== process.pid && alive(pid)) return
     await removeProfile(join(root, name))
   }))
 }
@@ -123,7 +129,7 @@ export async function launchBrowser(options: LaunchOptions, signal: AbortSignal)
   signal.throwIfAborted()
   await mkdir(options.profileRoot, { recursive: true, mode: 0o700 })
   await sweepProfiles(options.profileRoot)
-  const profile = await mkdtemp(join(options.profileRoot, `${PROFILE_PREFIX}${process.pid}-`))
+  const profile = await mkdtemp(join(options.profileRoot, PROFILE_PREFIX))
   let child: ChildProcess
   try {
     await mkdir(join(profile, 'Default'), { mode: 0o700 })

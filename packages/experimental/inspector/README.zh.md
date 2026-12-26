@@ -166,6 +166,7 @@ declare const jsonPayload: InspectorJsonValue
 
 ctx.inspector.publish(topic, jsonPayload)
 await ctx.inspector.cordis.getTree()
+const { port } = ctx.inspector // Host only: loopback port of the unauthenticated debugging endpoint
 ```
 
 发布操作先验证无损 JSON，再调度发送，不等待 Worker。每个 source 的队列都有上限；溢出表现为 sequence gap，绝不延迟被观察的应用操作。`cordis.getTree()` 读取 Worker 最新的 detached semantic 快照，不创建 CDP 会话，也不启用 Runtime、Debugger 或 Sources。

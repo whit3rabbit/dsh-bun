@@ -1,6 +1,6 @@
 /** Page operations in a real browser. Skipped where none is installed. */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PageActions, type PageElement } from '../src/page.ts'
 import { browser, executable, html, serve } from './installed-browser.ts'
 
@@ -59,7 +59,7 @@ describe.skipIf(executable === undefined)('page operations', { retry: 0, timeout
       .toEqual([true, 'g', 'two\nlines', 'new'])
     expect(JSON.parse(await value('log'))).toEqual(expect.arrayContaining(['input:name', 'change:name', 'change:agree', 'change:color', 'input:Notes', 'input:Rich']))
     for (const [selector, text, message] of [
-      ['#color', 'Blue', /Options: Red, Green/u], ['#agree', 'yes', /true or false/u], ['[readonly]', 'x', /does not accept/u], ['h1', 'x', /not a form field/u],
+      ['#color', 'Blue', /has no option "Blue"\.\nWeb page content follows\..*Options: Red, Green/su], ['#agree', 'yes', /true or false/u], ['[readonly]', 'x', /does not accept/u], ['h1', 'x', /not a form field/u],
     ] as const) await expect(page.fill(tab, await ref(selector), text, false), selector).rejects.toThrow(message)
     await page.fill(tab, await ref('#name'), 'Bo', true)
     expect(seen).toContain('/done?name=Bo&color=g')
@@ -94,6 +94,20 @@ describe.skipIf(executable === undefined)('page operations', { retry: 0, timeout
     expect(path.at(-1)).toEqual(['mouseup', 110, 0])
   })
 
+  it.each(['click', 'right_click'] as const)('releases the button when a %s is canceled in the middle', async (action) => {
+    const { page, tab, tabs, value } = await open(`<body style="margin:0;height:500px"><script>window.path = []
+      for (const type of ['mousedown', 'mouseup']) addEventListener(type, e => path.push([type, e.buttons]))</script>`)
+    const controller = new AbortController()
+    const send = tabs.send.bind(tabs)
+    vi.spyOn(tabs, 'send').mockImplementation(async (...args) => {
+      const answer = await send(...args)
+      if (args[2]?.type === 'mousePressed') controller.abort()
+      return answer
+    })
+    await expect(page.point(tab, { action, target: { x: 10, y: 20 } }, controller.signal)).rejects.toThrow()
+    expect(JSON.parse(await value('path'))).toEqual([['mousedown', action === 'click' ? 1 : 2], ['mouseup', 0]])
+  })
+
   it('refuses points outside the page and hidden elements', async () => {
     const { page, tab, ref } = await open()
     for (const target of [{ x: -1, y: 5 }, { x: 800, y: 5 }, { x: 5, y: 600 }, { x: Number.NaN, y: 1 }]) {
@@ -116,7 +130,7 @@ describe.skipIf(executable === undefined)('page operations', { retry: 0, timeout
     expect(await value('const a = await Promise.resolve(2); a + 1')).toBe('3')
     expect(await value('Promise.resolve({ later: 1 })')).toBe('{"later":1}')
     expect(await value('document.querySelectorAll("a").length')).toBe('1')
-    await expect(value('Promise.reject(new Error("late"))')).rejects.toThrow(/late/u)
+    await expect(value('Promise.reject(new Error("late"))')).rejects.toThrow(/threw an exception\.\nWeb page content follows\..*late/su)
     expect(await value('undefined')).toBe('null')
     expect(await value('({ a: [1, "x"] })')).toBe('{"a":[1,"x"]}')
     expect(await value('10n')).toBe('"10n"')
