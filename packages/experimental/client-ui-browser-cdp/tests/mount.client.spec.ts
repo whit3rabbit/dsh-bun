@@ -62,7 +62,7 @@ async function setup() {
   ctx.slots.register({ name: 'root', children: {
     'conversation.composer': { kind: 'chain', scope: 'session' },
     'conversation.session.header.actions': { kind: 'list', scope: 'session' },
-    'plugins.row.config': { kind: 'keyed', scope: 'root' },
+    'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
     'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
     'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session' },
   } } as never, () => null)
@@ -89,7 +89,7 @@ it('registers a tab type that claims no address, and withdraws everything', asyn
   expect(entry('sidebar.right.pane.tab.title', BrowserTitle)).toBeDefined()
   expect(entry('conversation.session.header.actions', BrowserOpener)).toBeDefined()
   expect(entry('conversation.composer', SiteApproval)).toBeDefined()
-  expect(entry('plugins.row.config', BrowserSettings)?.options.key).toBe('@deepseek-ai/dsh-browser-bundle#browser-cdp')
+  expect(entry('plugins.bundle.config', BrowserSettings)?.options.key).toBe('@deepseek-ai/dsh-browser-bundle')
   await dispose()
   expect(entry('sidebar.right.pane.tab', BrowserPanel)).toBeUndefined()
   expect(unmount).toHaveBeenCalledTimes(1)

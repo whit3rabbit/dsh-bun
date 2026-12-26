@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The browser's row page: which sites it accepts, and that everything waits for one save. */
+/** The browser's settings: which sites it accepts, and that everything waits for one save. */
 import { bindSnapshotSelector, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -18,7 +18,7 @@ const VALUE: BrowserSettingsValue = {
   openWrittenPages: false, headless: true, executablePath: '', cdpEndpoint: '',
 }
 
-function mount(view: 'page' | 'summary' = 'page', writable = true) {
+function mount(writable = true) {
   const scope = stubConfigForm<BrowserSettingsValue>()
   scope.publish({ status: 'ready', value: VALUE, base: VALUE, user: {}, writable, revision: 3 })
   const form = new BrowserSettingsForm(scope.scope)
@@ -26,13 +26,9 @@ function mount(view: 'page' | 'summary' = 'page', writable = true) {
   const { hooks, ...actions } = form.inject()
   const t = (key: keyof typeof en, values: Record<string, string> = {}) =>
     Object.entries(values).reduce<string>((text, [name, value]) => text.replace(`{${name}}`, value), en[key])
-  const props = { view, ...actions, useSettings: bindSnapshotSelector(hooks.settings), t } as BrowserSettingsProps
+  const props = { view: 'page', ...actions, useSettings: bindSnapshotSelector(hooks.settings), t } as BrowserSettingsProps
   return { scope, page: render(<BrowserSettings {...props} />) }
 }
-
-it('names its subject in the summary view', () => {
-  expect(mount('summary').page.container.textContent).toBe(en['settings.summary'])
-})
 
 it('stages switches, sites, and text until one save', async () => {
   const { scope, page } = mount()
@@ -74,7 +70,7 @@ it('keeps text that names no site, and refuses a browser on another computer', (
 })
 
 it('disables every control while settings are read-only', () => {
-  const { page } = mount('page', false)
+  const { page } = mount(false)
   expect(page.getByText(en['settings.readOnly'])).toBeTruthy()
   for (const control of [...page.getAllByRole('switch'), ...page.getAllByRole('textbox')]) expect(control).toHaveProperty('disabled', true)
 })

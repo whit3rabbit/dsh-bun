@@ -1,4 +1,4 @@
-/* The browser row page: switches, site lists, and text fields under the Plugins form's tokens. */
+/* The browser settings: switches, site lists, and text fields under the Plugins form's tokens. */
 .row {
   display: flex;
   align-items: center;
@@ -25,7 +25,7 @@
   margin: 0;
   font-size: 12px;
   line-height: 18px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .field {

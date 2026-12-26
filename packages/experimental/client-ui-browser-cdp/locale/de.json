@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Browser-Freigaben",
-    "description": "Fragt Sie in der Unterhaltung, bevor der Agent eine neue Website öffnet."
+    "title": "Browserbereich",
+    "description": "Zeigt den Browser des Agenten in der Seitenleiste und fragt nach, bevor der Agent eine neue Website öffnet."
   }
 }

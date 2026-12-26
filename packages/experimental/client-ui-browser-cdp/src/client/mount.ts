@@ -33,7 +33,7 @@ const NS = 'browserPanel'
 const KIND = 'agent-browser'
 const ID = '@deepseek-ai/dsh-client-ui-browser-cdp'
 
-/** Loader entry of the browser in its bundle, which names its settings and its row on the Plugins page. */
+/** Loader entry whose settings the bundle's page on the Plugins page edits. */
 const ENTRY = 'browser-cdp'
 const BUNDLE = '@deepseek-ai/dsh-browser-bundle'
 
@@ -114,8 +114,8 @@ function registerPanel(ctx: Context): void {
 function registerSettings(ctx: Context): void {
   const form = new BrowserSettingsForm(ctx.configForms.get<BrowserSettingsValue>(ENTRY))
   ctx.effect(() => () => { form.dispose() }, 'browser-ui: settings form')
-  ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
-    name: 'plugins.row.config', key: `${BUNDLE}#${ENTRY}`, locale: NS, inject: () => form.inject(),
+  ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+    name: 'plugins.bundle.config', key: BUNDLE, locale: NS, inject: () => form.inject(),
   }, BrowserSettings))
 }
 

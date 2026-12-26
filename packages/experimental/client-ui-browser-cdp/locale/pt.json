@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Permissões do navegador",
-    "description": "Pergunta na conversa antes que o agente abra um novo site."
+    "title": "Painel do navegador",
+    "description": "Mostra o navegador do agente na barra lateral e pergunta antes de o agente abrir um novo site."
   }
 }

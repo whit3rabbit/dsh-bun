@@ -1,4 +1,4 @@
-/** The browser's row page on the Plugins page: sites, written pages, and which browser runs. */
+/** The browser's settings on its bundle's page: sites, written pages, and which browser runs. */
 import { useCallback, useId, useState, type ReactNode } from 'react'
 import { Button, IconTrashOutlineRegular, SettingsForm, SettingsValueField, Switch, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -6,7 +6,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type { BrowserSettingsInjected, BrowserSettingsState, SitesField, SwitchField, TextField } from './settings-form.ts'
 import css from './BrowserSettings.module.css'
 
-export type BrowserSettingsProps = PropsRuntime<'plugins.row.config'> & PropsLocale<'browserPanel'> & InjectFace<BrowserSettingsInjected>
+export type BrowserSettingsProps = PropsRuntime<'plugins.bundle.config'> & PropsLocale<'browserPanel'> & InjectFace<BrowserSettingsInjected>
 
 /** What every row reads and reports to. */
 type Face = Pick<BrowserSettingsProps, 't' | 'change' | 'edit' | 'resetField' | 'addSite' | 'removeSite'> & {
@@ -49,8 +49,11 @@ function TextRow({ field, label, hint, invalidLabel, face }: {
   const change = useCallback((text: string): void => { edit(field, text) }, [edit, field])
   const reset = useCallback((): void => { resetField(field) }, [resetField, field])
   return (
-    <SettingsValueField id={id} label={label} hint={hint} {...face.state.texts[field]} invalidLabel={invalidLabel} disabled={face.disabled}
-      overriddenLabel={t('settings.overridden')} resetLabel={t('settings.reset')} onEdit={change} onReset={reset} />
+    // The shared field draws a divider after another one, which no other row here has.
+    <div>
+      <SettingsValueField id={id} label={label} hint={hint} invalidLabel={invalidLabel} {...face.state.texts[field]}
+        disabled={face.disabled} overriddenLabel={t('settings.overridden')} resetLabel={t('settings.reset')} onEdit={change} onReset={reset} />
+    </div>
   )
 }
 
@@ -110,14 +113,13 @@ function SiteList({ field, title, hint, face }: {
 }
 
 /**
- * Render the browser's settings, staged until one save. The summary view names what they cover.
- * @param props - the Plugins page view, the staged form with its actions, and copy.
- * @returns the row page's form, or the summary line.
+ * Render the browser's settings, staged until one save.
+ * @param props - the staged form with its actions, and copy.
+ * @returns the form.
  */
 export function BrowserSettings(props: BrowserSettingsProps): ReactNode {
   const { t } = props
   const state = props.useSettings(value => value)
-  if (props.view === 'summary') return t('settings.summary')
   const labels = {
     unavailable: t('settings.unavailable'), readOnly: t('settings.readOnly'), saveFailed: t('settings.saveFailed'),
     save: t('settings.save'), saving: t('settings.saving'),

@@ -99,7 +99,7 @@ export class BrowserSettingsForm {
   }
 
   /**
-   * Build the registration face for the row page.
+   * Build the registration face for the bundle's page.
    * @returns draft observable and edit actions.
    */
   inject(): BrowserSettingsInjected {
