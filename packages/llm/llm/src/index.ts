@@ -49,6 +49,8 @@ export type * from './types.ts'
 export * from './content.ts'
 export * from './assistant-stream.ts'
 export type * from './message.ts'
+// `types.ts` exports this name too, and `bun check` reports the pair as ambiguous without an explicit export.
+export type { MessageSourceMap } from './message.ts'
 export {
   CONTEXT_SUMMARY_MAX_CHARS, boundContextSummary, createAssistantMessage, createDeveloperMessage, createMessage,
   createSystemMessage, createToolResultMessage, createUserMessage, freezeMessage,
