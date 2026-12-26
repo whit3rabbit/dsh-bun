@@ -3790,7 +3790,7 @@
     },
     "packages/client/ui-settings-plugin-registry": {
       "name": "@deepseek-ai/dsh-client-ui-settings-plugin-registry",
-      "version": "0.4.0-alpha.2",
+      "version": "0.4.0-rc.1",
       "devDependencies": {
         "@deepseek-ai/cordis": "workspace:~",
         "@deepseek-ai/dsh-api-remotes": "workspace:*",
@@ -6060,7 +6060,7 @@
     },
     "packages/experimental/browser-bundle": {
       "name": "@deepseek-ai/dsh-browser-bundle",
-      "version": "0.4.0-alpha.2",
+      "version": "0.4.0-rc.1",
       "dependencies": {
         "@deepseek-ai/dsh-browser-cdp": "workspace:*",
         "@deepseek-ai/dsh-browser-use": "workspace:*",
@@ -6075,7 +6075,7 @@
     },
     "packages/experimental/browser-cdp": {
       "name": "@deepseek-ai/dsh-browser-cdp",
-      "version": "0.4.0-alpha.2",
+      "version": "0.4.0-rc.1",
       "dependencies": {
         "@deepseek-ai/dsh-brand": "workspace:*",
         "@deepseek-ai/dsh-experimental-browser-use-runtime": "workspace:*",
@@ -6340,7 +6340,7 @@
     },
     "packages/experimental/client-ui-browser-cdp": {
       "name": "@deepseek-ai/dsh-client-ui-browser-cdp",
-      "version": "0.4.0-alpha.2",
+      "version": "0.4.0-rc.1",
       "dependencies": {
         "@deepseek-ai/dsh-typert-protocol": "workspace:*",
         "zod": "4.6.6",
@@ -13937,7 +13937,7 @@
     },
     "packages/util/public-address": {
       "name": "@deepseek-ai/dsh-public-address",
-      "version": "0.4.0-alpha.2",
+      "version": "0.4.0-rc.1",
       "devDependencies": {
         "@deepseek-ai/cordis": "workspace:~",
       },
