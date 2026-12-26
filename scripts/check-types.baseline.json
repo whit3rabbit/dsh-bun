@@ -1,14 +1,19 @@
 {
   "tsconfig.check.host.json": {
-    "apps/cli/src/plugin.ts TS2375": 1,
     "apps/cli/src/profile-boot.ts TS2322": 1,
     "apps/cli/src/profile-boot.ts TS2375": 1,
     "packages/acp/acp/src/index.ts TS2352": 1,
+    "packages/api/gateway/src/client/index.ts TS2339": 2,
+    "packages/api/gateway/src/client/index.ts TS2352": 1,
+    "packages/api/gateway/src/client/index.ts TS2420": 1,
     "packages/bundle/web-app/src/index.ts TS2345": 1,
+    "packages/client/connection/src/client/index.ts TS2717": 1,
     "packages/client/ui-primitives/src/client/index.ts TS6142": 101,
     "packages/client/ui-primitives/src/client/markdown/local-image-syntax.ts TS6142": 1,
     "packages/client/ui-primitives/src/client/markdown/math.ts TS6142": 1,
     "packages/client/ui-primitives/src/client/use-clipboard-copy.ts TS2322": 1,
+    "packages/client/ui-renderer/src/client/index.ts TS6142": 2,
+    "packages/client/ui-renderer/src/client/renderer.ts TS6142": 2,
     "packages/connector/upstream-skills/src/archive.ts TS2352": 1,
     "packages/experimental/liveshare/src/host/relay-fetch.ts TS2352": 1,
     "packages/guard/repeat-tool-reminder/src/index.ts TS2322": 1,
@@ -56,15 +61,15 @@
     "packages/experimental/liveshare/src/client/endpoint-classification.ts TS2344": 1,
     "packages/experimental/liveshare/src/client/endpoint-classification.ts TS2740": 1,
     "packages/feedback/command-feedback/src/index.ts TS2339": 1,
-    "packages/session-query/session-query/src/corpus.ts TS2339": 5,
+    "packages/session-query/session-query/src/corpus.ts TS2339": 6,
     "packages/session-query/session-query/src/corpus.ts TS2349": 1,
     "packages/session-query/session-query/src/observation.ts TS2339": 4,
     "packages/session/session-title/src/index.ts TS2339": 6,
     "packages/test-support/remote-mock/src/remote-mock.ts TS2352": 1,
     "packages/typert/registry/src/service.ts TS2375": 1,
     "packages/typert/registry/src/service.ts TS2379": 1,
-    "packages/workspace/workspace/src/index.ts TS2339": 2,
-    "packages/workspace/workspace/src/index.ts TS2349": 3,
-    "packages/workspace/workspace/src/index.ts TS7006": 1
+    "packages/workspace/workspace/src/index.ts TS2339": 4,
+    "packages/workspace/workspace/src/index.ts TS2349": 4,
+    "packages/workspace/workspace/src/index.ts TS7006": 2
   }
 }

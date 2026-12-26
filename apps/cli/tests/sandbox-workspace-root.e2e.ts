@@ -87,7 +87,7 @@ describe.skipIf(!seatbeltUsable)('workspace-write boundary across the tool calls
     ])
     ctx = await boot(adapter)
 
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('workspace-root'), { provider: 'mock', model: 'mock' }, { cwd: workspace })
+    const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('workspace-root'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: workspace } })
     const texts = await results(agent)
     expect(texts).toHaveLength(4)
     expect(texts[0]).toContain('Operation not permitted')
@@ -112,7 +112,9 @@ describe.skipIf(!seatbeltUsable)('workspace-write boundary across the tool calls
       toolCallResponse('tool', 'write', { file_path: byTool, content: 'x' }),
       textResponse('done'),
     ]))
-    const create = (id: string, cwd: string) => (ctx as Context).agentLoop.create(brandString<SessionId>(id), { provider: 'mock', model: 'mock' }, { cwd })
+    const create = async (id: string, cwd: string) => (await (ctx as Context).agents.create({
+      sessionId: brandString<SessionId>(id), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd },
+    })).agent
     const innerAgent = await create('inner', inner)
     expect(await results(innerAgent)).toHaveLength(1)
     expect(existsSync(join(inner, 'own.txt'))).toBe(true)
