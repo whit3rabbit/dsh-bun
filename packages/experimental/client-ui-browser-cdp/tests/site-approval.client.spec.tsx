@@ -15,7 +15,7 @@ type SessionId = ConstructorParameters<typeof PendingQuestion>[0]
 const SITE: Item = {
   id: SITE_ACCESS_QUESTION, question: 'Allow?', detail: 'Scope',
   intent: {
-    kind: 'approval', approve: 'yes', reject: 'no', remember: { approve: 'always', reject: 'never' }, subject: { name: 'https://example.com' },
+    kind: 'approval', approve: 'yes', reject: 'no', remember: { approve: 'always', reject: 'never' },
     display: { question: { en: 'Allow?', zh: '允许吗？' }, detail: { en: 'Scope', zh: '范围' } },
   },
 }
@@ -52,7 +52,7 @@ it.each([
   const request = createWaterfallRequest(undefined, undefined, () => {})
   pending.attachWaterfall(request.channel)
   const card = show(pending)
-  expect(card).toMatchObject({ title: '允许吗？', description: '范围', subject: { name: 'https://example.com' } })
+  expect(card).toMatchObject({ title: '允许吗？', description: '范围' })
   expect(card.canAnswer()).toBe(true)
   const { onAllow, onReject, remember } = card
   await { onAllow, onReject, rememberAllow: remember?.onAllow, rememberReject: remember?.onReject }[action]?.()
@@ -64,5 +64,5 @@ it.each([
 it('offers no lasting answer when the Host cannot save one', () => {
   const card = show(pendingOf({ id: SITE_ACCESS_QUESTION, question: 'Allow?', intent: { kind: 'approval', approve: 'yes', reject: 'no' } }))
   expect(card).toMatchObject({ title: 'Allow?' })
-  for (const absent of ['remember', 'description', 'subject']) expect(card).not.toHaveProperty(absent)
+  for (const absent of ['remember', 'description']) expect(card).not.toHaveProperty(absent)
 })

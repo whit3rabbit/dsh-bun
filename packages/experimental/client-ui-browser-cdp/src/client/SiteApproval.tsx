@@ -34,14 +34,13 @@ export type SiteApprovalProps = PropsRuntime<'conversation.composer'> & PropsRen
  */
 export function SiteApproval({ matched: { pending, item, intent }, useQuestionCard, resolveText, renderFactorySlot }: SiteApprovalProps) {
   const countdown = useQuestionCard(pending.key, snapshot => snapshot?.autoReject)
-  const { display, remember, subject } = intent
+  const { display, remember } = intent
   const detail = display?.detail === undefined ? item.detail : resolveText(display.detail)
   const answer = (label: string) => pending.answer({ answers: [{ id: item.id, selected: [label] }] })
   return renderFactorySlot('conversation.approval.card', {
     requestKey: pending.key,
     title: display === undefined ? item.question : resolveText(display.question),
     ...detail === undefined ? {} : { description: detail },
-    ...subject === undefined ? {} : { subject },
     canAnswer: () => pending.snapshot().channel !== 'none' && !pending.snapshot().closed,
     onAllow: () => answer(intent.approve),
     onReject: () => answer(intent.reject),

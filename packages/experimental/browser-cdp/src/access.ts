@@ -136,7 +136,7 @@ async function ask(ctx: Context, timeoutMs: number, question: Question): Promise
     answer = await questions.ask({ agent, signal, timeoutMs, questions: [{
       id: SITE_ACCESS_QUESTION, question: `Allow the agent to open ${origin}?`, detail: detail.en, options,
       intent: {
-        kind: 'approval', approve: ALLOW, reject: DENY, subject: { name: origin },
+        kind: 'approval', approve: ALLOW, reject: DENY,
         ...canRemember ? { remember: { approve: ALWAYS_ALLOW, reject: ALWAYS_DENY } } : {},
         display: { question: { en: `Allow the agent to open ${origin}?`, zh: `允许智能体打开 ${origin}？` }, detail },
       },
