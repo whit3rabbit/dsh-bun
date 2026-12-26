@@ -3,6 +3,7 @@ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import {
   SettingsFormModel, settingsTextField, type SettingsFieldState, type SettingsFormActions, type SettingsFormScope, type SettingsFormShell,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { completeAddress } from './input.ts'
 
 /** Fields of the browser plugin that change without a restart. */
 export interface BrowserSettingsValue {
@@ -65,7 +66,9 @@ export function typedSite(field: SitesField, text: string): string | undefined {
   const complete = /^https?:\/\//u.test(entry)
   const pattern = field === 'blockedOrigins' && !complete && entry.startsWith('*.')
   const host = pattern ? entry.slice(2) : entry
-  const address = complete ? entry : `https://${host}`
+  // An allowed site without a scheme means the address the panel would open. Only the host of a blocked one is kept.
+  const withScheme = field === 'allowedOrigins' ? completeAddress(host) : `https://${host}`
+  const address = complete ? entry : withScheme
   if (host === '' || (!complete && host.includes('://')) || !URL.canParse(address)) return undefined
   const url = new URL(address)
   if (url.hostname.includes('*') || url.username !== '' || url.password !== '') return undefined

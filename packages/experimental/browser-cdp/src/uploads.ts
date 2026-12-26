@@ -22,7 +22,7 @@ export class UploadCopies {
    * @returns path of the copy.
    */
   async add(name: string, bytes: Uint8Array): Promise<string> {
-    this.directory ??= mkdir(this.root, { recursive: true, mode: 0o700 }).then(() => mkdtemp(join(this.root, `${PROFILE_PREFIX}${process.pid}-files-`)))
+    this.directory ??= mkdir(this.root, { recursive: true, mode: 0o700 }).then(() => mkdtemp(join(this.root, `${PROFILE_PREFIX}files-`)))
     const place = join(await this.directory, String(++this.count))
     await mkdir(place, { mode: 0o700 })
     const path = join(place, name)

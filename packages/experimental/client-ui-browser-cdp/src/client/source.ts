@@ -13,6 +13,9 @@ export interface BrowserStream extends AsyncIterable<BrowserView> {
   dispose: () => void
 }
 
+/** Pause before a stream that ended is opened again. The Host ends it when the browser plugin restarts. */
+const REOPEN_MS = 1_000
+
 /** What a source needs from the transport. */
 export interface BrowserSourceDeps {
   /**
@@ -37,25 +40,32 @@ export function createBrowserSource(deps: BrowserSourceDeps): HostObservable<Bro
   const readers = new Set<() => void>()
   let reading: AbortController | undefined
   let stopReset: (() => void) | undefined
+  let reopen: ReturnType<typeof setTimeout> | undefined
   const publish = (view: BrowserView | null): void => {
     snapshot = { view }
     for (const reader of [...readers]) reader()
   }
+  const read = async (signal: AbortSignal): Promise<void> => {
+    const stream = deps.open(signal)
+    signal.addEventListener('abort', () => { stream.dispose() }, { once: true })
+    for await (const view of stream) {
+      if (signal.aborted) return
+      publish(view)
+    }
+  }
   const begin = (): void => {
+    clearTimeout(reopen)
     reading?.abort()
     const lifetime = reading = new AbortController()
     void (async () => {
-      const stream = deps.open(lifetime.signal)
-      lifetime.signal.addEventListener('abort', () => { stream.dispose() }, { once: true })
       try {
-        for await (const view of stream) {
-          if (lifetime.signal.aborted) return
-          publish(view)
-        }
+        await read(lifetime.signal)
       } catch (_ended) {
-        // A failed stream leaves nothing to show; the next connection reset opens another.
+        // A failed stream leaves nothing to show until the next one opens.
       }
-      if (!lifetime.signal.aborted) publish(null)
+      if (lifetime.signal.aborted) return
+      reopen = setTimeout(begin, REOPEN_MS)
+      publish(null)
     })()
   }
   return {
@@ -69,6 +79,7 @@ export function createBrowserSource(deps: BrowserSourceDeps): HostObservable<Bro
       return () => {
         if (!readers.delete(reader) || readers.size > 0) return
         stopReset?.()
+        clearTimeout(reopen)
         reading?.abort()
         // The next reader must not see tabs that closed meanwhile.
         snapshot = { view: null }

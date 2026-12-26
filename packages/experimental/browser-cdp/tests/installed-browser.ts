@@ -68,7 +68,7 @@ export async function browser({ settings, ownPort, open = false, maxTabs = 5, on
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const policy = new SitePolicy(
     () => ({ localOnly: false, allowLoopbackWithoutPrompt: true, allowedOrigins: [], blockedOrigins: [], ...settings }),
-    () => ({ port: ownPort, hosts: [] }),
+    () => ({ ports: ownPort === undefined ? [] : [ownPort], hosts: [] }),
   )
   const effective = open ? { checkName: () => undefined, checkAddress: () => undefined, admitNavigation: () => undefined } : policy
   const refused: RefusedRequest[] = []
@@ -88,7 +88,8 @@ export async function browser({ settings, ownPort, open = false, maxTabs = 5, on
   }, new AbortController().signal)
   cleanups.push(() => launched.close())
   const tabs = await BrowserTabs.open(
-    launched.connection, effective, { maxTabs, maxConsoleEntries: 50, maxNetworkEntries: 200 }, { width: 800, height: 600 },
+    launched.connection, effective,
+    { maxTabs, operationTimeoutMs: 15_000, maxConsoleEntries: 50, maxNetworkEntries: 200 }, { width: 800, height: 600 },
   )
   const evaluate = async (tab: Tab, expression: string): Promise<unknown> => {
     const answer = await tabs.send(tab, 'Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true })

@@ -71,7 +71,7 @@ export class BuiltInBrowser {
    */
   async navigate(agent: Agent, tabId: string, url: string, signal: AbortSignal): Promise<void> {
     this.tab(agent.id, tabId)
-    await this.sessions.requestAccess(agent, url, undefined, signal)
+    await this.sessions.requestAccess(agent, url, { byUser: true }, signal)
     const { browser: { tabs }, tab } = this.tab(agent.id, tabId)
     await tabs.navigate(tab, url, 'commit', this.config.navigationTimeoutMs, signal)
   }

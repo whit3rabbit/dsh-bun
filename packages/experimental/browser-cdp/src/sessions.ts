@@ -16,7 +16,7 @@ import { BrowserError } from './error.ts'
 import { launchBrowser, type OwnedBrowser } from './launch.ts'
 import { Screencast, type Viewer } from './live-view.ts'
 import { PageActions } from './page.ts'
-import { SitePolicy } from './policy.ts'
+import { effectivePort, SitePolicy } from './policy.ts'
 import { BrowserTabs, type Tab, type Viewport } from './tabs.ts'
 import type { BrowserView } from './types.ts'
 import { UploadCopies } from './uploads.ts'
@@ -95,7 +95,7 @@ export class BrowserSessions {
           allowedOrigins: config.allowedOrigins.get(),
           blockedOrigins: config.blockedOrigins.get(),
         }),
-        () => ({ port: this.ctx.get('webServer')?.port, hosts: this.harnessHosts() }),
+        () => ({ ports: this.controlPorts(), hosts: this.harnessHosts() }),
       )
       this.policies.set(agent, policy)
     }
@@ -106,14 +106,16 @@ export class BrowserSessions {
    * Get permission for a site, from the user when it is not allowed yet.
    * @param agent - live Agent that will open it.
    * @param url - address on the site.
-   * @param reason - the agent's own explanation.
+   * @param request - the agent's own explanation, and whether the user opened the address.
    * @param signal - cancellation.
    * @returns the permitted origin.
    */
-  requestAccess(agent: Agent, url: string, reason: string | undefined, signal: AbortSignal): Promise<string> {
+  requestAccess(
+    agent: Agent, url: string, request: { reason?: string | undefined; byUser: boolean }, signal: AbortSignal,
+  ): Promise<string> {
     return requestSiteAccess(this.ctx, {
       timeoutMs: this.config.approvalTimeoutMs, entryId: this.ctx.fiber.entry?.options.id, resolve: this.resolve,
-    }, { agent, policy: this.policy(agent), url, reason, signal })
+    }, { agent, policy: this.policy(agent), url, ...request, signal })
   }
 
   /**
@@ -211,6 +213,13 @@ export class BrowserSessions {
 
   private changed(sessionId: SessionId): void {
     for (const listener of [...this.watchers.get(sessionId) ?? []]) listener()
+  }
+
+  /** Ports of this computer that control the agent: the harness, and the browser it is attached to. */
+  private controlPorts(): number[] {
+    const harness = this.ctx.get('webServer')?.port
+    const endpoint = this.config.cdpEndpoint.get()
+    return [...harness === undefined ? [] : [harness], ...endpoint === '' ? [] : [effectivePort(new URL(endpoint))]]
   }
 
   /**

@@ -11,7 +11,7 @@ import { connect as connectTls } from 'node:tls'
 import type { Duplex } from 'node:stream'
 import { proxyRouteFor } from '@deepseek-ai/dsh-http-proxy'
 import { isPublicAddress } from '@deepseek-ai/dsh-public-address'
-import type { Refusal, SitePolicy } from './policy.ts'
+import { isLoopbackHost, type Refusal, type SitePolicy } from './policy.ts'
 
 /** Resolve a host name to every address it has. */
 export type AddressResolver = (host: string) => Promise<readonly string[]>
@@ -40,6 +40,12 @@ export interface AddressProxy {
   /** Stop listening and drop every connection. */
   close(): Promise<void>
 }
+
+/** Wait before the next address of a name is tried beside the ones still connecting, as RFC 8305 recommends. */
+const NEXT_ADDRESS_MS = 250
+
+/** Longest start of a tunnel read to learn which page opened it. */
+const MAX_HANDSHAKE_BYTES = 65_536
 
 /** Headers that concern one connection only and must not be forwarded. */
 const HOP_HEADERS = new Set(['connection', 'proxy-connection', 'proxy-authorization', 'proxy-authenticate', 'keep-alive', 'te', 'trailer', 'upgrade'])
@@ -87,25 +93,79 @@ export async function startAddressProxy(options: AddressProxyOptions): Promise<A
   }
 }
 
-/** Resolve and judge one destination. The returned addresses are the only ones the caller may connect to. */
-async function admit(host: string, port: number, options: AddressProxyOptions): Promise<readonly string[]> {
-  const pass = (refusal: Refusal | undefined): void => {
-    if (refusal === undefined) return
-    options.onRefused?.({ ...refusal, authority: `${host}:${port}` })
-    throw new RefusedError(refusal)
-  }
-  pass(options.policy.checkName(host, port))
+/** Tell a request's sender why it was refused, and whoever watches the proxy. */
+function pass(refusal: Refusal | undefined, authority: string, options: AddressProxyOptions): void {
+  if (refusal === undefined) return
+  options.onRefused?.({ ...refusal, authority })
+  throw new RefusedError(refusal)
+}
+
+/**
+ * Resolve and judge one destination. The returned addresses are the only ones the caller may connect to; there are none
+ * when only the user's outbound proxy can resolve the name.
+ */
+async function admit(
+  url: URL, host: string, port: number, options: AddressProxyOptions, fromThisComputer: boolean,
+): Promise<readonly string[]> {
+  const authority = `${host}:${port}`
+  pass(options.policy.checkName(host, port), authority, options)
   const name = host.replace(/^\[|\]$/gu, '')
   let addresses: readonly string[] = [name]
   if (isIP(name) === 0) {
     // RFC 6761 reserves these names for this computer, whatever a resolver says.
     addresses = /(?:^|\.)localhost\.?$/iu.test(name)
       ? ['127.0.0.1', '::1']
-      : await withDeadline((options.resolve ?? systemResolver)(name), options.connectTimeoutMs)
+      : await withDeadline((options.resolve ?? systemResolver)(name), options.connectTimeoutMs).catch((error: unknown) => {
+        if (proxyRouteFor(url).proxied) return []
+        throw error
+      })
+    if (addresses.length === 0 && !proxyRouteFor(url).proxied) throw new ConnectFailure(`${name} has no address`)
   }
-  if (addresses.length === 0) throw new ConnectFailure(`${name} has no address`)
-  pass(options.policy.checkAddress(host, port, addresses))
+  pass(options.policy.checkAddress(host, port, addresses, fromThisComputer), authority, options)
   return addresses
+}
+
+/**
+ * Whether a request is known to come from a page on this computer or from the caller itself. Chromium sets these headers;
+ * a page cannot change them.
+ */
+function startedHere(headers: Record<string, string | string[] | undefined>): boolean {
+  const site = headers['sec-fetch-site']
+  if (site === 'none' || site === 'same-origin' || site === 'same-site') return true
+  const page = String(headers.origin ?? headers.referer ?? '')
+  return URL.canParse(page) && isLoopbackHost(new URL(page).hostname.replace(/^\[|\]$/gu, ''))
+}
+
+/**
+ * Read the request that starts a tunnel. Chromium opens an unencrypted WebSocket with one, which names the page.
+ * @returns the bytes read, and the headers when they are readable.
+ */
+function readHandshake(client: Duplex, head: Buffer): Promise<{ bytes: Buffer; headers: Record<string, string> }> {
+  return new Promise((resolve, reject) => {
+    let bytes = head
+    const finish = (): boolean => {
+      const end = bytes.indexOf('\r\n\r\n')
+      const readable = bytes.length === 0 || /^[A-Z]/u.test(bytes.toString('latin1', 0, 1))
+      if (end === -1 && readable && bytes.length < MAX_HANDSHAKE_BYTES) return false
+      client.off('data', read)
+      client.off('close', closed)
+      client.pause()
+      const lines = readable && end !== -1 ? bytes.toString('latin1', 0, end).split('\r\n').slice(1) : []
+      resolve({ bytes, headers: Object.fromEntries(lines.map((line) => {
+        const colon = line.indexOf(':')
+        return [line.slice(0, colon).toLowerCase(), line.slice(colon + 1).trim()]
+      })) })
+      return true
+    }
+    const read = (chunk: Buffer): void => {
+      bytes = Buffer.concat([bytes, chunk])
+      finish()
+    }
+    const closed = (): void => { reject(new ConnectFailure('the browser closed the tunnel')) }
+    if (finish()) return
+    client.on('data', read)
+    client.once('close', closed)
+  })
 }
 
 async function withDeadline<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
@@ -119,17 +179,39 @@ async function withDeadline<T>(work: Promise<T>, timeoutMs: number): Promise<T> 
   }
 }
 
-/** Connect to the first address that answers. */
-async function dial(addresses: readonly string[], port: number, timeoutMs: number): Promise<Socket> {
-  let failure: unknown
-  for (const address of addresses) {
-    try {
-      return await dialOne(connect({ host: address, port }), 'connect', timeoutMs)
-    } catch (error: unknown) {
-      failure = error
+/** Connect to the first address that answers. A silent one delays the others only briefly. */
+function dial(addresses: readonly string[], port: number, timeoutMs: number): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const connecting = new Set<Socket>()
+    let next = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let connected = false
+    const start = (): void => {
+      clearTimeout(timer)
+      const address = addresses[next++]
+      if (address === undefined) {
+        reject(new ConnectFailure('no address to connect to'))
+        return
+      }
+      const socket = connect({ host: address, port })
+      connecting.add(socket)
+      if (next < addresses.length) timer = setTimeout(start, NEXT_ADDRESS_MS)
+      dialOne(socket, 'connect', timeoutMs).then(() => {
+        if (connected) return
+        connected = true
+        clearTimeout(timer)
+        connecting.delete(socket)
+        for (const slower of connecting) slower.destroy()
+        resolve(socket)
+      }, (error: unknown) => {
+        connecting.delete(socket)
+        if (connected) return
+        if (next < addresses.length) start()
+        else if (connecting.size === 0) reject(error instanceof Error ? error : new ConnectFailure('no address answered'))
+      })
     }
-  }
-  throw failure instanceof Error ? failure : new ConnectFailure('no address answered')
+    start()
+  })
 }
 
 function dialOne(socket: Socket, ready: 'connect' | 'secureConnect', timeoutMs: number): Promise<Socket> {
@@ -138,6 +220,10 @@ function dialOne(socket: Socket, ready: 'connect' | 'secureConnect', timeoutMs: 
     socket.once('error', (error) => {
       clearTimeout(timer)
       reject(error)
+    })
+    socket.once('close', () => {
+      clearTimeout(timer)
+      reject(new ConnectFailure('the connection was closed'))
     })
     socket.once(ready, () => {
       clearTimeout(timer)
@@ -202,12 +288,26 @@ async function openTunnel(
 ): Promise<void> {
   client.on('error', () => { client.destroy() })
   const target = /^(.+):(\d{1,5})$/u.exec(req.url ?? '')
+  const tunnel = { established: false }
+  const establish = (): void => {
+    if (!tunnel.established) client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+    tunnel.established = true
+  }
   try {
     if (target === null) throw new ConnectFailure('malformed CONNECT target')
     const host = target[1] as string
     const port = Number(target[2])
-    const addresses = await admit(host, port, options)
-    const upstream = track(await reach(new URL(`https://${host}:${port}`), host, port, addresses, options.connectTimeoutMs))
+    const url = new URL(`https://${host}:${port}`)
+    const addresses = await admit(url, host, port, options, true)
+    let first = head
+    if (options.policy.checkAddress(host, port, addresses) !== undefined) {
+      // Only pages of this computer may use this address, and the tunnel's first request says which page opened it.
+      establish()
+      const { bytes, headers } = await withDeadline(readHandshake(client, head), options.connectTimeoutMs)
+      pass(options.policy.checkAddress(host, port, addresses, startedHere(headers)), `${host}:${port}`, options)
+      first = bytes
+    }
+    const upstream = track(await reach(url, host, port, addresses, options.connectTimeoutMs))
     upstream.on('error', () => { client.destroy() })
     upstream.once('close', () => { client.destroy() })
     client.once('close', () => { upstream.destroy() })
@@ -215,12 +315,13 @@ async function openTunnel(
       upstream.destroy()
       return
     }
-    client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
-    if (head.length > 0) upstream.write(head)
+    establish()
+    if (first.length > 0) upstream.write(first)
     upstream.pipe(client)
     client.pipe(upstream)
   } catch (error: unknown) {
-    client.end(`HTTP/1.1 ${error instanceof RefusedError ? '403 Forbidden' : '502 Bad Gateway'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+    if (tunnel.established) client.destroy()
+    else client.end(`HTTP/1.1 ${error instanceof RefusedError ? '403 Forbidden' : '502 Bad Gateway'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
   }
 }
 
@@ -231,7 +332,7 @@ async function forwardRequest(
     const url = URL.canParse(req.url ?? '') ? new URL(req.url as string) : undefined
     if (url?.protocol !== 'http:') throw new ConnectFailure('not a proxy request')
     const port = Number(url.port || 80)
-    const addresses = await admit(url.hostname, port, options)
+    const addresses = await admit(url, url.hostname, port, options, startedHere(req.headers))
     const socket = track(await reach(url, url.hostname, port, addresses, options.connectTimeoutMs))
     const headers = Object.fromEntries(Object.entries(req.headers).filter(([name]) => !HOP_HEADERS.has(name)))
     const upstream = httpRequest({

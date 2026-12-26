@@ -72,6 +72,45 @@ describe.skipIf(executable === undefined)('requests of a page', { retry: 0, time
     expect(pageWorked).toBe(true)
   })
 
+  it('keeps a page of another site away from a local service the agent opened', async () => {
+    const hits: string[] = []
+    const service = await serve((req, res) => {
+      hits.push(String(req.url))
+      html(res, '<title>service</title>')
+    }, (req, socket) => {
+      hits.push(String(req.url))
+      acceptWebSocket(req, socket)
+    })
+    const page = await serve((_req, res) => { html(res, '<title>page</title>') })
+    const { tabs, policy, evaluate, go } = await browser()
+    const tab = await tabs.create()
+    await go(tab, `http://localhost:${service}/first`)
+    policy.grantSession(`http://site.test:${page}`, true)
+    await go(tab, `http://site.test:${page}/`)
+    hits.length = 0
+    const jobs = (from: string): string => `Promise.all(['localhost', '127.0.0.1'].flatMap((host, i) => {
+      const at = host + ':${service}/${from}-' + i
+      const quiet = document.createElement('iframe')
+      Object.assign(quiet, { src: 'http://' + at + '-iframe', referrerPolicy: 'no-referrer' })
+      document.body.append(quiet, Object.assign(new Image(), { src: 'http://' + at + '-image' }))
+      return [
+        fetch('http://' + at + '-post', { method: 'POST', mode: 'no-cors' }).catch(() => {}),
+        fetch('http://' + at + '-get', { mode: 'no-cors', referrerPolicy: 'no-referrer' }).catch(() => {}),
+        new Promise(done => { const socket = new WebSocket('ws://' + at + '-ws'); socket.onopen = socket.onerror = done }),
+        new Promise(done => setTimeout(done, 1000)),
+      ]
+    })).then(() => 1)`
+    expect(await evaluate(tab, jobs('site'))).toBe(1)
+    expect(hits.filter(url => url !== '/favicon.ico')).toEqual([])
+
+    // The agent and pages of this computer still reach it, except a request between two names that hides where it comes from.
+    await go(tab, `http://localhost:${service}/again`)
+    await go(tab, `http://localhost:${page}/`)
+    expect(await evaluate(tab, jobs('local'))).toBe(1)
+    const expected = ['/again', ...[0, 1].flatMap(i => [...i === 0 ? ['iframe', 'get'] : [], 'image', 'post', 'ws'].map(kind => `/local-${i}-${kind}`))]
+    expect(hits.filter(url => url !== '/favicon.ico').sort()).toEqual(expected.sort())
+  })
+
   it('would reach that port without the policy', async () => {
     const { hits } = await attack({ open: true })
     expect([...hits]).toEqual(expect.arrayContaining([

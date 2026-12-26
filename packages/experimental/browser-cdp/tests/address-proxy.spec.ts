@@ -35,9 +35,9 @@ async function proxy(checkAddress: AddressProxyOptions['policy']['checkAddress']
   return { ...running, refused }
 }
 
-function get(proxyPort: number, url: string, method = 'GET', body = ''): Promise<{ status: number | undefined; body: string }> {
+function get(proxyPort: number, url: string, method = 'GET', body = '', headers: Record<string, string> = {}): Promise<{ status: number | undefined; body: string }> {
   return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port: proxyPort, path: url, method, headers: { host: 'spoofed.test', 'proxy-connection': 'x' } }, (res) => {
+    const req = request({ host: '127.0.0.1', port: proxyPort, path: url, method, headers: { host: 'spoofed.test', 'proxy-connection': 'x', ...headers } }, (res) => {
       let text = ''
       res.on('data', (chunk: Buffer) => { text += chunk.toString() })
       res.on('end', () => { resolve({ status: res.statusCode, body: text }) })
@@ -73,7 +73,7 @@ describe('address proxy', () => {
     const resolve = vi.fn(async () => ['127.0.0.1'])
     const { port } = await proxy(check, resolve)
     await expect(get(port, `http://site.test:${site.port}/a?b=1`, 'POST', 'hello')).resolves.toEqual({ status: 201, body: 'got hello' })
-    expect(check).toHaveBeenCalledWith('site.test', site.port, ['127.0.0.1'])
+    expect(check).toHaveBeenCalledWith('site.test', site.port, ['127.0.0.1'], false)
     expect(resolve).toHaveBeenCalledTimes(1)
     expect(site.hits).toEqual([`POST site.test:${site.port} /a?b=1 -`])
   })
@@ -100,8 +100,41 @@ describe('address proxy', () => {
     const resolve = vi.fn(async () => ['93.184.215.14'])
     const { port } = await proxy(check, resolve)
     await get(port, 'http://app.localhost:1/')
-    expect(check).toHaveBeenCalledWith('app.localhost', 1, ['127.0.0.1', '::1'])
+    expect(check).toHaveBeenCalledWith('app.localhost', 1, ['127.0.0.1', '::1'], false)
     expect(resolve).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ 'sec-fetch-site': 'none' }, true], [{ 'sec-fetch-site': 'same-origin' }, true], [{ 'sec-fetch-site': 'same-site' }, true],
+    [{ 'sec-fetch-site': 'cross-site', origin: 'http://localhost:9' }, true], [{ referer: 'http://127.0.0.1:9/a' }, true],
+    [{ 'sec-fetch-site': 'cross-site', origin: 'https://site.test' }, false], [{ 'sec-fetch-site': 'cross-site' }, false],
+    [{ origin: 'null', referer: 'http://localhost:9/' }, false], [{}, false],
+  ])('tells the policy which requests come from this computer: %o', async (headers, here) => {
+    const site = await origin()
+    const { port } = await proxy((_host, _port, _addresses, fromThisComputer) => fromThisComputer === true ? undefined : refusal)
+    expect((await get(port, `http://127.0.0.1:${site.port}/`, 'POST', '', headers)).status).toBe(here ? 201 : 403)
+    expect(site.hits).toHaveLength(here ? 1 : 0)
+    const socket = await raw(port, `CONNECT 127.0.0.1:${site.port} HTTP/1.1\r\n\r\n`,
+      `GET /ws HTTP/1.1\r\nHost: x\r\nConnection: close\r\n${Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join('')}\r\n`)
+    expect(socket.includes('201 Created')).toBe(here)
+    expect(site.hits).toHaveLength(here ? 2 : 0)
+  })
+
+  it('refuses an encrypted tunnel whose page it cannot see', async () => {
+    const site = await origin()
+    const { port, refused } = await proxy((_host, _port, _addresses, fromThisComputer) => fromThisComputer === true ? undefined : refusal)
+    await raw(port, `CONNECT 127.0.0.1:${site.port} HTTP/1.1\r\n\r\n`, '\u0016\u0003\u0001 hello')
+    expect(refused).toHaveLength(1)
+    expect(site.hits).toEqual([])
+  })
+
+  it('tries the next address while the first one is silent', async () => {
+    const site = await origin()
+    // Nothing answers in TEST-NET-1; where the network reports that at once, the second address is simply tried sooner.
+    const { port } = await proxy(() => undefined, async () => ['192.0.2.1', '127.0.0.1'])
+    const began = Date.now()
+    expect((await get(port, `http://two.test:${site.port}/`)).status).toBe(201)
+    expect(Date.now() - began).toBeLessThan(1_500)
   })
 
   it('refuses a name without looking it up', async () => {
@@ -155,11 +188,18 @@ describe('address proxy', () => {
     const address = `http://us%40er:pw@127.0.0.1:${(outbound.address() as AddressInfo).port}`
     vi.mocked(proxyRouteFor).mockReturnValue({ proxied: true, proxy: address } as never)
     cleanups.push(async () => { vi.mocked(proxyRouteFor).mockReturnValue({ proxied: false } as never) })
-    const { port } = await proxy(() => undefined, async host => host === 'local.test' ? ['127.0.0.1'] : ['93.184.215.14'])
+    const { port } = await proxy(() => undefined, async (host) => {
+      if (host === 'unknown.test') throw new Error('ENOTFOUND')
+      if (host === 'empty.test') return []
+      return host === 'local.test' ? ['127.0.0.1'] : ['93.184.215.14']
+    })
     expect((await get(port, 'http://public.test/x')).status).toBe(201)
     expect((await get(port, 'http://refused.test/')).status).toBe(502)
+    // Only the outbound proxy knows these names.
+    expect((await get(port, 'http://unknown.test/x')).status).toBe(201)
+    expect((await get(port, 'http://empty.test/x')).status).toBe(201)
     expect((await get(port, `http://local.test:${site.port}/`)).status).toBe(201)
     const login = `Basic ${Buffer.from('us@er:pw').toString('base64')}`
-    expect(asked).toEqual([`public.test:80 ${login}`, `refused.test:80 ${login}`])
+    expect(asked).toEqual([`public.test:80 ${login}`, `refused.test:80 ${login}`, `unknown.test:80 ${login}`, `empty.test:80 ${login}`])
   })
 })

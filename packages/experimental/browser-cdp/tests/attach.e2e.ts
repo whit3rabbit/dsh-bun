@@ -76,6 +76,15 @@ describe.skipIf(executable === undefined)('a browser somebody else started', { r
       await Promise.allSettled([fetch('http://127.0.0.1:${forbidden}/', { mode: 'no-cors' }), new Promise(done => setTimeout(done, 500))]); 1` })
     expect(private_).toBe(0)
 
+    // The debugging port shows and controls every page of the person's browser.
+    for (const host of ['127.0.0.1', 'localhost']) {
+      expect((await call(first, 'navigate', { url: `http://${host}:${new URL(person.endpoint).port}/json/list` })).code).toBe('DSH_ORIGIN_BLOCKED')
+    }
+    const before = await person.pages()
+    expect((await call(first, 'javascript', { tabId: 't1', code: `fetch('${person.endpoint}/json/new?about:blank', { method: 'PUT', mode: 'cors' }).then(r => r.status, () => 'refused')` })).text)
+      .toContain('refused')
+    expect(await person.pages()).toEqual(before)
+
     // The person keeps browsing. Their new page neither waits for us nor joins our tabs.
     await fetch(`${person.endpoint}/json/new?http://127.0.0.1:${site}/mine`, { method: 'PUT' })
     await expect.poll(person.pages).toContain(`http://127.0.0.1:${site}/mine`)

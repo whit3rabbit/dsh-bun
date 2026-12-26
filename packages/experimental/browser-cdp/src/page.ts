@@ -1,7 +1,7 @@
 /** What a caller can do with one page: read it, point at it, type into it, run a script in it. @module */
 
 import { setTimeout as sleep } from 'node:timers/promises'
-import { BrowserError } from './error.ts'
+import { BrowserError, pageTextError } from './error.ts'
 import { keyStrokes, modifierBits, type KeyModifier, type KeyStroke } from './keys.ts'
 import type { BrowserTabs, Tab, Viewport } from './tabs.ts'
 
@@ -215,9 +215,12 @@ export class PageActions {
     try {
       const { result, exceptionDetails } = await this.tabs.send(tab, 'Runtime.callFunctionOn', {
         objectId, functionDeclaration: FILL, arguments: [{ value }, { value: submit }], returnByValue: true, userGesture: true,
-      }, signal) as { result: { value?: unknown }; exceptionDetails?: { text: string } }
-      const problem = exceptionDetails === undefined ? result.value : exceptionDetails.text
-      if (typeof problem === 'string') throw new BrowserError(`${ref} ${problem}`, 'CDP_FAILED')
+      }, signal) as { result: { value?: { problem: string; page?: string } }; exceptionDetails?: { text: string } }
+      if (exceptionDetails !== undefined) throw pageTextError(`${ref} could not be filled, because a script of the page failed.`, 'CDP_FAILED', exceptionDetails.text)
+      if (result.value !== undefined) {
+        const { problem, page } = result.value
+        throw page === undefined ? new BrowserError(`${ref} ${problem}`, 'CDP_FAILED') : pageTextError(`${ref} ${problem}`, 'CDP_FAILED', page)
+      }
     } finally {
       // The document can be gone after a submit; the browser then frees the object itself.
       await this.tabs.send(tab, 'Runtime.releaseObject', { objectId }).catch(() => {})
@@ -252,7 +255,7 @@ export class PageActions {
    * Point at a position or element.
    * @param tab - open tab.
    * @param pointer - action, target, and held modifier keys.
-   * @param signal - cancellation.
+   * @param signal - cancellation. A click that began still releases the button.
    */
   async point(tab: Tab, pointer: PointerAction, signal?: AbortSignal): Promise<void> {
     const at = await this.locate(tab, pointer.target, signal)
@@ -275,8 +278,12 @@ export class PageActions {
       default: {
         const clicks = { click: 1, right_click: 1, double_click: 2, triple_click: 3 }[pointer.action]
         for (let clickCount = 1; clickCount <= clicks; clickCount++) {
-          await mouse('mousePressed', { button, clickCount })
-          await mouse('mouseReleased', { button, clickCount })
+          signal?.throwIfAborted()
+          try {
+            await mouse('mousePressed', { button, clickCount })
+          } finally {
+            await this.tabs.send(tab, 'Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, modifiers, button, clickCount })
+          }
         }
       }
     }
@@ -414,7 +421,7 @@ export class PageActions {
       if (exceptionDetails === undefined) return result
       const { exception, text } = exceptionDetails
       const thrown = exception?.description ?? (exception?.value === undefined ? text : JSON.stringify(exception.value))
-      throw new BrowserError(`The script threw: ${thrown}`.slice(0, 2_000), 'JS_EVAL_FAILED')
+      throw pageTextError('The script threw an exception.', 'JS_EVAL_FAILED', thrown)
     }
     // `timeout` ends a busy loop inside the page; the command deadline ends the wait for a promise.
     const last = await answer('Runtime.evaluate', { expression: code, replMode: true, awaitPromise: true, timeout: timeoutMs })
@@ -522,26 +529,30 @@ const PAGE_TEXT = `(() => {
   return text && text.length > 200 ? text : document.body?.innerText?.trim() ?? '';
 })()`
 
-/** Returns what is wrong, or nothing. The prototype's setter is used because frameworks replace the element's own. */
+/**
+ * Returns what is wrong, with any text of the page kept apart, or nothing. The prototype's setter is used because
+ * frameworks replace the element's own.
+ */
 const FILL = `function (value, submit) {
-  if (!this.isConnected) return 'is no longer on the page. Read the page again.';
-  if (this.disabled || this.readOnly) return 'does not accept input.';
+  if (!this.isConnected) return { problem: 'is no longer on the page. Read the page again.' };
+  if (this.disabled || this.readOnly) return { problem: 'does not accept input.' };
   const changed = () => { for (const type of ['input', 'change']) this.dispatchEvent(new Event(type, { bubbles: true })); };
   const set = (prototype, name, next) => { Object.getOwnPropertyDescriptor(prototype, name).set.call(this, next); };
   this.focus?.();
   if (this instanceof HTMLSelectElement) {
     const option = [...this.options].find(entry => entry.value === value) ?? [...this.options].find(entry => entry.label.trim() === value.trim());
-    if (!option) return 'has no option ' + JSON.stringify(value) + '. Options: ' + [...this.options].slice(0, 50).map(entry => entry.label).join(', ');
+    const labels = [...this.options].slice(0, 50).map(entry => entry.label).join(', ');
+    if (!option) return { problem: 'has no option ' + JSON.stringify(value) + '.', page: 'Options: ' + labels };
     this.value = option.value;
     changed();
   } else if (this instanceof HTMLInputElement && (this.type === 'checkbox' || this.type === 'radio')) {
-    if (value !== 'true' && value !== 'false') return 'takes only true or false.';
+    if (value !== 'true' && value !== 'false') return { problem: 'takes only true or false.' };
     if (this.checked !== (value === 'true')) this.click();
   } else if (this instanceof HTMLInputElement && this.type === 'file') {
-    return 'is a file field, which this tool cannot fill.';
+    return { problem: 'is a file field, which this tool cannot fill.' };
   } else if (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) {
     set(this instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype, 'value', value);
-    if (this.value !== value) return 'did not take the value; it now contains ' + JSON.stringify(this.value) + '.';
+    if (this.value !== value) return { problem: 'did not take the value.', page: 'It now contains ' + JSON.stringify(this.value) };
     changed();
   } else if (this.isContentEditable) {
     const range = document.createRange();
@@ -549,9 +560,9 @@ const FILL = `function (value, submit) {
     getSelection().removeAllRanges();
     getSelection().addRange(range);
     document.execCommand('insertText', false, value);
-  } else return 'is not a form field.';
+  } else return { problem: 'is not a form field.' };
   if (submit) {
-    if (!this.form) return 'was filled, but it belongs to no form that could be submitted.';
+    if (!this.form) return { problem: 'was filled, but it belongs to no form that could be submitted.' };
     this.form.requestSubmit();
   }
 }`

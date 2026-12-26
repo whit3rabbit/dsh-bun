@@ -14,15 +14,20 @@ interface Setup {
   answer?: string | Error
   settings?: Partial<SitePolicySettings>
   addresses?: string[]
+  /** Answers in order; the last one repeats. Replaces `answer`. */
+  answers?: string[]
   /** Fail this many writes as if another edit came first. */
   conflicts?: number
   saved?: boolean
 }
 
-function setup({ answer, settings = {}, addresses = [PUBLIC], conflicts = 0, saved = true }: Setup = {}) {
+function setup({ answer, answers = [], settings = {}, addresses = [PUBLIC], conflicts = 0, saved = true }: Setup = {}) {
   const lists = { ...OPEN_SETTINGS, ...settings }
-  const policy = new SitePolicy(() => lists, () => ({ port: 4100, hosts: [] }), () => [])
+  const policy = new SitePolicy(() => lists, () => ({ ports: [4100], hosts: [] }), () => [])
+  const events: string[] = []
   const ask = vi.fn(async (_request: { questions: { detail: string; options: { label: string }[]; intent: unknown }[] }) => {
+    events.push('ask')
+    if (answers.length > 0) answer = answers.length > 1 ? answers.shift() : answers[0]
     if (answer instanceof Error) throw answer
     return { answers: [{ id: SITE_ACCESS_QUESTION, selected: answer === undefined ? [] : [answer] }] }
   })
@@ -38,15 +43,19 @@ function setup({ answer, settings = {}, addresses = [PUBLIC], conflicts = 0, sav
   const ctx = new Context()
   ctx.provide('userQuestions', { ask } as never)
   if (saved) ctx.provide('settings', { writable: true, describe: () => [{ ns: 'browser', revision, value: lists }], mutate } as never)
-  const request = (url: string, reason?: string) => requestSiteAccess(
-    ctx, { timeoutMs: 1_000, entryId: 'browser', resolve: async () => addresses }, { agent, policy, url, reason, signal: new AbortController().signal })
+  const resolve = async (host: string) => {
+    events.push(`look up ${host}`)
+    return addresses
+  }
+  const request = (url: string, reason?: string, byUser = false) => requestSiteAccess(
+    ctx, { timeoutMs: 1_000, entryId: 'browser', resolve }, { agent, policy, url, reason, byUser, signal: new AbortController().signal })
   const opens = (url: string) => policy.admitNavigation(new URL(url)) === undefined
-  const question = () => {
-    const item = ask.mock.calls[0]?.[0].questions[0]
+  const question = (index = 0) => {
+    const item = ask.mock.calls[index]?.[0].questions[0]
     if (item === undefined) throw new Error('nothing was asked')
     return item
   }
-  return { policy, ask, mutate, lists, request, opens, question }
+  return { policy, ask, mutate, lists, request, opens, question, events }
 }
 
 describe('requestSiteAccess', () => {
@@ -86,11 +95,48 @@ describe('requestSiteAccess', () => {
   })
 
   it('names the local address behind a site and never saves such a name', async () => {
-    const { request, question, policy } = setup({ answer: 'Allow for this session', addresses: ['10.0.0.7'] })
+    const { request, question, policy, mutate } = setup({ answers: ['Always allow', 'Allow for this session'], addresses: ['10.0.0.7'] })
     await request('http://intranet.test:8080/')
-    expect(question().detail).toMatch(/on your computer or its network \(10\.0\.0\.7\)/u)
-    expect(question().options).toHaveLength(2)
+    // The first question comes before the lookup, so only the second one can name the address.
+    expect(question().detail).not.toContain('your computer')
+    expect(question(1).detail).toMatch(/on your computer or its network \(10\.0\.0\.7\)/u)
+    expect(question(1).options).toHaveLength(2)
+    expect(mutate).not.toHaveBeenCalled()
     expect(policy.checkAddress('intranet.test', 8080, ['10.0.0.7'])).toBeUndefined()
+  })
+
+  it('looks a name up only after the user allowed it', async () => {
+    const allowed = setup({ answer: 'Allow for this session' })
+    await allowed.request('https://example.com/')
+    expect(allowed.events).toEqual(['ask', 'look up example.com'])
+    const refused = setup({ answer: 'Deny' })
+    await expect(refused.request('https://secret.attacker.test/')).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
+    expect(refused.events).toEqual(['ask'])
+  })
+
+  it('refuses a local address that the user did not accept', async () => {
+    const { request, policy, opens } = setup({ answers: ['Allow for this session', 'Deny'], addresses: ['10.0.0.7'] })
+    await expect(request('http://intranet.test/')).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
+    expect(opens('http://intranet.test/')).toBe(false)
+    expect(policy.checkAddress('intranet.test', 80, ['10.0.0.7'])?.code).toBe('NEEDS_REQUEST_ACCESS')
+  })
+
+  it('asks once for a name that is local by its form', async () => {
+    const { request, question, ask, opens } = setup({ answer: 'Allow for this session', addresses: ['192.168.1.5'] })
+    await request('http://nas.lan:5000/')
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(question().detail).toContain('on your computer or its network')
+    expect(question().options).toHaveLength(2)
+    expect(opens('http://nas.lan:5000/')).toBe(true)
+  })
+
+  it('does not ask again for a refused site unless the user opens it', async () => {
+    const { request, ask, opens } = setup({ answers: ['Deny', 'Allow for this session'] })
+    for (let i = 0; i < 3; i++) await expect(request('https://example.com/')).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
+    expect(ask).toHaveBeenCalledTimes(1)
+    await request('https://example.com/', undefined, true)
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(opens('https://example.com/')).toBe(true)
   })
 
   it('asks again when a name allowed as public leads to a local address', async () => {
@@ -132,8 +178,8 @@ describe('requestSiteAccess', () => {
     const { request, question } = setup({ answer: 'Allow for this session', saved: false })
     await request('https://example.com/')
     expect(question().options).toHaveLength(2)
-    const policy = new SitePolicy(() => OPEN_SETTINGS, () => ({ port: undefined, hosts: [] }), () => [])
+    const policy = new SitePolicy(() => OPEN_SETTINGS, () => ({ ports: [], hosts: [] }), () => [])
     await expect(requestSiteAccess(new Context(), { timeoutMs: 1, entryId: undefined, resolve: async () => [PUBLIC] },
-      { agent, policy, url: 'https://example.com/', signal: new AbortController().signal })).rejects.toThrow(/Nobody can be asked/u)
+      { agent, policy, url: 'https://example.com/', byUser: false, signal: new AbortController().signal })).rejects.toThrow(/Nobody can be asked/u)
   })
 })

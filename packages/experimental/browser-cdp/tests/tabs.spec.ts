@@ -9,6 +9,8 @@ async function fakeBrowser(maxTabs = 3) {
   let receive: (message: string) => void = () => {}
   let targets = 0
   let failing: string | undefined
+  let silent: string | undefined
+  const held: (() => void)[] = []
   const emit = (message: unknown): void => { receive(JSON.stringify(message)) }
   const attach = (targetId: string, openerId?: string): void => {
     emit({ method: 'Target.attachedToTarget', params: { sessionId: `s-${targetId}`, targetInfo: { targetId, type: 'page', url: '', title: '', openerId } } })
@@ -17,7 +19,7 @@ async function fakeBrowser(maxTabs = 3) {
     send(text) {
       const message = JSON.parse(text) as { id: number; method: string; params: Record<string, unknown>; sessionId?: string }
       sent.push(message)
-      queueMicrotask(() => {
+      const answer = (): void => {
         if (message.method === failing) {
           emit({ id: message.id, error: { message: 'gone' } })
           return
@@ -29,23 +31,34 @@ async function fakeBrowser(maxTabs = 3) {
           attach(targetId)
         }
         emit({ id: message.id, result })
-      })
+      }
+      if (message.method === silent) held.push(answer)
+      else queueMicrotask(answer)
     },
     listen(onMessage) { receive = onMessage },
     close() {},
   }
   const policy = new SitePolicy(
     () => ({ localOnly: false, allowLoopbackWithoutPrompt: true, allowedOrigins: ['https://ok.test'], blockedOrigins: [] }),
-    () => ({ port: 1, hosts: [] }),
+    () => ({ ports: [1], hosts: [] }),
     () => [],
   )
   const tabs = await BrowserTabs.open(
-    new CdpConnection(transport, 1_000), policy, { maxTabs, maxConsoleEntries: 2, maxNetworkEntries: 2 }, { width: 10, height: 10 },
+    new CdpConnection(transport, 1_000), policy,
+    { maxTabs, operationTimeoutMs: 200, maxConsoleEntries: 2, maxNetworkEntries: 2 }, { width: 10, height: 10 },
   )
   const event = (tab: Tab, method: string, params: Record<string, unknown>): void => { emit({ method, params, sessionId: tab.sessionId }) }
   return {
     tabs, sent, attach, event,
     fail: (method: string) => { failing = method },
+    /** Leave a command unanswered until the returned function runs. */
+    hold: (method: string) => {
+      silent = method
+      return () => {
+        silent = undefined
+        for (const answer of held.splice(0)) answer()
+      }
+    },
     arrive: (tab: Tab, url: string) => { event(tab, 'Page.frameNavigated', { frame: { id: tab.targetId, url, loaderId: url } }) },
     pause: (tab: Tab, url: string, frameId = tab.targetId, networkId = url) => {
       event(tab, 'Fetch.requestPaused', { requestId: `r-${url}`, networkId, frameId, request: { url } })
@@ -125,6 +138,27 @@ describe('tabs', () => {
       ['Target.closeTarget', { targetId: 'P1' }],
     ])
     expect(tabs.list()).toHaveLength(1)
+  })
+
+  it('refuses each of several tabs opened at once beyond the limit', async () => {
+    const { tabs } = await fakeBrowser(1)
+    const results = await Promise.allSettled([tabs.create(), tabs.create(), tabs.create()])
+    expect(results.map(result => result.status === 'fulfilled' ? 'open' : (result.reason as { code?: string }).code).sort()).toEqual(['CDP_FAILED', 'CDP_FAILED', 'open'])
+    expect(tabs.list()).toHaveLength(1)
+  })
+
+  it.each(['Target.createTarget', 'Page.enable'])('stops waiting for a new tab while %s is unanswered, and closes it later', async (method) => {
+    const { tabs, sent, hold } = await fakeBrowser()
+    const release = hold(method)
+    const controller = new AbortController()
+    const reason = new Error('stopped')
+    const canceled = expect(tabs.create(controller.signal)).rejects.toBe(reason)
+    controller.abort(reason)
+    await canceled
+    await expect(tabs.create()).rejects.toMatchObject({ code: 'CDP_TIMEOUT' })
+    release()
+    await vi.waitFor(() => { expect(sent.filter(entry => entry.method === 'Target.closeTarget')).toHaveLength(2) })
+    expect(tabs.list()).toEqual([])
   })
 
   it('keeps a page paused when the gate cannot be installed', async () => {
