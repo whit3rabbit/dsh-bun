@@ -144,7 +144,7 @@ export function apply(ctx: Context): void {
 }
 ```
 
-A provider that pi-ai does not ship needs `api` and `baseURL`. Offering an installed provider lists it even when `excludedCatalogProviders` names it. An invalid offer, or one for a provider that another plugin already offers, throws and adds none of the call's offers.
+A provider that pi-ai does not ship needs `api` and `baseURL`. Offering an installed provider lists it even when `excludedCatalogProviders` names it. `keyless: true` on an offer lets the user leave the key empty; the page then saves the profile as `keyless`, unless a key is already stored under the provider's reference. An invalid offer, or one for a provider that another plugin already offers, throws and adds none of the call's offers.
 
 ### Sign in to a provider
 

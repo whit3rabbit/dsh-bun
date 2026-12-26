@@ -144,7 +144,7 @@ export function apply(ctx: Context): void {
 }
 ```
 
-pi-ai 未附带的提供方需要 `api` 和 `baseURL`。建议已安装的提供方会使其列出，即使 `excludedCatalogProviders` 中包含它。无效的建议，或其他插件已建议的提供方，会抛出错误，且该次调用的建议全部不会添加。
+pi-ai 未附带的提供方需要 `api` 和 `baseURL`。建议已安装的提供方会使其列出，即使 `excludedCatalogProviders` 中包含它。建议中的 `keyless: true` 允许用户将密钥留空；页面随后以 `keyless` 保存该 profile，除非该提供方的引用下已存有密钥。无效的建议，或其他插件已建议的提供方，会抛出错误，且该次调用的建议全部不会添加。
 
 ### 登录提供方
 

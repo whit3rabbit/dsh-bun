@@ -93,7 +93,7 @@ Config overrides:
 
 Added rows:
 
-- `ui-settings-endpoints` ([`dsh-client-ui-settings-endpoints`](packages/client/ui-settings-endpoints/README.md)): the Models page of this branch. It connects local servers, gateways, and hosted providers and sets the default and auxiliary models. On first run, a prompt that names no other vendor leads to it. The page contacts a server only for **Fetch models**: the address in the form, or OpenRouter. It names OpenAI and Anthropic; a plugin can list more services, including excluded ones, with `ctx.piAiProviders.offer()`, which contacts nothing.
+- `ui-settings-endpoints` ([`dsh-client-ui-settings-endpoints`](packages/client/ui-settings-endpoints/README.md)): the Models page of this branch. It connects local servers, gateways, and hosted providers and sets the default and auxiliary models. On first run, a prompt that names no other vendor leads to it. The page contacts a server only for **Fetch models**: the address in the form, or OpenRouter. A custom endpoint saved with an empty key is stored as `keyless`: it is sent no key, not even one from the environment. It names OpenAI and Anthropic; a plugin can list more services, including excluded ones, with `ctx.piAiProviders.offer()`, which contacts nothing.
 
 The plugin registry page, `ui-settings-plugin-registry` ([`dsh-client-ui-settings-plugin-registry`](packages/client/ui-settings-plugin-registry/README.md)), comes from `cordis.bun.patch.yml`, which this branch shares with `master`. It sets the npm registry plugins are installed from. It contacts nothing itself. See [Use your own npm registry or plugin index](#own-registry).
 
