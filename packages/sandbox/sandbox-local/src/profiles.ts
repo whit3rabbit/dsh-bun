@@ -9,7 +9,7 @@ import { readlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { grantArgs as landlockGrantArgs } from '@deepseek-ai/node-addon-system/landlock-run'
-import { canonicalPath, workspaceWritableRoots, writableRoots } from '@deepseek-ai/dsh-sandbox'
+import { canonicalPath, deniedReadPaths, workspaceWritableRoots, writableRoots } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 
 /**
@@ -18,6 +18,8 @@ import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
  * @returns launcher grant arguments before the trailing separator and command argv.
  */
 export function landlockProfileArgs(policy: SandboxPolicy): string[] {
+  // Validate denyReadPaths even though Landlock cannot enforce read-deny lists.
+  deniedReadPaths(policy)
   const readWrite = ['/dev/null']
   if (policy.mode === 'workspace-write') {
     readWrite.push('/tmp', ...workspaceWritableRoots(policy))
@@ -78,6 +80,14 @@ export function seatbeltProfileArgs(policy: SandboxPolicy): string[] {
     for (const root of [policy.workspaceRoot, '/tmp', tmpdir()]) collectLookupEntries(root, entries)
     // The last matching rule wins, so this one must follow the grants.
     forms.push(`(deny file-write-unlink file-write-create ${[...entries].map(entry => `(literal ${sbplString(entry)})`).join(' ')})`)
+  }
+  if (policy.network === 'none') {
+    // Local sockets stay open, except the one that resolves names: a lookup sends the name to outside servers.
+    forms.push('(deny network*)', '(allow network* (local unix))', '(deny network-outbound (literal "/private/var/run/mDNSResponder"))')
+  }
+  const denied = deniedReadPaths(policy)
+  if (denied.length > 0) {
+    forms.push(`(deny file-read* ${denied.map(path => `(subpath ${sbplString(path)})`).join(' ')})`)
   }
   return ['-p', forms.join(' ')]
 }

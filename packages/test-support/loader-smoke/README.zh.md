@@ -41,7 +41,7 @@ const result = await runLoaderSmoke({
 })
 ```
 
-源码 smoke 测试支持的 `dsh` 启动器时，设置 `sourceImport: 'tsx/esm'`；built 模式忽略此选项。当场景固定一个设计好的失败面——即一次性轮次以错误结果结束——时设置 `expectedExitCode`；以任何其他方式退出（包括成功退出）都会使冒烟测试失败。
+`tsconfigPath` 与 `sourceImport` 在本 fork 中不起作用；保留它们是为了让上游调用方无需改动。当场景固定一个设计好的失败面——即一次性轮次以错误结果结束——时设置 `expectedExitCode`；以任何其他方式退出（包括成功退出）都会使冒烟测试失败。
 
 ### 测试交付 profile
 
@@ -53,7 +53,7 @@ Profile 集成 driver 使用仅限仓库内部的 `tests/fixtures/production-pro
 
 ### 源模式或构建模式
 
-`resolveExampleLaunch` 选择示例可执行文件从哪个产物启动。`src` 模式在 tsx 下运行可执行文件并设置 `TSX_TSCONFIG_PATH`，使工作区导入通过 tsconfig `paths` 映射解析——这是零构建开发路径。`lib` 模式在普通 Node 下运行构建后的 `lib/` 可执行文件，使裸包插件通过真实包 `exports` 解析，与已安装消费方的解析方式完全一致。模式来自显式值或 `DSH_EXAMPLE_MODE`（CI 设置 `lib`，开发时保持未设置）；其他任何值都会明确报错。
+`resolveExampleLaunch` 选择示例可执行文件从哪个产物启动。`src` 模式用 `bun --no-env-file` 运行可执行文件，因为 CLI 源码使用 Bun API，并导入 Node 拒绝的 YAML 文件。Vitest 在 Node 上运行，因此 `bun` 必须在 `PATH` 中。挂载已交付 profile 的可执行文件还需要生成的 TypeRT 模块：先运行一次 `bun run build:client`，API 变更后再次运行。`lib` 模式在普通 Node 下运行构建后的 `lib/` 可执行文件，使裸包插件通过真实包 `exports` 解析，与已安装消费方的解析方式完全一致。模式来自显式值或 `DSH_EXAMPLE_MODE`（CI 设置 `lib`，开发时保持未设置）；其他任何值都会明确报错。
 
 ### 可能出什么问题
 

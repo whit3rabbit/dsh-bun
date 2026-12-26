@@ -41,7 +41,7 @@ const result = await runLoaderSmoke({
 })
 ```
 
-Set `sourceImport: 'tsx/esm'` when a source smoke exercises the supported `dsh` launcher; built mode ignores this option. Set `expectedExitCode` when the scenario pins a designed failure surface — a one-shot turn ending in an error result — and a run that exits any other way, including succeeding, still fails the smoke.
+`tsconfigPath` and `sourceImport` have no effect on this fork; they remain so upstream callers stay unchanged. Set `expectedExitCode` when the scenario pins a designed failure surface — a one-shot turn ending in an error result — and a run that exits any other way, including succeeding, still fails the smoke.
 
 ### Testing a shipped profile
 
@@ -53,7 +53,7 @@ Profile integration drivers use the repository-only `tests/fixtures/production-p
 
 ### Source or built mode
 
-`resolveExampleLaunch` picks the artifact an example bin boots from. `src` mode runs the bin under tsx with `TSX_TSCONFIG_PATH` set, so workspace imports resolve through the tsconfig `paths` map — the zero-build dev path. `lib` mode runs the built `lib/` bin under plain Node, so bare package plugins resolve through real package `exports`, exactly as an installed consumer resolves them. The mode comes from an explicit value or `DSH_EXAMPLE_MODE` (CI sets `lib`, dev leaves it unset); anything else fails loud.
+`resolveExampleLaunch` picks the artifact an example bin boots from. `src` mode runs the bin with `bun --no-env-file`, because the CLI source uses Bun APIs and imports YAML files that Node rejects. Vitest runs on Node, so `bun` must be on `PATH`. A bin that mounts a shipped profile also needs the generated TypeRT modules: run `bun run build:client` once, and again after an API change. `lib` mode runs the built `lib/` bin under plain Node, so bare package plugins resolve through real package `exports`, exactly as an installed consumer resolves them. The mode comes from an explicit value or `DSH_EXAMPLE_MODE` (CI sets `lib`, dev leaves it unset); anything else fails loud.
 
 ### What can go wrong
 

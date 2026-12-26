@@ -32,9 +32,10 @@ RUN mv /bundle/* / && rmdir /bundle
 
 FROM ${DEBIAN_IMAGE} AS slim
 # procps: process inspection and what agents expect; tini: reaps processes that tool calls leave behind.
-# bubblewrap is left out on purpose: Docker's default seccomp profile blocks it, and Landlock works without privileges.
+# bubblewrap is included so containers run with namespace/seccomp permission get full bwrap confinement
+# (private PID namespace, network: 'none', denyReadPaths); default Docker runs fall back to Landlock automatically.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client procps tini \
+  && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git openssh-client procps tini \
   && rm -rf /var/lib/apt/lists/* /var/cache/debconf/* /var/log/apt /var/log/dpkg.log
 # The executable loads its native modules and ripgrep from its own directory.
 COPY --from=bundle /dsh /rg /opt/dsh/

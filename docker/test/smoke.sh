@@ -49,7 +49,7 @@ echo 'health ok'
 
 docker exec "$name" bash -ec '
   [ "$(id -u)" = 1000 ]
-  git --version; rg --version | head -n 1; ssh -V; echo "bun $(bun --version)"; curl --version | head -n 1; ps -o pid= -p 1 >/dev/null'
+  bwrap --version; git --version; rg --version | head -n 1; ssh -V; echo "bun $(bun --version)"; curl --version | head -n 1; ps -o pid= -p 1 >/dev/null'
 if [[ $variant == browser ]]; then docker exec "$name" bun /test/browse.js || fail 'the browser cannot open a page'; fi
 
 SECONDS=0

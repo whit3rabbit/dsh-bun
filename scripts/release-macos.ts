@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { CUA_HELPER_PACKAGE, verifyMacosCuaHelper } from './macos-cua-helper.ts'
 import { MOCK_REPLY, mockModelPatch, serveMockModel, SIDECAR_ENV } from './desktop-shell.ts'
 
 const intel = process.argv.includes('--intel')
@@ -126,6 +127,8 @@ async function build(tag: string, src: string, out: string): Promise<string[]> {
   const rg = join(contents, 'Resources/binaries/rg')
   for (const path of [cli, rg, join(contents, 'MacOS/dsh-desktop')]) checkBinary(path)
   run('codesign', ['--verify', '--deep', '--strict', join(bundle, 'macos', app)])
+  // Tauri signs the app around the helper. Signing the helper again would drop the permissions users granted it.
+  verifyMacosCuaHelper(join(contents, 'node_modules', CUA_HELPER_PACKAGE, 'native/bin', `darwin-${intel ? 'x64' : 'arm64'}`))
   run('hdiutil', ['verify', '-quiet', join(bundle, 'dmg', dmg)])
   // Runs the signed copy from the app, because signing can remove the JIT permission Bun needs.
   await checkStartup(cli, src)

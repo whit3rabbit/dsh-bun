@@ -63,8 +63,12 @@ const EMBEDDED_WORKERS = [
   'packages/session/session-persistence-jsonl/src/worker.ts',
 ]
 
+/** Modules that programs import by URL from another process, which the bundled copy inside the CLI has no URL for. */
+const EMBEDDED_MODULES = ['packages/computer-use/cua/src/bridge.ts']
+
 /** Files that packages read at run time through `embeddedFile()`. */
 const EMBEDDED_FILES = [
+  'packages/computer-use/cua/assets',
   'packages/experimental/inspector/lib/devtools',
   'packages/experimental/skill-badge/assets',
   'packages/extensions/creation-recommendations/skills',
@@ -74,7 +78,7 @@ const EMBEDDED_FILES = [
 ]
 
 /**
- * Compile `apps/cli/src/bin.ts` with its Worker entries and package files, and embed the built web UI, so the
+ * Compile `apps/cli/src/bin.ts` with its Worker entries, separate modules and package files, and embed the built web UI, so the
  * executable serves it with no files beside it.
  * @param outfile - executable path, relative to the repository root or absolute.
  * @param target - Bun cross-compilation target such as `bun-darwin-x64`; the host platform when omitted.
@@ -89,7 +93,7 @@ export function compileBinary(outfile: string, target?: string): void {
     stageEmbeddedWeb(root, web)
     for (const path of EMBEDDED_FILES) cpSync(join(root, path), join(staging, path), { recursive: true })
     const args = [
-      'build', 'apps/cli/src/bin.ts', ...EMBEDDED_WORKERS, '--compile', ...COMPILE_FLAGS,
+      'build', 'apps/cli/src/bin.ts', ...EMBEDDED_WORKERS, ...EMBEDDED_MODULES, '--compile', ...COMPILE_FLAGS,
       '--banner', `(${confineEmbeddedImports.toString()})(import.meta.dir);`,
       '--asset', web, '--asset', join(staging, 'packages'), '--outfile', outfile,
     ]

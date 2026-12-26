@@ -1,12 +1,11 @@
 /** macOS native CUA provider using the shared application and window API. */
-import { isAbsolute, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { installCua, type CuaConfig, type CuaStartupCapabilities } from '@deepseek-ai/dsh-cua'
 import { CuaConfigFields } from '@deepseek-ai/dsh-cua/config'
 import { createPermissionParameters } from './permission-guide.ts'
-import { nativeHostArchitecture, prepareNativeExecutable, type SourceSigning } from './native-build.ts'
+import { nativeHostArchitecture, nativePackageRoot, prepareNativeExecutable, type SourceSigning } from './native-build.ts'
 import { createSharedNativeChannel } from './shared-native.ts'
 import { createCompanionLauncher } from './companions.ts'
 import type { NativeChannelFactory } from '@deepseek-ai/dsh-cua/native-client'
@@ -101,7 +100,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const architecture = nativeHostArchitecture(process.platform, process.arch)
     const controller = new AbortController()
     const prepared = prepareNativeExecutable({
-      packageRoot: resolve(fileURLToPath(new URL('..', import.meta.url))),
+      packageRoot: nativePackageRoot(),
       architecture, sourceSigning: config.sourceSigning, subprocess: ctx.subprocess,
       timeoutMs: config.buildTimeoutMs, graceMs: config.graceMs, signal: controller.signal,
     })

@@ -399,9 +399,10 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     if (isCompiled) {
       cleanShadowedBuiltins(join(composed.profile.dir, 'node_modules'), BUILTIN_PLUGINS)
       cleanShadowedBuiltins(join(resolveDshHome(), 'node_modules'), BUILTIN_PLUGINS)
+      // Only the executable needs these files. Writing them follows links, so a source run would add them to linked checkouts.
+      ensurePackageRootIndices(join(composed.profile.dir, 'node_modules'))
+      ensurePackageRootIndices(join(resolveDshHome(), 'node_modules'))
     }
-    ensurePackageRootIndices(join(composed.profile.dir, 'node_modules'))
-    ensurePackageRootIndices(join(resolveDshHome(), 'node_modules'))
     const patches = readProfilePatches(NAME, profileContext, composed.profile, console.warn)
     const ctx = await boot(NAME, rootConfig, patches, async (hostCtx) => {
       app.current = hostCtx

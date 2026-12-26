@@ -609,3 +609,75 @@ describe('backend description', () => {
     expect(probeBwrap).not.toHaveBeenCalled()
   })
 })
+
+describe('network and denyReadPaths', () => {
+  it('seatbelt emits network-none and file-read deny rules', () => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-sbpl-deny-')))
+    tempDirs.push(dir)
+    const profile = seatbeltProfileArgs({
+      mode: 'read-only',
+      workspaceRoot: '/ws',
+      network: 'none',
+      denyReadPaths: [dir],
+    })[1] as string
+    expect(profile).toBe(`${SEATBELT_RO_PROFILE} (deny network*) (allow network* (local unix)) (deny network-outbound (literal "/private/var/run/mDNSResponder")) (deny file-read* (subpath "${dir}"))`)
+  })
+
+  it('downgrades landlock enforcement to partial when network: none or denyReadPaths is set', async () => {
+    const launcher = fakeLauncher('landlock: fully enforced')
+    const { sandbox } = await setup({}, {
+      platform: 'linux',
+      probeBwrap: () => false,
+      probeLandlock: () => 'full',
+      landlockLauncher: launcher,
+    })
+    expect((await sandbox.confine(['true'], RO)).enforcement).toBe('full')
+    expect((await sandbox.confine(['true'], { ...RO, network: 'none' })).enforcement).toBe('partial')
+    expect((await sandbox.confine(['true'], { ...RO, denyReadPaths: ['/secret'] })).enforcement).toBe('partial')
+    await expect(sandbox.confine(['true'], { ...RO, denyReadPaths: ['relative'] })).rejects.toMatchObject({ code: 'SANDBOX_INVALID_ROOT' })
+  })
+
+  it('keeps full enforcement on bwrap and seatbelt with network: none and denyReadPaths', async () => {
+    const linux = await setup({}, { platform: 'linux', probeBwrap: () => true, probeLandlock: () => 'full' })
+    const bwrapConfined = await linux.sandbox.confine(['true'], { ...RO, network: 'none', denyReadPaths: ['/does/not/exist/secret'] })
+    expect(bwrapConfined.enforcement).toBe('full')
+    expect(bwrapConfined.argv).toContain('--unshare-net')
+
+    const darwin = await setup({}, { platform: 'darwin' })
+    const sbConfined = await darwin.sandbox.confine(['true'], { ...RO, network: 'none', denyReadPaths: ['/does/not/exist/secret'] })
+    expect(sbConfined.enforcement).toBe('full')
+    expect(sbConfined.argv[2]).toContain('(deny network*)')
+    expect(sbConfined.argv[2]).toContain('(deny file-read* (subpath "/does/not/exist/secret"))')
+  })
+
+  it.skipIf(process.platform !== 'darwin')('real macOS sandbox-exec denies reading denied paths while allowing other reads', () => {
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-sbpl-real-')))
+    tempDirs.push(base)
+    const secret = join(base, 'secret.txt')
+    const ok = join(base, 'ok.txt')
+    writeFileSync(secret, 'PRIVATE')
+    writeFileSync(ok, 'PUBLIC')
+    const [flag, profile] = seatbeltProfileArgs({
+      mode: 'read-only',
+      workspaceRoot: base,
+      network: 'none',
+      denyReadPaths: [secret],
+    })
+    const allowed = spawnSync('sandbox-exec', [flag as string, profile as string, '--', '/bin/cat', ok], { encoding: 'utf8' })
+    expect(allowed.status).toBe(0)
+    expect(allowed.stdout).toBe('PUBLIC')
+    const denied = spawnSync('sandbox-exec', [flag as string, profile as string, '--', '/bin/cat', secret], { encoding: 'utf8' })
+    expect(denied.status).not.toBe(0)
+    expect(denied.stderr).toContain('Operation not permitted')
+  })
+
+  it.skipIf(process.platform !== 'darwin')('real macOS sandbox-exec keeps network: none from reaching the name resolver', () => {
+    const connect = `const socket = require('node:net').connect('/private/var/run/mDNSResponder')
+socket.on('connect', () => { console.log('connected'); process.exit() }).on('error', error => { console.log(error.code) })`
+    const run = (network: 'inherit' | 'none') => spawnSync('sandbox-exec', [
+      ...seatbeltProfileArgs({ mode: 'read-only', workspaceRoot: '/ws', network }), '--', process.execPath, '-e', connect,
+    ], { encoding: 'utf8' }).stdout.trim()
+    expect(run('inherit')).toBe('connected')
+    expect(run('none')).toBe('EPERM')
+  })
+})

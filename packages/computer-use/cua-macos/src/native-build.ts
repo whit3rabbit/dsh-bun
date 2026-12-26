@@ -1,8 +1,10 @@
 /** Source-checkout preparation and installed macOS application resolution. */
 import { constants } from 'node:fs'
 import { access, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { buildNativeExecutable as compileExecutable, sourceNativePackage } from '@deepseek-ai/dsh-cua/native-build'
+import { installedModule } from '@deepseek-ai/dsh-lazy-require'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { z } from 'zod'
 
@@ -29,6 +31,20 @@ export type SourceSigning = 'ad-hoc' | {
 export function nativeHostArchitecture(platform: string, architecture: string): NativeArchitecture {
   if (platform !== 'darwin' || (architecture !== 'arm64' && architecture !== 'x64')) throw new Error('The macOS Computer Use provider requires macOS on Apple silicon or Intel')
   return architecture
+}
+
+/**
+ * Locate the package files that hold the helper. A standalone executable contains the plugin but not its application,
+ * which macOS must open from disk, so the package files are beside the executable there.
+ * @returns Package directory; without package files, the one an installation would have beside the executable.
+ */
+export function nativePackageRoot(): string {
+  try {
+    return dirname(fileURLToPath(installedModule('@deepseek-ai/dsh-cua-macos/package.json') ?? new URL('../package.json', import.meta.url)))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND') throw error
+    return join(dirname(process.execPath), 'node_modules', '@deepseek-ai', 'dsh-cua-macos')
+  }
 }
 
 /** Explicit compiler ownership and resource limits for one preparation. */

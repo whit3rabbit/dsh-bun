@@ -142,6 +142,13 @@ describe('one run command', () => {
     })
   })
 
+  it('keeps a run without network access off the network', () => {
+    const root = workspace()
+    const run = runSandbox({ mode: 'read-only', workspaceRoot: root, network: 'none' }, full, root)
+    expect(confinedExec(['true'], run)?.wrap.argv).toContain('--unshare-net')
+    expect(confinedExec(['true'], confined('read-only'))?.wrap.argv).not.toContain('--unshare-net')
+  })
+
   it('classifies a refused file effect by the runner dialect, and only for a non-zero exit', () => {
     const run = confined('read-only')
     const command = confinedExec(['bash', '-c', 'touch /etc/x'], run)
