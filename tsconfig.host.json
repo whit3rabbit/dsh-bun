@@ -274,6 +274,7 @@
     { "path": "./packages/experimental/forge-session" },
     { "path": "./packages/experimental/forge-bundle" },
     { "path": "./packages/experimental/client-ui-forge/tsconfig.host.json" },
+    { "path": "./packages/experimental/client-ui-browser-cdp/tsconfig.host.json" },
     { "path": "./packages/experimental/client-ui-worktree/tsconfig.host.json" },
     { "path": "./packages/experimental/client-ui-sidechat/tsconfig.host.json" },
     { "path": "./packages/session-query/tool-session-list" },

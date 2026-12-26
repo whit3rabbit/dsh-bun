@@ -1,0 +1,129 @@
+/** Sidebar panel of a Session's built-in browser: its tabs, an address field, and the page itself. */
+
+import { useCallback, useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
+import {
+  Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, IconFullscreenOutlineRegular,
+  IconPlusOutlineRegular, IconRefreshOutlineRegular, Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { BrowserView } from '../types.ts'
+import css from './BrowserPanel.module.css'
+import type { BrowserFailure, BrowserInjected } from './face.ts'
+import { completeAddress } from './input.ts'
+import { FAILURES } from './locales.ts'
+import { PageView } from './PageView.tsx'
+
+/** Panel props assembled by the sidebar. */
+export type BrowserPanelProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLocale<'browserPanel'> & InjectFace<BrowserInjected>
+
+const STOPPED: BrowserView = { running: false, tabs: [] }
+
+const BLANK = 'about:blank'
+
+function siteOf(url: string | undefined): string {
+  return url !== undefined && URL.canParse(url) ? new URL(url).origin : ''
+}
+
+/**
+ * Show the tab used last, or one the person picked until the agent moves to another.
+ * @param props - browser state, operations, and copy.
+ * @returns the panel.
+ */
+export function BrowserPanel({ useBrowser, useTabInfo, open, go, history, close, resize, pageAddress, t }: BrowserPanelProps): ReactNode {
+  const { tab: seat } = useTabInfo()
+  const view = useBrowser(state => state.view) ?? STOPPED
+  const [picked, setPicked] = useState<{ readonly id: string; readonly instead: string | undefined }>()
+  const chosen = picked?.instead === view.current ? view.tabs.find(tab => tab.id === picked?.id) : undefined
+  const shown = chosen ?? view.tabs.find(tab => tab.id === view.current)
+  const [draft, setDraft] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<BrowserFailure>()
+  const area = useRef<HTMLDivElement>(null)
+
+  const run = useCallback(async (operation: Promise<BrowserFailure | undefined>): Promise<boolean> => {
+    setBusy(true)
+    setFailure(undefined)
+    const failed = await operation
+    setBusy(false)
+    setFailure(failed)
+    return failed === undefined
+  }, [])
+  const shownId = shown?.id
+  const reload = useCallback(() => { if (shownId !== undefined) void run(history(shownId, 'reload')) }, [run, history, shownId])
+  useEffect(() => seat.actions.bindCommands({ refresh: reload }), [seat.actions, reload])
+  // What was typed and what failed belong to the tab they were about.
+  const [about, setAbout] = useState(shownId)
+  if (about !== shownId) {
+    setAbout(shownId)
+    // The first page of a new tab still belongs to the address being opened.
+    if (!busy) {
+      setDraft(undefined)
+      setFailure(undefined)
+    }
+  }
+
+  const visit = useCallback(async (address: string): Promise<void> => {
+    if (await run(go(shownId, address))) setDraft(undefined)
+  }, [run, go, shownId])
+  const submit = (event: SyntheticEvent): void => {
+    event.preventDefault()
+    const address = draft ?? shown?.url ?? ''
+    if (address.trim() !== '' && !busy) void visit(completeAddress(address))
+  }
+  const fit = (): void => {
+    if (area.current !== null && shownId !== undefined) void run(resize(shownId, area.current.clientWidth, area.current.clientHeight))
+  }
+  // An address that led to another site fails too, and only the refusal says which site to ask about.
+  const refused = failure === undefined || failure.reason === 'NEEDS_REQUEST_ACCESS' ? shown?.refused : undefined
+  const refusedUrl = refused?.url
+  const askRefused = useCallback(() => { if (refusedUrl !== undefined) void visit(refusedUrl) }, [visit, refusedUrl])
+  const problem = refused === undefined ? failure : { reason: refused.code, message: refused.url }
+  const copy = problem === undefined ? undefined : FAILURES[problem.reason]
+  const address = shown === undefined || shown.url === BLANK ? '' : shown.url
+
+  return (
+    <div className={css.root}>
+      {view.tabs.length > 0 && <div className={css.tabs}>
+        {view.tabs.map((tab) => {
+          const title = tab.title === '' || tab.title === BLANK ? t('untitled') : tab.title
+          return <div key={tab.id} className={[css.tab, tab.id === shownId ? css.current : ''].join(' ')}>
+            <button type="button" className={css.tabTitle} aria-pressed={tab.id === shownId} title={title}
+              onClick={() => { setPicked({ id: tab.id, instead: view.current }) }}>{title}</button>
+            <button type="button" className={css.tabClose} aria-label={t('closeTab', { title })} title={t('closeTab', { title })}
+              onClick={() => { void run(close(tab.id)) }}><IconCloseOutlineRegular size={12} /></button>
+          </div>
+        })}
+        <button type="button" className={css.tool} aria-label={t('newTab')} title={t('newTab')} disabled={busy}
+          onClick={() => { setPicked(undefined); void run(open()) }}><IconPlusOutlineRegular size={14} /></button>
+      </div>}
+      <form className={css.toolbar} onSubmit={submit}>
+        <button type="button" className={css.tool} aria-label={t('back')} title={t('back')} disabled={shownId === undefined}
+          onClick={() => { if (shownId !== undefined) void run(history(shownId, 'back')) }}><IconChevronLeftOutlineRegular /></button>
+        <button type="button" className={css.tool} aria-label={t('forward')} title={t('forward')} disabled={shownId === undefined}
+          onClick={() => { if (shownId !== undefined) void run(history(shownId, 'forward')) }}><IconChevronRightOutlineRegular /></button>
+        <Tooltip label={t('reload')} shortcutKeys={seat.refreshShortcut?.keys} side="bottom" delayMs={500}>
+          <button type="button" className={css.tool} aria-label={t('reload')} aria-keyshortcuts={seat.refreshShortcut?.aria}
+            disabled={shownId === undefined} onClick={reload}><IconRefreshOutlineRegular /></button>
+        </Tooltip>
+        <input className={css.address} value={draft ?? address} aria-label={t('address')} placeholder={t('address')} spellCheck={false}
+          onChange={(event) => { setDraft(event.currentTarget.value) }}
+          onKeyDown={(event) => { if (event.key === 'Escape') setDraft(undefined) }} />
+        <button type="button" className={css.tool} aria-label={t('fit')} title={t('fit')} disabled={shownId === undefined}
+          onClick={fit}><IconFullscreenOutlineRegular size={14} /></button>
+      </form>
+      {problem !== undefined && <div className={css.notice} role="alert">
+        <span className={css.noticeText}>{copy === undefined ? t('error.other', { message: problem.message }) : t(copy, { site: siteOf(refusedUrl) })}</span>
+        {refused?.code === 'NEEDS_REQUEST_ACCESS' && <Button size="sm" variant="outline" disabled={busy} className={css.ask} onClick={askRefused}>{t('ask')}</Button>}
+      </div>}
+      <div ref={area} className={css.content} aria-busy={busy || shown?.loading === true}>
+        {shown === undefined
+          ? <div className={css.start}>
+            <p>{t(busy ? 'starting' : 'start')}</p>
+            <p>{t('shared')}</p>
+          </div>
+          : <PageView key={pageAddress(shown.id)} tab={shown} address={pageAddress(shown.id)} t={t} />}
+      </div>
+    </div>
+  )
+}

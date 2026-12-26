@@ -1,0 +1,132 @@
+/** Remote contribution, sidebar panel, and approval card of the built-in browser. */
+
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-approval/client'
+import type {} from '@deepseek-ai/dsh-client-ui-browser-cdp/remote'
+import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { GuideArtworkBrowser } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import { BrowserOpener, type BrowserOpenerInjected } from './BrowserOpener.tsx'
+import { BrowserPanel } from './BrowserPanel.tsx'
+import { BrowserTitle } from './BrowserTitle.tsx'
+import type { BrowserFailure, BrowserInjected } from './face.ts'
+import { de, en, es, fr, ja, pt, ru, zh } from './locales.ts'
+import { pageAddress } from './page-connection.ts'
+import { selectSiteApproval, SiteApproval } from './SiteApproval.tsx'
+import { createBrowserSource } from './source.ts'
+
+/** Services required before the Remote contribution mounts. */
+export const inject = ['remote', 'slots', 'locale', 'uiSession', 'sidebarRight', 'sidebarRightTabs']
+
+const NS = 'browserPanel'
+const KIND = 'agent-browser'
+const ID = '@deepseek-ai/dsh-client-ui-browser-cdp'
+
+function failureOf(result: RemoteResult<unknown>): BrowserFailure | undefined {
+  if (result.ok) return undefined
+  const { error } = result
+  return { reason: error.code === 'browserUi/failed' ? error.details.reason : error.code, message: error.message }
+}
+
+function registerPanel(ctx: Context): void {
+  const remote = ctx.remote.browserUi
+  const t = ctx.locale.bind(NS)
+  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'browser-ui: dictionaries')
+  ctx.effect(() => ctx.sidebarRightTabs.register({
+    id: ID, kind: KIND, priority: 'builtin', title: () => t('title'),
+    guide: [{ id: 'open', order: 31, title: () => t('title'), description: () => t('description'), icon: GuideArtworkBrowser }],
+  }), 'browser-ui: tab type')
+
+  const faces = new Map<SessionId, BrowserInjected & BrowserOpenerInjected>()
+  const face = (sessionId: SessionId): BrowserInjected & BrowserOpenerInjected => {
+    const known = faces.get(sessionId)
+    if (known !== undefined) return known
+    const browser = createBrowserSource({
+      open: signal => remote.follow(sessionId, signal),
+      subscribeReset: listener => ctx.on('connection/reset', listener),
+    })
+    // The panel opens once for each browser that starts, so closing it lasts.
+    let opened = false
+    const follow = (): void => {
+      const { view } = browser.getSnapshot()
+      if (view === null) return
+      if (view.tabs.length > 0 && !opened && !ctx.sidebarRight.tabsIn(sessionId).some(tab => tab.kind === KIND)) {
+        ctx.sidebarRight.openTabIn(sessionId, KIND)
+      }
+      opened = view.tabs.length > 0 || (opened && view.running)
+    }
+    const created: BrowserInjected & BrowserOpenerInjected = {
+      hooks: { browser },
+      watchBrowser: () => browser.subscribe(follow),
+      open: async () => failureOf(await remote.open(sessionId)),
+      go: async (tabId, url) => {
+        if (tabId !== undefined) return failureOf(await remote.navigate(sessionId, tabId, url))
+        const tab = await remote.open(sessionId)
+        return failureOf(tab.ok ? await remote.navigate(sessionId, tab.value, url) : tab)
+      },
+      history: async (tabId, action) => failureOf(await remote.history(sessionId, tabId, action)),
+      close: async tabId => failureOf(await remote.closeTab(sessionId, tabId)),
+      resize: async (tabId, width, height) => failureOf(await remote.resize(sessionId, tabId, width, height)),
+      pageAddress: tabId => pageAddress(sessionId, tabId),
+    }
+    faces.set(sessionId, created)
+    return created
+  }
+  ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+    name: 'sidebar.right.pane.tab', key: ID, locale: NS, inject: face,
+  }, BrowserPanel))
+  ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+    name: 'sidebar.right.pane.tab.title', key: ID,
+  }, BrowserTitle))
+  ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+    name: 'conversation.session.header.actions', id: 'agent-browser', inject: face,
+  }, BrowserOpener))
+}
+
+/** Show the browser's site requests on the shared approval card. */
+function registerApproval(ctx: Context): void {
+  ctx.slots.inject('conversation.composer', () => ctx.slots.register({
+    name: 'conversation.composer',
+    // Ahead of the generic question form, which would list the answers as plain options.
+    priority: -1,
+    select: ({ pendingInteraction }: ComposerChainProps) => selectSiteApproval(pendingInteraction),
+    inject: (sessionId: SessionId) => ({
+      keyedHooks: {
+        questionCard: (key: string) => {
+          const pending = ctx.uiSession.pendingInteractions.getSnapshot().get(sessionId)
+          return pending?.kind === 'question' && pending.key === key ? pending : undefined
+        },
+      },
+      resolveText: (text: { en: string; [locale: string]: string }) => ctx.locale.resolveText(text),
+    }),
+  }, SiteApproval))
+}
+
+/**
+ * Mount the browser Remote, then the interface that calls it; the interface is withdrawn first.
+ * @param ctx - client plugin lifetime.
+ * @param contribution - generated Remote definitions.
+ * @returns the disposer.
+ */
+export async function mountBrowserUi(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
+  registerApproval(ctx)
+  const unmountRemote = await ctx.remote.$mount(contribution)
+  const panel = ctx.inject(['remote:browserUi', ...inject.slice(1)], registerPanel)
+  try {
+    await panel
+  } catch (error) {
+    await panel.dispose()
+    await unmountRemote()
+    throw error
+  }
+  return async () => {
+    await panel.dispose()
+    await unmountRemote()
+  }
+}

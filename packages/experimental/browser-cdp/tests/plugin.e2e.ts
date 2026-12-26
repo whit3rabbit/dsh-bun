@@ -127,8 +127,12 @@ describe.skipIf(executable === undefined)('browser tools', { retry: 0, timeout: 
     const tabId = await ctx.browserCdp.open(first, signal)
     await ctx.browserCdp.navigate(first, tabId, `http://localhost:${site}/`, signal)
     await expect(ctx.browserCdp.navigate(first, tabId, 'https://example.com/', signal)).rejects.toMatchObject({ code: 'LOCAL_ONLY_BLOCKED' })
+    const widths: number[] = []
+    ctx.browserCdp.watch(first.id, () => { widths.push(ctx.browserCdp.view(first.id).tabs[0]?.width ?? 0) })
     await ctx.browserCdp.resize(first.id, tabId, { width: 640, height: 480 }, signal)
     expect(changes).toHaveBeenCalled()
+    // Input positions are scaled with this size.
+    expect(widths.at(-1)).toBe(640)
     expect(ctx.browserCdp.view(first.id)).toMatchObject({ running: true, current: tabId, tabs: [{ id: tabId, width: 640, height: 480 }] })
     expect(ctx.browserCdp.view(second.id).running).toBe(false)
 
@@ -220,6 +224,9 @@ describe.skipIf(executable === undefined)('browser tools', { retry: 0, timeout: 
     expect((await call(first, 'computer', { tabId: 't1', action: 'screenshot' })).text).toMatch(/^Screenshot of 640x400 pixels.*<image>$/su)
     expect(stored).toEqual([1_280, 800])
     await call(first, 'computer', { tabId: 't1', action: 'click', coordinate: [30, 40] })
+    // A person changes the page after the agent looked at it.
+    await ctx.browserCdp.resize(first.id, 't1', { width: 640, height: 480 }, new AbortController().signal)
+    expect((await call(first, 'computer', { tabId: 't1', action: 'click', coordinate: [30, 40] })).code).toBe('COORDINATE_OUT_OF_BOUNDS')
     await call(first, 'resize', { tabId: 't1', width: 700, height: 500 })
     await call(first, 'computer', { tabId: 't1', action: 'click', coordinate: [30, 40] })
     expect((await call(first, 'console', { tabId: 't1' })).text).toMatch(/30,40\n\[log\] 60,80\n\[log\] 30,40$/u)

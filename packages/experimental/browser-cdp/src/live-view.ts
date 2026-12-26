@@ -31,8 +31,9 @@ const Message = z.union([
  */
 export function parseViewerMessage(text: string): BrowserViewerMessage | undefined {
   try {
+    const value: unknown = JSON.parse(text)
     // The schema lets null through.
-    return (Message(JSON.parse(text)) as BrowserViewerMessage | null) ?? undefined
+    return value === null ? undefined : Message(value)
   } catch (_invalid) {
     // Neither JSON nor a known message: the viewer is not ours, and nothing in it is worth reporting.
     return undefined

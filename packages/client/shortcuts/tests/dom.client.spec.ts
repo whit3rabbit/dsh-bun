@@ -189,6 +189,10 @@ it('blocks background commands during dialogs and gives terminal input ownership
   expect(run).toHaveBeenCalledOnce()
   const terminal = document.createElement('div'); terminal.className = 'xterm'; terminal.append(input); document.body.append(terminal)
   expect(press(input).defaultPrevented).toBe(false)
+  terminal.className = ''
+  expect(press(input).defaultPrevented).toBe(true)
+  terminal.dataset.shortcutRegion = 'terminal'
+  expect(press(input).defaultPrevented).toBe(false)
   fireEvent.blur(window)
 })
 

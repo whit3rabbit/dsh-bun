@@ -423,6 +423,18 @@ export class BrowserTabs {
     }
   }
 
+  /**
+   * Change the page area of a tab.
+   * @param tab - open tab.
+   * @param viewport - new size, within the supported range.
+   * @param signal - cancellation.
+   */
+  async resize(tab: Tab, viewport: Viewport, signal?: AbortSignal): Promise<void> {
+    await this.send(tab, 'Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false }, signal)
+    tab.viewport = viewport
+    this.changed()
+  }
+
   /** Read through a method, because the gate sets the field while a navigation is awaited. */
   private refusal(tab: Tab): RefusedNavigation | undefined {
     return tab.refused

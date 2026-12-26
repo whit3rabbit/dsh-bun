@@ -360,8 +360,7 @@ export class PageActions {
       width: Math.min(maxWidth, Math.max(minWidth, Math.round(size.width))),
       height: Math.min(maxHeight, Math.max(minHeight, Math.round(size.height))),
     }
-    await this.tabs.send(tab, 'Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false }, signal)
-    tab.viewport = viewport
+    await this.tabs.resize(tab, viewport, signal)
     return viewport
   }
 
