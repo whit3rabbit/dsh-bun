@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
+import { embeddedFile } from '@deepseek-ai/dsh-lazy-require'
 import type {} from '@deepseek-ai/dsh-skill'
 
 const DESCRIPTION = 'MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Defines rules for minimizing disruption, handling failures, obtaining user approval, and protecting privacy. If this skill cannot be read, stop before using cua.'
@@ -19,6 +20,7 @@ export function registerComputerUseSkill(ctx: Context): void {
     description: DESCRIPTION,
     source: 'runtime',
     provider: 'dsh-cua',
-    content: readFileSync(fileURLToPath(new URL('../assets/computer-use.md', import.meta.url)), 'utf8').trimEnd(),
+    content: readFileSync(fileURLToPath(embeddedFile('packages/computer-use/cua/assets/computer-use.md')
+      ?? new URL('../assets/computer-use.md', import.meta.url)), 'utf8').trimEnd(),
   })
 }

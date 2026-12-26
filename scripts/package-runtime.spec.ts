@@ -18,6 +18,7 @@ beforeEach(() => {
     '@koromix/koffi-darwin-arm64/darwin_arm64/koffi.node',
     '@koromix/koffi-win32-x64/win32_x64/koffi.node',
     '@deepseek-ai/node-addon-system-darwin-arm64/bin/system.node',
+    '@deepseek-ai/dsh-cua-macos/native/bin/darwin-arm64/current.json',
     ...['darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-x64'].map(name => `node-pty/prebuilds/${name}/pty.node`),
     ...['colour', 'sharp-linux-x64', 'sharp-libvips-linux-x64', 'sharp-linuxmusl-x64', 'sharp-libvips-linuxmusl-x64'].map(name => `@img/${name}/package.json`),
     ...['linux_x64', 'musl_x64'].map(name => `@koromix/koffi-linux-x64/${name}/koffi.node`),
@@ -45,6 +46,11 @@ it('keeps the macOS helper that starts terminals', () => {
   expect(readdirSync(join(modules, 'node-pty/prebuilds'))).toEqual(['darwin-arm64'])
   rmSync(join(modules, 'node-pty/prebuilds/darwin-arm64/spawn-helper'))
   expect(() => { pruneNativeModules(modules, 'darwin-arm64') }).toThrow('spawn-helper')
+})
+
+it('rejects macOS modules without the Computer Use helper', () => {
+  rmSync(join(modules, '@deepseek-ai/dsh-cua-macos/native/bin/darwin-arm64/current.json'))
+  expect(() => { pruneNativeModules(modules, 'darwin-arm64') }).toThrow('dsh-cua-macos')
 })
 
 it('keeps the Windows console host without its debug symbols', () => {

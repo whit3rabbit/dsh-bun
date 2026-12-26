@@ -1,11 +1,11 @@
 /** Managed application preparation and installed receipt validation. */
 import { createHash } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
-import { buildNativeExecutable, isSourcePackage, nativeExecutablePath, nativeHostArchitecture, prepareNativeExecutable } from '../src/native-build.ts'
+import { buildNativeExecutable, isSourcePackage, nativeExecutablePath, nativeHostArchitecture, nativePackageRoot, prepareNativeExecutable } from '../src/native-build.ts'
 
 async function publish(directory: string, bytes: Buffer, variant: 'release' | 'dev'): Promise<string> {
   const bundle = createHash('sha256').update(bytes).digest('hex')
@@ -119,6 +119,26 @@ it('reads an application that an Electron archive installation keeps beside app.
   const path = await publish(join(f.root, 'Resources/app.asar.unpacked/dsh/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/darwin-arm64'), f.output, 'release')
   expect(await prepareNativeExecutable({ ...f.spec, packageRoot: archived })).toBe(path)
   expect(f.spawn).not.toHaveBeenCalled()
+})
+
+it('looks for the application beside a standalone executable', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'cua-standalone-')))
+  onTestFinished(async () => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    await rm(root, { recursive: true, force: true })
+  })
+  expect(nativePackageRoot()).toBe(join(import.meta.dirname, '..'))
+
+  vi.stubGlobal('Bun', { isStandaloneExecutable: true })
+  vi.spyOn(process, 'execPath', 'get').mockReturnValue(join(root, 'Contents/MacOS/dsh-bun'))
+  expect(nativePackageRoot()).toBe(join(root, 'Contents/MacOS/node_modules/@deepseek-ai/dsh-cua-macos'))
+
+  // The desktop app keeps its packages one directory above the executable.
+  const installed = join(root, 'Contents/node_modules/@deepseek-ai/dsh-cua-macos')
+  await mkdir(installed, { recursive: true })
+  await writeFile(join(installed, 'package.json'), '{}')
+  expect(nativePackageRoot()).toBe(installed)
 })
 
 it('names the expected directory when an installed package carries no helper application', async () => {
