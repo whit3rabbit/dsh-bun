@@ -143,6 +143,15 @@ describe('SitePolicy addresses', () => {
     expect(check(subject, 'localhost', 5173, ['127.0.0.1'])).toBeUndefined()
   })
 
+  it.each([
+    ['localhost:3000', 3000, true], ['localhost:3000', 5173, false], ['[::1]:80', 80, true], ['[::1]:80', 81, false],
+    ['localhost', 5173, true], ['127.0.0.1', 5173, true], ['192.168.1.4', 5173, false],
+  ])('reads the blocked name %s for port %i of this computer', (entry, port, blocked) => {
+    const subject = policy({ blockedOrigins: [entry] })
+    expect(navigate(subject, `http://127.0.0.1:${port}/`)).toBe(blocked ? 'ORIGIN_BLOCKED' : undefined)
+    expect(check(subject, 'localhost', port, ['127.0.0.1'])).toBe(blocked ? 'ORIGIN_BLOCKED' : undefined)
+  })
+
   it('matches configured names written with a port or in capitals', () => {
     const subject = policy({ localOnly: false, blockedOrigins: ['Bad.test:8443'] }, ['Proxy.test:8443', '[2001:db8::1]:80'])
     for (const [url, code] of [

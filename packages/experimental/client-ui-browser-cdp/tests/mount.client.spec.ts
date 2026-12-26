@@ -7,9 +7,11 @@ import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { BrowserOpener, type BrowserOpenerInjected } from '../src/client/BrowserOpener.tsx'
 import { BrowserPanel } from '../src/client/BrowserPanel.tsx'
+import { BrowserSettings } from '../src/client/BrowserSettings.tsx'
 import { BrowserTitle } from '../src/client/BrowserTitle.tsx'
 import type { BrowserInjected } from '../src/client/face.ts'
 import { inject, mountBrowserUi } from '../src/client/mount.ts'
@@ -23,6 +25,10 @@ afterEach(async () => { await Promise.all(contexts.splice(0).map(ctx => ctx.fibe
 
 const OK: RemoteResult<undefined> = { ok: true, value: undefined }
 const settle = () => new Promise((resolve) => { setTimeout(resolve, 0) })
+
+const scope = {
+  getSnapshot: () => ({ status: 'ready', value: undefined, writable: true }), subscribe: () => () => {},
+}
 
 async function setup() {
   const ctx = new Context()
@@ -46,14 +52,17 @@ async function setup() {
   ctx.locale.setLocale('en')
   ctx.provide('uiSession', { pendingInteractions: { getSnapshot: () => new Map() } } as never)
   const tabs: { id: string; kind: string }[] = []
+  const openResourceIn = vi.fn()
   const openTabIn = vi.fn((_session: SessionId, kind: string) => { tabs.push({ id: kind, kind }) })
-  ctx.provide('sidebarRight', { tabsIn: () => tabs, openTabIn } as never)
+  ctx.provide('sidebarRight', { tabsIn: () => tabs, openTabIn, openResourceIn } as never)
+  ctx.provide('configForms', { get: () => scope } as never)
   const register = vi.fn((_definition: { id: string; kind: string; patterns?: unknown }) => () => {})
   ctx.provide('sidebarRightTabs', { register } as never)
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'conversation.composer': { kind: 'chain', scope: 'session' },
     'conversation.session.header.actions': { kind: 'list', scope: 'session' },
+    'plugins.row.config': { kind: 'keyed', scope: 'root' },
     'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
     'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session' },
   } } as never, () => null)
@@ -66,7 +75,7 @@ async function setup() {
     await writer.write(view)
     await settle()
   }
-  return { unmount, browserUi, register, tabs, openTabIn, entry, face, push, dispose: async () => { await dispose?.() } }
+  return { unmount, browserUi, register, tabs, openTabIn, openResourceIn, entry, face, push, dispose: async () => { await dispose?.() } }
 }
 
 const view = (...ids: string[]): BrowserView => ({
@@ -80,6 +89,7 @@ it('registers a tab type that claims no address, and withdraws everything', asyn
   expect(entry('sidebar.right.pane.tab.title', BrowserTitle)).toBeDefined()
   expect(entry('conversation.session.header.actions', BrowserOpener)).toBeDefined()
   expect(entry('conversation.composer', SiteApproval)).toBeDefined()
+  expect(entry('plugins.row.config', BrowserSettings)?.options.key).toBe('@deepseek-ai/dsh-browser-bundle#browser-cdp')
   await dispose()
   expect(entry('sidebar.right.pane.tab', BrowserPanel)).toBeUndefined()
   expect(unmount).toHaveBeenCalledTimes(1)
@@ -104,6 +114,23 @@ it('opens the panel once for each browser the agent starts', async () => {
   await push({ running: false, tabs: [] })
   await push(view('t1'))
   expect(openTabIn).toHaveBeenCalledTimes(2)
+  release()
+})
+
+it('opens each page the agent writes once, and none written before this window looked', async () => {
+  const { face, push, openResourceIn } = await setup()
+  const release = face.watchBrowser()
+  const wrote = (id: number, path: string) => push({ running: false, tabs: [], written: { id, path } })
+  await wrote(1, '/work/old.html')
+  await wrote(1, '/work/old.html')
+  expect(openResourceIn).not.toHaveBeenCalled()
+  await wrote(2, '/work/new page.html')
+  await wrote(3, '/work/new page.html')
+  expect(openResourceIn.mock.calls).toEqual([[S1, fileAddressFor(S1, undefined, '/work/new page.html')]])
+  // The Host started again and counts anew.
+  await push({ running: false, tabs: [] })
+  await wrote(1, '/work/other.html')
+  expect(openResourceIn).toHaveBeenCalledTimes(2)
   release()
 })
 

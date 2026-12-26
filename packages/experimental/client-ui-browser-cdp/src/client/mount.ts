@@ -1,4 +1,4 @@
-/** Remote contribution, sidebar panel, and approval card of the built-in browser. */
+/** Remote contribution, sidebar panel, approval card, and settings of the built-in browser. */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
@@ -7,26 +7,35 @@ import type {} from '@deepseek-ai/dsh-client-ui-approval/client'
 import type {} from '@deepseek-ai/dsh-client-ui-browser-cdp/remote'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { GuideArtworkBrowser } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 import { BrowserOpener, type BrowserOpenerInjected } from './BrowserOpener.tsx'
 import { BrowserPanel } from './BrowserPanel.tsx'
+import { BrowserSettings } from './BrowserSettings.tsx'
 import { BrowserTitle } from './BrowserTitle.tsx'
 import type { BrowserFailure, BrowserInjected } from './face.ts'
 import { de, en, es, fr, ja, pt, ru, zh } from './locales.ts'
 import { pageAddress } from './page-connection.ts'
+import { BrowserSettingsForm, type BrowserSettingsValue } from './settings-form.ts'
 import { selectSiteApproval, SiteApproval } from './SiteApproval.tsx'
 import { createBrowserSource } from './source.ts'
 
 /** Services required before the Remote contribution mounts. */
-export const inject = ['remote', 'slots', 'locale', 'uiSession', 'sidebarRight', 'sidebarRightTabs']
+export const inject = ['remote', 'slots', 'locale', 'uiSession', 'sidebarRight', 'sidebarRightTabs', 'configForms']
 
 const NS = 'browserPanel'
 const KIND = 'agent-browser'
 const ID = '@deepseek-ai/dsh-client-ui-browser-cdp'
+
+/** Loader entry of the browser in its bundle, which names its settings and its row on the Plugins page. */
+const ENTRY = 'browser-cdp'
+const BUNDLE = '@deepseek-ai/dsh-browser-bundle'
 
 function failureOf(result: RemoteResult<unknown>): BrowserFailure | undefined {
   if (result.ok) return undefined
@@ -53,9 +62,21 @@ function registerPanel(ctx: Context): void {
     })
     // The panel opens once for each browser that starts, so closing it lasts.
     let opened = false
+    // The first state can name a page written before this window looked.
+    let written: number | null | undefined = null
+    const shown = new Set<string>()
+    const showWritten = (page: { readonly id: number; readonly path: string } | undefined): void => {
+      const fresh = written !== null && page !== undefined && page.id !== written
+      written = page?.id
+      // Later writes update the page in place, wherever the user has put it.
+      if (!fresh || shown.has(page.path)) return
+      shown.add(page.path)
+      ctx.sidebarRight.openResourceIn(sessionId, fileAddressFor(sessionId, undefined, page.path))
+    }
     const follow = (): void => {
       const { view } = browser.getSnapshot()
       if (view === null) return
+      showWritten(view.written)
       if (view.tabs.length > 0 && !opened && !ctx.sidebarRight.tabsIn(sessionId).some(tab => tab.kind === KIND)) {
         ctx.sidebarRight.openTabIn(sessionId, KIND)
       }
@@ -78,6 +99,7 @@ function registerPanel(ctx: Context): void {
     faces.set(sessionId, created)
     return created
   }
+  registerSettings(ctx)
   ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab', key: ID, locale: NS, inject: face,
   }, BrowserPanel))
@@ -87,6 +109,14 @@ function registerPanel(ctx: Context): void {
   ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
     name: 'conversation.session.header.actions', id: 'agent-browser', inject: face,
   }, BrowserOpener))
+}
+
+function registerSettings(ctx: Context): void {
+  const form = new BrowserSettingsForm(ctx.configForms.get<BrowserSettingsValue>(ENTRY))
+  ctx.effect(() => () => { form.dispose() }, 'browser-ui: settings form')
+  ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
+    name: 'plugins.row.config', key: `${BUNDLE}#${ENTRY}`, locale: NS, inject: () => form.inject(),
+  }, BrowserSettings))
 }
 
 /** Show the browser's site requests on the shared approval card. */

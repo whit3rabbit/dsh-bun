@@ -219,7 +219,12 @@ const LOCAL_ONLY_REFUSAL: Refusal = {
 function matchesBlocked(pattern: string, host: string, port: number, origin: string | undefined): boolean {
   const entry = pattern.trim().toLowerCase()
   if (entry.startsWith('*.')) return host.endsWith(entry.slice(1))
-  if (!entry.includes('://')) return entryHost(entry) === host
+  if (!entry.includes('://')) {
+    const name = entryHost(entry)
+    const typedPort = URL.canParse(`http://${entry}`) ? /:(\d+)$/u.exec(entry)?.[1] : undefined
+    if (typedPort !== undefined && isLocalLiteral(name)) return endpointKey(name, Number(typedPort)) === endpointKey(host, port)
+    return name === host || (isLoopbackHost(name) && isLoopbackHost(host))
+  }
   if (!URL.canParse(entry)) return false
   const blocked = new URL(entry)
   const name = bareHost(blocked.hostname)
