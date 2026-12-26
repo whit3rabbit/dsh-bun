@@ -620,7 +620,7 @@ describe('network and denyReadPaths', () => {
       network: 'none',
       denyReadPaths: [dir],
     })[1] as string
-    expect(profile).toBe(`${SEATBELT_RO_PROFILE} (deny network*) (allow network* (local unix)) (deny file-read* (subpath "${dir}"))`)
+    expect(profile).toBe(`${SEATBELT_RO_PROFILE} (deny network*) (allow network* (local unix)) (deny network-outbound (literal "/private/var/run/mDNSResponder")) (deny file-read* (subpath "${dir}"))`)
   })
 
   it('downgrades landlock enforcement to partial when network: none or denyReadPaths is set', async () => {
@@ -669,5 +669,15 @@ describe('network and denyReadPaths', () => {
     const denied = spawnSync('sandbox-exec', [flag as string, profile as string, '--', '/bin/cat', secret], { encoding: 'utf8' })
     expect(denied.status).not.toBe(0)
     expect(denied.stderr).toContain('Operation not permitted')
+  })
+
+  it.skipIf(process.platform !== 'darwin')('real macOS sandbox-exec keeps network: none from reaching the name resolver', () => {
+    const connect = `const socket = require('node:net').connect('/private/var/run/mDNSResponder')
+socket.on('connect', () => { console.log('connected'); process.exit() }).on('error', error => { console.log(error.code) })`
+    const run = (network: 'inherit' | 'none') => spawnSync('sandbox-exec', [
+      ...seatbeltProfileArgs({ mode: 'read-only', workspaceRoot: '/ws', network }), '--', process.execPath, '-e', connect,
+    ], { encoding: 'utf8' }).stdout.trim()
+    expect(run('inherit')).toBe('connected')
+    expect(run('none')).toBe('EPERM')
   })
 })

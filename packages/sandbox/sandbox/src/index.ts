@@ -89,7 +89,7 @@ export interface SandboxExecutionPolicy {
   /**
    * Network access for a confined process. `'inherit'` (default when omitted) keeps host network access;
    * `'none'` denies outbound network access where supported (`bwrap --unshare-net`, macOS Seatbelt
-   * `(deny network*) (allow network* (local unix))`). Backends that cannot enforce network isolation
+   * `(deny network*)` with local Unix sockets allowed, except the system name resolver's). Backends that cannot enforce network isolation
    * (Landlock, Windows ACL) report `enforcement: 'partial'`.
    */
   network?: SandboxNetworkMode

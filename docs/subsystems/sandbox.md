@@ -76,7 +76,7 @@ interface SandboxExecutionPolicy {
   /**
    * Network access for a confined process. `'inherit'` (default when omitted) keeps host network access;
    * `'none'` denies outbound network access where supported (`bwrap --unshare-net`, macOS Seatbelt
-   * `(deny network*) (allow network* (local unix))`). Backends that cannot enforce network isolation
+   * `(deny network*)` with local Unix sockets allowed, except the system name resolver's). Backends that cannot enforce network isolation
    * (Landlock, Windows ACL) report `enforcement: 'partial'`.
    */
   network?: SandboxNetworkMode
@@ -93,7 +93,7 @@ interface SandboxExecutionPolicy {
 | Runner | `read-only` / `workspace-write` | `network: 'none'` | `denyReadPaths` |
 |---|---|---|---|
 | Linux `bwrap` | Enforced (`--ro-bind / /`, `--bind` roots) | Enforced (`--unshare-net`) | Enforced (`--tmpfs --remount-ro` / `/dev/null`) |
-| macOS Seatbelt | Enforced (`(deny file-write*)`, allowlist) | Enforced (`(deny network*) (allow network* (local unix))`) | Enforced (`(deny file-read* (subpath ...))`) |
+| macOS Seatbelt | Enforced (`(deny file-write*)`, allowlist) | Enforced (`(deny network*)`; local Unix sockets stay open, except the name resolver's) | Enforced (`(deny file-read* (subpath ...))`) |
 | Linux Landlock | Enforced (ABI-dependent) | Not enforced (`partial`) | Not enforced (`partial`) |
 | Windows ACL | Partial | Not enforced (`partial`) | Not enforced (`partial`) |
 

@@ -82,7 +82,8 @@ export function seatbeltProfileArgs(policy: SandboxPolicy): string[] {
     forms.push(`(deny file-write-unlink file-write-create ${[...entries].map(entry => `(literal ${sbplString(entry)})`).join(' ')})`)
   }
   if (policy.network === 'none') {
-    forms.push('(deny network*)', '(allow network* (local unix))')
+    // Local sockets stay open, except the one that resolves names: a lookup sends the name to outside servers.
+    forms.push('(deny network*)', '(allow network* (local unix))', '(deny network-outbound (literal "/private/var/run/mDNSResponder"))')
   }
   const denied = deniedReadPaths(policy)
   if (denied.length > 0) {
