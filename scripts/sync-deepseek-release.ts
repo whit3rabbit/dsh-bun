@@ -7,8 +7,9 @@
  * Performs a `--no-commit --no-ff` merge of the requested upstream tag, resolves
  * fork-owned files, merges root/CLI/desktop and workspace `package.json` manifests
  * while preserving `"bun"` export conditions, adds missing `"bun"` conditions on
- * new packages/subpaths, and bumps `apps/desktop/src-tauri/tauri.conf.json` to the
- * numeric MAJOR.MINOR.PATCH version required by Windows WiX MSI.
+ * new packages/subpaths, sets the packages that only this fork has to the new version,
+ * and bumps `apps/desktop/src-tauri/tauri.conf.json` to the numeric MAJOR.MINOR.PATCH
+ * version required by Windows WiX MSI.
  *
  * Exit codes:
  *   0 — merge staged cleanly (ready for install/test/build/commit)
@@ -242,6 +243,28 @@ function updateTauriVersion(dshVersion: string | undefined): void {
   writeFileSync(confPath, JSON.stringify(conf, null, 2) + '\n', 'utf8')
 }
 
+/**
+ * Set every DSH package under `packages/` and `apps/` to the release version.
+ *
+ * A merge brings the new version only to packages that upstream has. `check-workspace-constraints.ts` requires it of
+ * the fork's own packages too.
+ * @param version - the version of the merged root manifest.
+ * @param root - the repository directory.
+ * @returns the manifests changed, relative to `root`.
+ */
+export function alignPackageVersions(version: string, root = '.'): string[] {
+  const changed: string[] = []
+  for (const file of globSync(['packages/*/*/package.json', 'apps/*/package.json'], { cwd: root }).sort()) {
+    const path = join(root, file)
+    const text = readFileSync(path, 'utf8')
+    const pkg = JSON.parse(text) as PackageJson
+    if (!/^@deepseek-ai\/dsh(?:-|$)/u.test(pkg.name ?? '') || pkg.version === version) continue
+    writeFileSync(path, JSON.stringify({ ...pkg, version }, null, 2) + '\n', 'utf8')
+    changed.push(file)
+  }
+  return changed
+}
+
 const UPSTREAM_GUARD = "github.repository == 'deepseek-ai/deepseek-harness'"
 
 /** Restrict one job's `if` value to the upstream repository, keeping a YAML anchor, quotes and `${{ }}`. */
@@ -436,6 +459,11 @@ function main(): void {
     process.exit(2)
   }
 
+  // After the conflict check: aborting the merge would leave edits to files that it did not touch.
+  if (nextPkg.version) {
+    for (const file of alignPackageVersions(nextPkg.version)) console.log(`Set ${file} to ${nextPkg.version}`)
+  }
+
   for (const readme of ['apps/cli/README.md', 'packages/boot/app-boot/README.md']) {
     const i18nFile = readme.replace(/\.md$/u, '.i18n.yaml')
     if (existsSync(i18nFile)) {
@@ -451,4 +479,4 @@ function main(): void {
   console.log(`Merge of ${tag} staged cleanly (version: ${nextPkg.version ?? 'unknown'}).`)
 }
 
-main()
+if (import.meta.main) main()
