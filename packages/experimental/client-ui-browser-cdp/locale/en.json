@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Browser panel",
+    "description": "Shows the agent's browser in the sidebar, and asks you before the agent opens a new site."
+  }
+}

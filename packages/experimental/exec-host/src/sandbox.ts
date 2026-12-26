@@ -168,6 +168,7 @@ export function runSandbox(
     // The caller names the directory of each run, and no record of its canonical path exists to compare with.
     workspaceRoot: canonicalPath(policy.workspaceRoot),
     ...policy.additionalWritableRoots === undefined ? {} : { additionalWritableRoots: policy.additionalWritableRoots },
+    ...policy.network === undefined ? {} : { network: policy.network },
   }
   return {
     mode,

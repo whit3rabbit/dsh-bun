@@ -19,7 +19,7 @@ import {
 } from '@deepseek-ai/node-addon-system/landlock-run'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath, workspaceRootPath } from '@deepseek-ai/dsh-sandbox'
+import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath, deniedReadPaths, workspaceRootPath } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxBackendDescription, SandboxEnforcement, SandboxPolicy, SandboxRunner } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { AclWriteGrant, isKoffiAvailable, isTempRootInsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@deepseek-ai/dsh-sandbox-windows-acl'
@@ -337,13 +337,22 @@ export class LocalSandboxProvider extends SandboxProvider {
       })
     }
     const selected = this.selectRunner(policy.mode)
-    if (selected.runner === 'windows-acl' && !isKoffiAvailable()) {
-      throw new SandboxUnavailableError(policy.mode, 'the koffi native module is not installed beside this executable')
+    if (selected.runner === 'windows-acl') {
+      if (!isKoffiAvailable()) {
+        throw new SandboxUnavailableError(policy.mode, 'the koffi native module is not installed beside this executable')
+      }
+      // Validate denyReadPaths even though Windows ACL cannot enforce read-deny lists.
+      deniedReadPaths(policy)
     }
     const runnerArgv = this.runnerArgv(selected.runner, policy)
+    const needsExtraIsolation = policy.network === 'none' || (policy.denyReadPaths?.length ?? 0) > 0
+    const enforcement: SandboxEnforcement = needsExtraIsolation
+      && (selected.runner === 'landlock' || selected.runner === 'windows-acl')
+      ? 'partial'
+      : selected.enforcement
     return Promise.resolve<ConfinedArgv>({
       argv: [...runnerArgv, '--', ...argv],
-      enforcement: selected.enforcement,
+      enforcement,
       denialSignatures: DENIAL_SIGNATURES[selected.runner],
       runnerFailureRules: RUNNER_FAILURE_RULES[selected.runner],
     })

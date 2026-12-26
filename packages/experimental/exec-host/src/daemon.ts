@@ -22,7 +22,7 @@ import {
 import {
   confinedExec, daemonCapability, execFacts, runSandbox, runnerFailure, spawnFailure, type RunSandbox,
 } from './sandbox.ts'
-import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import { SANDBOX_NETWORK_MODES, type SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { ExecHostAuthMechanism, ExecHostExecResult, ExecHostSandboxCapability } from './types.ts'
 import type { FromWorker, ToWorker, WorkerError } from './worker-loop.ts'
 import { serveCopy } from './copy.ts'
@@ -59,8 +59,11 @@ const policySchema = z.object({
   additionalWritableRoots: z.array(z.string().min(1).refine(root => path.isAbsolute(root), {
     message: 'additionalWritableRoots must be absolute',
   })).optional(),
-}).strict().transform(({ mode, workspaceRoot, additionalWritableRoots }): SandboxExecutionPolicy => ({
-  mode, workspaceRoot, ...additionalWritableRoots === undefined ? {} : { additionalWritableRoots },
+  network: z.enum(SANDBOX_NETWORK_MODES).optional(),
+}).strict().transform(({ mode, workspaceRoot, additionalWritableRoots, network }): SandboxExecutionPolicy => ({
+  mode, workspaceRoot,
+  ...additionalWritableRoots === undefined ? {} : { additionalWritableRoots },
+  ...network === undefined ? {} : { network },
 }))
 /** A `run` request names its definition by hash and carries the definition until the connection holds it. */
 const runSchema = z.object({

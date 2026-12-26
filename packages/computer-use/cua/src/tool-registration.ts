@@ -5,6 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
+import { embeddedFile } from '@deepseek-ai/dsh-lazy-require'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { longEdgeDimensions, type ImageAttachmentRef, type ImageRequestTarget } from '@deepseek-ai/dsh-attachment'
 import type { PromptSection } from '@deepseek-ai/dsh-system-prompt'
@@ -86,8 +87,10 @@ export function installCuaTools(
   releaseInputs: (agent: Agent) => Promise<void>,
 ): () => void | Promise<void> {
   // PTC publishes the installed JS entry; automatic CUA initialization follows the Host's code format.
-  const ptcBridgeUrl = JSON.stringify(new URL('../lib/bridge.js', import.meta.url).href)
-  const programBridgeUrl = JSON.stringify(new URL(`./bridge${extname(new URL(import.meta.url).pathname)}`, import.meta.url).href)
+  // Programs in a standalone executable run in a second process of that executable, which embeds the bridge for both.
+  const embeddedBridge = embeddedFile('packages/computer-use/cua/src/bridge.js')
+  const ptcBridgeUrl = JSON.stringify((embeddedBridge ?? new URL('../lib/bridge.js', import.meta.url)).href)
+  const programBridgeUrl = JSON.stringify((embeddedBridge ?? new URL(`./bridge${extname(new URL(import.meta.url).pathname)}`, import.meta.url)).href)
   const prompt = { retirement: 'The CUA instructions no longer apply.', name: CUA_PROMPT_SECTION_NAME, order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE') }
   const rawPrompt: PromptSection = { ...prompt, text: () => {
     const runtime = ctx.get('ptcRuntime')

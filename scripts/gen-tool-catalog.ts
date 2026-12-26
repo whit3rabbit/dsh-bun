@@ -81,6 +81,7 @@ import * as ToolSessionList from '@deepseek-ai/dsh-tool-session-list'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import BrowserUseRegistry from '@deepseek-ai/dsh-browser-use'
+import * as BrowserCdp from '@deepseek-ai/dsh-browser-cdp'
 import * as StagehandBrowserTools from '@deepseek-ai/dsh-experimental-browser-use-stagehand-native'
 import TeamService from '@deepseek-ai/dsh-agent-team'
 import * as ToolTeam from '@deepseek-ai/dsh-tool-agent-team'
@@ -279,6 +280,19 @@ const TOOL_PACKAGES: ToolPackage[] = [
       ctx.mcpResources.register('catalog', {
         request: () => Promise.reject(new Error('gen-tool-catalog: MCP requests are unreachable during schema harvest')),
       })
+    },
+  },
+  {
+    pkg: '@deepseek-ai/dsh-browser-cdp',
+    dir: 'browser-cdp',
+    source: 'packages/experimental/browser-cdp/src/tools.ts',
+    requires: ['ctx.browserUse', 'ctx.agents', 'ctx.tools', 'ctx.systemPrompt'],
+    writes: ['tool/call', 'tool/result'],
+    async mount(ctx) {
+      await ctx.plugin(BrowserUseRegistry)
+      await ctx.plugin(AgentRegistry)
+      // A named browser keeps the tools mounted on a computer without one; nothing connects to it.
+      await ctx.plugin(BrowserCdp, { cdpEndpoint: 'http://127.0.0.1:9' })
     },
   },
   {

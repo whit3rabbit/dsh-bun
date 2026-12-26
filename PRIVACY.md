@@ -224,7 +224,7 @@ Updated `packages/util/official-bundles/src/bundles.ts`, removed dependencies fr
 
 ### Shipped, switched off
 
-The compiled app carries the eleven bundles in `OPTIONAL_BUNDLES` and lists them under **Plugins → Experimental**. All are off until you switch them on, and enabling them needs no download. None contacts a service of its own; these are worth knowing before you enable one:
+The compiled app carries the twelve bundles in `OPTIONAL_BUNDLES` and lists them under **Plugins → Experimental**. All are off until you switch them on, and enabling them needs no download. None contacts a service of its own; these are worth knowing before you enable one:
 
 | Add-on | What it does with your data |
 | --- | --- |
@@ -233,9 +233,14 @@ The compiled app carries the eleven bundles in `OPTIONAL_BUNDLES` and lists them
 | Session auto-resume | Starts new model calls after a restart for sessions that were still working |
 | DSH badge skill | Tells the agent to add a badge to pull requests that links to the DeepSeek repository and loads an image from `img.shields.io` |
 | Custom plugin indexes | Reads only the index addresses you add |
+| Browser | Runs the Chromium browser installed on this computer. It opens only pages on this computer until you turn off **Local only**, and asks before it opens a new site. Once you allow a public site, its pages, and JavaScript the agent runs in them, can send data to any public server ([details](#browser-add-on)) |
 | Developer tools | Opens a NodeJS inspector on this computer only. While it is on, every program on this computer can run code inside the app, including commands the agent runs, so switch it off when you finish debugging. It records no requests until you turn on **Record Host fetch requests**; those records stay in memory and include credentials |
 
 Office read-only preview runs the LibreOffice engine (`@deepseek-ai/libreoffice-kit`, MPL-2.0) on this computer. The desktop app and `dist/node_modules` contain the engine with its license notices; the standalone executable alone and the Docker images do not. A document cannot make the preview contact another computer: links to images, videos, templates and other files are removed before the engine reads it. Without that step the engine requests a linked video as soon as it draws the slide. PDF conversion, which the ordinary Office preview uses, sent no request for such documents on macOS. Step 7 of `test:clean-binary` opens and converts a presentation with links on each platform and fails if the engine requests one.
+
+<a id="browser-add-on"></a>
+
+**Browser add-on.** Chromium makes requests of its own, and neither `test:enabled-plugins` nor `test:no-callouts` can see them. Every connection of the browser goes through a proxy inside the app, which refuses public addresses, without looking up their names, until you allow a public site. In a 47-second run on macOS, Chrome asked for one name by itself, `www.gstatic.com`, once at start, and was refused. After you allow a public site, the browser can reach any public address, including Google's. Asking for access to a site looks up its name before you answer. A real-browser test (`packages/experimental/browser-cdp/tests/traffic.e2e.ts`) watches the sockets of every browser process for 12 seconds and fails on a public lookup or connection; CI does not run it. When you connect the add-on to a browser that is already running, these rules cover only the agent's own tabs, not the rest of that browser.
 
 (Existing on-demand bundles `@deepseek-ai/dsh-subagent-claude-code` and `@deepseek-ai/dsh-subagent-codex` remain in `ON_DEMAND_BUNDLES`.)
 
@@ -263,7 +268,7 @@ Office read-only preview runs the LibreOffice engine (`@deepseek-ai/libreoffice-
 
 ## Audited Surfaces Confirmed Clean
 
-- **Hardcoded IPs:** No public IPs in runtime code; matches were limited to CIDR blocklists (`packages/experimental/im/src/media-source.ts`), loopback addresses, lockfile versions, and SVG decimals.
+- **Hardcoded IPs:** No public IPs in runtime code; matches were limited to CIDR blocklists (`packages/util/public-address/src/index.ts`), loopback addresses, lockfile versions, and SVG decimals.
 - **Web & desktop HTML/theme assets:** No external font CDNs, `sendBeacon`, or remote analytics scripts in `apps/web/index.html`, `apps/desktop/ui/index.html`, or `ui-theme`.
 - **Tauri desktop shell (`apps/desktop/src-tauri/`):** No updater endpoint or external telemetry calls. On macOS, the app, its sidecar, and its webview processes opened only loopback connections in the first 30 seconds after launch.
 

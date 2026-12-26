@@ -129,6 +129,7 @@
     "@deepseek-ai/dsh-agent": "workspace:*"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-lazy-require": "workspace:*",
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "zod": "4.6.6",

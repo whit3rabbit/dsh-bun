@@ -62,9 +62,9 @@ The profile restricts file writes and process visibility; the rest of the host f
 
 ### Profile arguments
 
-`--ro-bind / /` makes the host tree readable and read-only. `--dev /dev` mounts a fresh `/dev`. `--unshare-pid` with `--proc /proc` gives the command a private PID namespace: the command manages its own descendants but cannot see host processes, so procfs links such as `/proc/1/root` cannot bypass the read-only mounts. `--die-with-parent` kills the sandboxed processes when the process that started `bwrap` dies. The [historical private-PID note](../../../.agents/notes/archived/bug-fix/2026-08-06-bwrap-private-pid-namespace.md) records why the PID namespace is private.
+`--ro-bind / /` makes the host tree readable and read-only. `--dev /dev` mounts a fresh `/dev`. `--unshare-pid` with `--proc /proc` gives the command a private PID namespace: the command manages its own descendants but cannot see host processes, so procfs links such as `/proc/1/root` cannot bypass the read-only mounts. `--die-with-parent` kills the sandboxed processes when the process that started `bwrap` dies. When `network: 'none'` is set, `--unshare-net` isolates the command in an empty network namespace. The [historical private-PID note](../../../.agents/notes/archived/bug-fix/2026-08-06-bwrap-private-pid-namespace.md) records why the PID namespace is private.
 
-Under `workspace-write`, `--tmpfs /tmp` replaces `/tmp` with an empty file system that disappears when the command exits, and one `--bind` per root makes the workspace root and each explicit extra directory writable. `workspaceWritableRoots` from [`dsh-sandbox`](../../sandbox/sandbox/README.md) supplies those roots canonical and deduplicated, and raises `SandboxInvalidRootError` for an unusable extra directory or a workspace root that a link redirects.
+Under `workspace-write`, `--tmpfs /tmp` replaces `/tmp` with an empty file system that disappears when the command exits, and one `--bind` per root makes the workspace root and each explicit extra directory writable. `workspaceWritableRoots` from [`dsh-sandbox`](../../sandbox/sandbox/README.md) supplies those roots canonical and deduplicated, and raises `SandboxInvalidRootError` for an unusable extra directory or a workspace root that a link redirects. After those binds, each existing path in `deniedReadPaths(policy)` is hidden behind `--tmpfs <dir> --remount-ro <dir>` (for directories) or `--ro-bind /dev/null <file>` (for files); missing paths are skipped.
 
 ### Diagnostics
 
@@ -109,7 +109,7 @@ No direct invalidation; the named consumers own any request-prefix changes.
 These limits describe what the profile and its diagnostics do not cover. They are current package constraints, not a task backlog.
 
 - **No availability check** — The builders assume that `bwrap` is on `PATH` and that the host allows the namespaces Bubblewrap needs. `dsh-sandbox-local` probes the host before it selects the `bwrap` runner.
-- **Reads and network are unconfined** — The profile confines file writes and hides host processes; it leaves file reads, network access, and other host resources unconfined.
+- **Reads and network are unconfined unless requested** — By default the profile confines file writes and hides host processes; pass `network: 'none'` and `denyReadPaths` to restrict networking and hide specific sensitive paths.
 - **Signature-only runner-failure rule** — The rule has no exit-code gate, so a wrapped command that exits nonzero and prints a stderr line containing `bwrap: `, such as a failed nested `bwrap`, is classified as a Bubblewrap failure.
 
 <a id="dev-note"></a>

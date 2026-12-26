@@ -10,6 +10,7 @@ Mount [`dsh-browser-use`](../../packages/browser-use/browser-use/README.md) and 
 
 | Provider | Integration |
 |---|---|
+| [Built-in browser](../../packages/experimental/browser-cdp/README.md) | An installed Chromium under a site policy, available as an [optional bundle](../../packages/experimental/browser-bundle/README.md) |
 | [Playwright MCP](../../packages/experimental/browser-use-playwright-mcp/README.md) | Playwright's browser-control MCP tools |
 | [Chrome DevTools MCP](../../packages/experimental/browser-use-chrome-devtools-mcp/README.md) | Chrome DevTools inspection and control through MCP |
 | [Stagehand](../../packages/experimental/browser-use-stagehand-native/README.md) | Native browser operations with AI-assisted actions, observation, and extraction |
@@ -20,7 +21,7 @@ The shared service registers only a name and rejects any second provider, includ
 
 A launched browser belongs to the exact live Agent and Session that uses it. Calls across turns reuse that browser. Disposing the Session runtime closes its launched resources; reloading or forking a Session starts fresh browser state. Browser profiles and login state are not restored from the Session log.
 
-An attached browser remains externally owned. The provider reserves it for one Session within that provider instance, preserves its existing browser state, and rejects simultaneous attachment by another Session. Teardown disconnects and leaves the external browser running. Separate DSH processes and other clients remain outside this reservation.
+An attached browser remains externally owned. The provider reserves it for one Session within that provider instance, preserves its existing browser state, and rejects simultaneous attachment by another Session. The built-in browser works there in a separate browser context, so existing tabs and sign-ins stay out of the agent's reach. Teardown disconnects and leaves the external browser running. Separate DSH processes and other clients remain outside this reservation.
 
 Provider shutdown stops tool admission and waits for owned work and resource cleanup before releasing the shared provider registration. Cancellation cannot undo a browser action already delivered.
 

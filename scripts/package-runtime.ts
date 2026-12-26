@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { CUA_HELPER_PACKAGE } from './macos-cua-helper.ts'
 
 /** Supported Rust target triples, with their Bun compile target and npm platform name. */
 const TARGETS: Readonly<Record<string, { bun: string; npm: string }>> = {
@@ -33,7 +34,7 @@ function requiredFiles(npm: string): string[] {
   const unix = [...shared, `${pty}/pty.node`, `@img/sharp-libvips-${npm}`]
   const system = `@deepseek-ai/node-addon-system-${npm}/bin`
   return npm.startsWith('darwin-')
-    ? [...unix, `${pty}/spawn-helper`, `${system}/system.node`]
+    ? [...unix, `${pty}/spawn-helper`, `${system}/system.node`, `${CUA_HELPER_PACKAGE}/native/bin/${npm}/current.json`]
     : [...unix, `${system}/glibc/system.node`, `${system}/landlock-run`]
 }
 

@@ -173,7 +173,9 @@ export async function apply(ctx: Context, config: HostPluginConfig): Promise<voi
         maxNodes: spec.maxCordisNodes,
         maxBytes: maxStatePayloadBytes(spec.maxSourceFrameBytes),
       }))
-      disposers.push(ctx.provide('inspector', createInspectorService(handle.source)))
+      disposers.push(ctx.provide('inspector', {
+        ...createInspectorService(handle.source), port: Number(new URL(handle.endpoint.httpUrl).port),
+      }))
       // The skill registry is optional: profiles without one still run the Inspector.
       let skill: ReturnType<Context['inject']> | undefined
       const setTraceSkill = async (enabled: boolean): Promise<void> => {

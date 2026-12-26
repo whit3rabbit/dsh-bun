@@ -22,7 +22,7 @@ export function installNativeKeyboard(window: Window, keyboard: DesktopKeyboardA
       target = target.shadowRoot.activeElement
     }
     const top = [...window.document.querySelectorAll<HTMLElement>(modalSelector)].at(-1)
-    const region = target?.closest('.xterm') ? 'terminal' as const
+    const region = target?.closest('.xterm, [data-shortcut-region="terminal"]') ? 'terminal' as const
       : target?.matches('input, textarea, select, [contenteditable="true"], [contenteditable=""]') ? 'editable' as const : 'page' as const
     const context = { target, region, modal: top?.dataset.shortcutModal ?? (top === undefined ? null : 'other') }
     if (input.kind === 'menu') { registry.invoke(input.commandId, context); return }

@@ -7,7 +7,7 @@
 
 import { realpathSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { relative } from 'node:path'
+import { isAbsolute, relative } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SandboxExecutionPolicy } from './index.ts'
 
@@ -118,4 +118,24 @@ export function workspaceWritableRoots(policy: SandboxExecutionPolicy): string[]
 export function writableRoots(policy: SandboxExecutionPolicy): string[] {
   if (policy.mode !== 'workspace-write') return []
   return [...new Set([...workspaceWritableRoots(policy), canonicalPath('/tmp'), canonicalPath(tmpdir())])]
+}
+
+/**
+ * Validate, canonicalize, and deduplicate the paths a confined process must not read. Missing paths keep
+ * their validated spelling so Seatbelt still denies future entries and mount-based runners can skip them.
+ * @param policy - the execution policy carrying optional `denyReadPaths`.
+ * @returns canonical, deduplicated absolute paths; empty when `denyReadPaths` is absent or empty.
+ * @throws {SandboxInvalidRootError} An entry is relative or contains a NUL byte.
+ */
+export function deniedReadPaths(policy: SandboxExecutionPolicy): string[] {
+  const entries = policy.denyReadPaths
+  if (entries === undefined || entries.length === 0) return []
+  const denied = new Set<string>()
+  for (const entry of entries) {
+    if (!isAbsolute(entry) || entry.includes('\0')) {
+      throw new SandboxInvalidRootError(entry, 'expected an absolute path without NUL bytes', 'denied read path')
+    }
+    denied.add(canonicalPath(entry))
+  }
+  return [...denied]
 }

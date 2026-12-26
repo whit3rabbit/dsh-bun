@@ -6,7 +6,7 @@
  */
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, constants, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createConnection, type AddressInfo } from 'node:net'
 import { delimiter, dirname, join, resolve, sep } from 'node:path'
@@ -626,6 +626,50 @@ export function apply(ctx) {
   }
 }
 
+/**
+ * Run a Computer Use program against the published macOS helper. Reading capabilities needs no permission and touches no
+ * application.
+ * @param executable - built binary with the helper package beside it.
+ * @returns what worked, or that this system has no such helper.
+ * @throws when the plugin does not start, its skill is missing, or the program cannot reach the helper.
+ */
+async function verifyComputerUse(executable: string): Promise<string> {
+  if (platform() !== 'darwin') return 'macOS only'
+  // Only these files: the package copies in dist/ would hide a file that installers do not ship.
+  const install = join(binDir, 'computer-use')
+  const helper = join('node_modules', '@deepseek-ai', 'dsh-cua-macos')
+  mkdirSync(join(install, helper), { recursive: true })
+  copyFileSync(executable, join(install, binName), constants.COPYFILE_FICLONE)
+  for (const name of ['package.json', join('native', 'bin')]) cpSync(join(dirname(executable), helper, name), join(install, helper, name), { recursive: true })
+
+  const home = join(tempHome, 'computer-use')
+  installProbe(home, 'computer-use-probe', `
+export const inject = ['loader', 'agents', 'agentPresets', 'skills', 'tools']
+export function apply(ctx) {
+  void (async () => {
+    await ctx.loader.await()
+    const { agent, dispose } = await ctx.agents.create({
+      sessionId: 'computer-use', meta: { cwd: ${JSON.stringify(home)} },
+      setup: async (agentCtx) => { await ctx.agentPresets.mount(agentCtx, 'standard') },
+    })
+    const skill = await ctx.skills.get('computer-use').then(found => found?.content.length > 0, String)
+    const { results } = await ctx.tools.execute({
+      agent, signal: AbortSignal.timeout(60000),
+      calls: [{ type: 'tool-call', id: 'capabilities', name: 'cua_run_code', arguments: JSON.stringify({
+        description: 'Read capabilities', code: 'inspect("platform:" + (await cua.getCapabilities()).platform)',
+      }) }],
+    })
+    await dispose()
+    return { skill, program: JSON.stringify(results) }
+  })().catch(error => ({ program: String(error) })).then((result) => { console.log('computer-use-probe:' + JSON.stringify(result)) })
+}
+`)
+  const { skill, program } = JSON.parse(await runProbe(join(install, binName), home, 'computer-use-probe')) as { skill?: boolean | string; program: string }
+  if (!program.includes('platform:macos')) throw new Error(`cua_run_code did not reach the helper: ${program}`)
+  if (skill !== true) throw new Error(`the computer-use skill is unavailable: ${String(skill)}`)
+  return 'skill, bridge and helper'
+}
+
 // STEP 1: Launch with stripped PATH and check build-script contracts (no --minify)
 try {
   const rootPkg = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { scripts?: Record<string, string> }
@@ -787,6 +831,7 @@ try {
     ['presets alone', verifyPresets(binPath, 'alone')],
     ['presets installed', verifyPresets(builtPath, 'installed')],
     ['presets by NODE_PATH', verifyPresets(binPath, 'node-path')],
+    ['computer use', verifyComputerUse(builtPath)],
   ]
   const outcomes = await Promise.all(checks.map(async ([name, check]) => ({
     name, ...await check.then(detail => ({ ok: true, detail }), (error: unknown) => ({ ok: false, detail: String(error) })),
