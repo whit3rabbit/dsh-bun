@@ -5974,6 +5974,23 @@
         "@deepseek-ai/cordis": "workspace:~",
       },
     },
+    "packages/experimental/browser-cdp": {
+      "name": "@deepseek-ai/dsh-browser-cdp",
+      "version": "0.4.0-alpha.1",
+      "dependencies": {
+        "@deepseek-ai/dsh-http-proxy": "workspace:*",
+        "@deepseek-ai/dsh-public-address": "workspace:*",
+        "@deepseek-ai/dsh-subprocess": "workspace:*",
+      },
+      "devDependencies": {
+        "@deepseek-ai/cordis": "workspace:~",
+        "@deepseek-ai/dsh-error": "workspace:*",
+      },
+      "peerDependencies": {
+        "@deepseek-ai/cordis": "workspace:~",
+        "@deepseek-ai/dsh-error": "workspace:*",
+      },
+    },
     "packages/experimental/browser-use-chrome-devtools-mcp": {
       "name": "@deepseek-ai/dsh-experimental-browser-use-chrome-devtools-mcp",
       "version": "0.4.0-alpha.1",
@@ -14750,6 +14767,8 @@
     "@deepseek-ai/dsh-benchmarks": ["@deepseek-ai/dsh-benchmarks@workspace:benchmarks"],
 
     "@deepseek-ai/dsh-brand": ["@deepseek-ai/dsh-brand@workspace:packages/util/brand"],
+
+    "@deepseek-ai/dsh-browser-cdp": ["@deepseek-ai/dsh-browser-cdp@workspace:packages/experimental/browser-cdp"],
 
     "@deepseek-ai/dsh-browser-use": ["@deepseek-ai/dsh-browser-use@workspace:packages/browser-use/browser-use"],
 

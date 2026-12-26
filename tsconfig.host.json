@@ -133,6 +133,7 @@
     { "path": "./packages/connector/tencent-meeting" },
     { "path": "./packages/connector/dingtalk" },
     { "path": "./packages/browser-use/browser-use" },
+    { "path": "./packages/experimental/browser-cdp" },
     { "path": "./packages/experimental/browser-use-runtime" },
     { "path": "./packages/experimental/browser-use-playwright-mcp" },
     { "path": "./packages/experimental/browser-use-chrome-devtools-mcp" },

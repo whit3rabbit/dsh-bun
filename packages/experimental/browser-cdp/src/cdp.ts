@@ -1,0 +1,180 @@
+/** Chrome DevTools Protocol client over a message transport. @module */
+
+import type { Readable, Writable } from 'node:stream'
+import { BrowserError } from './error.ts'
+
+/** Carries whole protocol messages to and from one browser. */
+export interface CdpTransport {
+  /** Send one JSON message. */
+  send(message: string): void
+  /** Install the single receiver of messages and of the closing notice. */
+  listen(onMessage: (message: string) => void, onClose: () => void): void
+  /** Drop the connection. */
+  close(): void
+}
+
+/** One protocol event: its method and parameters. */
+export type CdpListener = (method: string, params: Record<string, unknown>) => void
+
+/** Where and how long one command may run. */
+export interface CdpSendOptions {
+  /** Attached target session; omitted for the browser itself. */
+  sessionId?: string | undefined
+  /** Stops waiting for the answer. The browser may still perform the command. */
+  signal?: AbortSignal | undefined
+  /** Replaces the connection's default deadline. */
+  timeoutMs?: number | undefined
+}
+
+interface PendingCommand {
+  settle: (outcome: { result: Record<string, unknown> } | { error: Error }) => void
+}
+
+interface WireMessage {
+  id?: number
+  method?: string
+  params?: Record<string, unknown>
+  sessionId?: string
+  result?: Record<string, unknown>
+  error?: { message?: string }
+}
+
+/**
+ * Frame messages with NUL bytes over the two pipes `--remote-debugging-pipe` uses.
+ * @param output - the browser's fd 3, which receives commands.
+ * @param input - the browser's fd 4, which carries answers and events.
+ * @returns the transport; it closes when either pipe does.
+ */
+export function pipeTransport(output: Writable, input: Readable): CdpTransport {
+  let closed = false
+  return {
+    send(message) { if (!closed) output.write(`${message}\0`) },
+    listen(onMessage, onClose) {
+      // Screencast frames span many chunks, so parts are joined once, when their terminator arrives.
+      let parts: Buffer[] = []
+      const close = (): void => {
+        if (closed) return
+        closed = true
+        onClose()
+      }
+      input.on('data', (chunk: Buffer) => {
+        let start = 0
+        for (let end = chunk.indexOf(0); end !== -1; end = chunk.indexOf(0, start)) {
+          parts.push(chunk.subarray(start, end))
+          onMessage(Buffer.concat(parts).toString('utf8'))
+          parts = []
+          start = end + 1
+        }
+        if (start < chunk.length) parts.push(chunk.subarray(start))
+      })
+      for (const stream of [input, output]) {
+        stream.on('error', close)
+        stream.on('close', close)
+      }
+      input.on('end', close)
+    },
+    close() {
+      output.destroy()
+      input.destroy()
+    },
+  }
+}
+
+/** One protocol connection: numbered commands, target sessions, and events. */
+export class CdpConnection {
+  private nextId = 0
+  private open = true
+  private readonly pending = new Map<number, PendingCommand>()
+  private readonly listeners = new Map<string | undefined, Set<CdpListener>>()
+  private readonly closing = Promise.withResolvers<void>()
+  /** Resolves when the browser is gone; never rejects. */
+  readonly closed: Promise<void> = this.closing.promise
+
+  /**
+   * @param transport - connected message transport, owned by this connection.
+   * @param defaultTimeoutMs - deadline of a command that sets none.
+   */
+  constructor(private readonly transport: CdpTransport, private readonly defaultTimeoutMs: number) {
+    transport.listen((message) => { this.receive(message) }, () => { this.disconnected() })
+  }
+
+  /**
+   * Run one command.
+   * @param method - protocol method.
+   * @param params - its parameters.
+   * @param options - target session, cancellation, and deadline.
+   * @returns the command's result object.
+   * @throws {BrowserError} `CDP_FAILED`, `CDP_TIMEOUT`, or `BROWSER_DISCONNECTED`; rejects with `signal.reason` on cancellation.
+   */
+  send(method: string, params: Record<string, unknown> = {}, options: CdpSendOptions = {}): Promise<Record<string, unknown>> {
+    const { sessionId, signal, timeoutMs = this.defaultTimeoutMs } = options
+    return new Promise((resolve, reject) => {
+      signal?.throwIfAborted()
+      if (!this.open) throw disconnectedError()
+      const id = ++this.nextId
+      const settle: PendingCommand['settle'] = (outcome) => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', aborted)
+        this.pending.delete(id)
+        if ('error' in outcome) reject(outcome.error)
+        else resolve(outcome.result)
+      }
+      const aborted = (): void => {
+        const reason: unknown = signal?.reason
+        settle({ error: reason instanceof Error ? reason : new DOMException('browser operation canceled', 'AbortError') })
+      }
+      const timer = setTimeout(() => {
+        settle({ error: new BrowserError(`The browser did not answer ${method} within ${timeoutMs} ms`, 'CDP_TIMEOUT') })
+      }, timeoutMs)
+      signal?.addEventListener('abort', aborted, { once: true })
+      this.pending.set(id, { settle })
+      this.transport.send(JSON.stringify({ id, method, params, ...sessionId === undefined ? {} : { sessionId } }))
+    })
+  }
+
+  /**
+   * Observe events of one target session, or of the browser itself.
+   * @param sessionId - attached session, or undefined for browser events.
+   * @param listener - receives every event of that session.
+   * @returns the disposer.
+   */
+  on(sessionId: string | undefined, listener: CdpListener): () => void {
+    let set = this.listeners.get(sessionId)
+    if (set === undefined) this.listeners.set(sessionId, set = new Set())
+    set.add(listener)
+    return () => {
+      set.delete(listener)
+      if (set.size === 0 && this.listeners.get(sessionId) === set) this.listeners.delete(sessionId)
+    }
+  }
+
+  /** Drop the connection and fail every waiting command. */
+  close(): void {
+    this.transport.close()
+    this.disconnected()
+  }
+
+  private receive(text: string): void {
+    const message = JSON.parse(text) as WireMessage
+    if (message.id !== undefined) {
+      const command = this.pending.get(message.id)
+      if (message.error === undefined) command?.settle({ result: message.result ?? {} })
+      else command?.settle({ error: new BrowserError(message.error.message ?? 'The browser rejected the operation', 'CDP_FAILED') })
+      return
+    }
+    if (message.method === undefined) return
+    for (const listener of [...this.listeners.get(message.sessionId) ?? []]) listener(message.method, message.params ?? {})
+  }
+
+  private disconnected(): void {
+    if (!this.open) return
+    this.open = false
+    for (const command of [...this.pending.values()]) command.settle({ error: disconnectedError() })
+    this.listeners.clear()
+    this.closing.resolve()
+  }
+}
+
+function disconnectedError(): BrowserError {
+  return new BrowserError('The browser is no longer running. The next browser call starts a new one with no open tabs.', 'BROWSER_DISCONNECTED')
+}
