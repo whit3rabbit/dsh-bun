@@ -56,8 +56,11 @@ export async function requestSiteAccess(ctx: Context, options: SiteAccessOptions
   }
   refuse()
   const host = url.hostname.replace(/^\[|\]$/gu, '')
-  const literal = isLoopbackHost(host) || isIP(host) !== 0
-  const addresses = literal ? [host] : await (options.resolve ?? resolveSystem)(host)
+  const address = isIP(host) !== 0
+  const literal = address || isLoopbackHost(host)
+  // The address proxy connects a loopback name without a lookup.
+  const loopbackName = literal && !address ? ['127.0.0.1'] : undefined
+  const addresses = address ? [host] : loopbackName ?? await (options.resolve ?? resolveSystem)(host)
   signal.throwIfAborted()
   const local = literal ? isLoopbackHost(host) || !isPublicAddress(host) : addresses.some(address => !isPublicAddress(address))
   const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))

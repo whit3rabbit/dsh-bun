@@ -16,6 +16,8 @@ export interface OwnedSessionResource<T> {
   value: T
   /** Stop admission, interrupt pending operations, and await resource shutdown. */
   close: () => Promise<void>
+  /** Resolves when the resource ended by itself, so the next operation acquires a new one. */
+  ended?: Promise<void>
 }
 
 /** Resource creation and attachment ownership selected by one provider. */
@@ -71,6 +73,8 @@ export class SessionResources<T> {
   private readonly entries = new Map<Agent, Entry<T>>()
   private readonly ownerCleanups = new Map<Agent, () => Promise<void>>()
   private readonly disposedOwners = new WeakSet<Agent>()
+  /** Cleanup of resources that ended by themselves and no longer have an entry. */
+  private readonly ending = new Set<Promise<void>>()
   private disposing: Promise<void> | undefined
 
   /**
@@ -155,7 +159,7 @@ export class SessionResources<T> {
           cause: new AggregateError(errors, `${this.options.label}: browser cleanup failed`),
         })
       }
-      await Promise.all([...this.ownerCleanups.values()].map(close => close()))
+      await Promise.all([...this.ending, ...[...this.ownerCleanups.values()].map(close => close())])
     })
   }
 
@@ -173,6 +177,7 @@ export class SessionResources<T> {
         this.disposedOwners.add(agent)
         const owned = this.entries.get(agent)
         if (owned !== undefined) await this.closeEntry(agent, owned)
+        await Promise.all(this.ending)
         this.ownerCleanups.delete(agent)
       }, `${this.options.label}.session`)
       this.ownerCleanups.set(agent, cleanup)
@@ -191,9 +196,19 @@ export class SessionResources<T> {
       tail: Promise.resolve(),
     }
     // Acquisition can outlive every canceled caller; later consumers still receive its failure.
-    void entry.ready.catch(() => {})
+    void entry.ready.then(({ ended }) => ended?.then(() => { this.release(agent, entry) }), () => {})
     this.entries.set(agent, entry)
     return entry
+  }
+
+  /** Clean up after a resource that ended by itself, while later operations already acquire another. */
+  private release(agent: Agent, entry: Entry<T>): void {
+    if (this.entries.get(agent) !== entry || entry.closing !== undefined) return
+    this.entries.delete(agent)
+    const cleanup = this.closeEntry(agent, entry).catch((error: unknown) => {
+      this.ctx.logger.warn(`${this.options.label}: cleanup after the browser ended failed: ${String(error)}`)
+    }).finally(() => { this.ending.delete(cleanup) })
+    this.ending.add(cleanup)
   }
 
   private closeEntry(agent: Agent, entry: Entry<T>): Promise<void> {
@@ -205,7 +220,7 @@ export class SessionResources<T> {
       } finally {
         await entry.tail
       }
-      this.entries.delete(agent)
+      if (this.entries.get(agent) === entry) this.entries.delete(agent)
     })
   }
 }

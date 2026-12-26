@@ -37,6 +37,18 @@ const NAMED: Readonly<Record<string, NamedKey>> = {
 const EDITING: Readonly<Record<string, string>> = { a: 'selectAll', z: 'undo', y: 'redo' }
 
 /**
+ * Editing commands of a key combination, which Chromium's macOS menu would otherwise run.
+ * @param key - key name.
+ * @param modifiers - Chromium's modifier number.
+ * @returns command names, usually none.
+ */
+export function editingCommands(key: string, modifiers: number): string[] {
+  const command = (modifiers & (BITS.ctrl | BITS.meta)) !== 0 ? EDITING[key.toLowerCase()] : undefined
+  if (command === undefined) return []
+  return [command === 'undo' && (modifiers & BITS.shift) !== 0 ? 'redo' : command]
+}
+
+/**
  * Combine held keys into Chromium's modifier number.
  * @param modifiers - held keys.
  * @returns the bit field.

@@ -62,6 +62,17 @@ describe('requestSiteAccess', () => {
     expect(ask).toHaveBeenCalledTimes(1)
   })
 
+  it('does not ask for a site on this computer that opens by itself', async () => {
+    const { request, ask } = setup({ settings: { localOnly: true } })
+    for (const url of ['http://localhost:3000/', 'http://app.localhost:3000/', 'http://[::1]:3000/']) {
+      await expect(request(url)).resolves.toBe(new URL(url).origin)
+    }
+    expect(ask).not.toHaveBeenCalled()
+    const asking = setup({ answer: 'Allow for this session', settings: { allowLoopbackWithoutPrompt: false } })
+    await asking.request('http://localhost:3000/')
+    expect(asking.question().detail).toContain('on your computer')
+  })
+
   it('saves a lasting answer, again after a conflicting edit', async () => {
     const allowed = setup({ answer: 'Always allow', conflicts: 2, settings: { allowedOrigins: ['https://a.test'] } })
     await allowed.request('https://example.com/')

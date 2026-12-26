@@ -4,19 +4,20 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-browser-use'
 import type { BrowserUseProviderName } from '@deepseek-ai/dsh-browser-use/types'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
-import { requestSiteAccess } from './access.ts'
 import type { ResolvedConfig } from './config.ts'
+import { BuiltInBrowser } from './service.ts'
 import { BrowserSessions } from './sessions.ts'
 import { registerBrowserTools } from './tools.ts'
+import { registerViewRoute } from './view-route.ts'
 
 export { Config, type ResolvedConfig } from './config.ts'
+export { BuiltInBrowser } from './service.ts'
 export { BROWSER_ERROR_CODES, BrowserError, type BrowserErrorCode } from './error.ts'
 
 /** Loader identity. */
@@ -38,7 +39,6 @@ const GUIDANCE = 'The browser_* tools control a built-in browser that starts emp
  * @param config - resolved configuration.
  */
 export function apply(ctx: Context, config: ResolvedConfig): void {
-  const entryId = ctx.fiber.entry?.options.id
   ctx.effect(function* () {
     yield ctx.browserUse.register(brandString<BrowserUseProviderName>('browser-cdp'))
     const sessions = new BrowserSessions(ctx, config, dshHomePath('browser'))
@@ -47,11 +47,7 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
       name: 'browser-cdp-tools',
       inject: ['tools', 'systemPrompt'],
       apply(inner) {
-        registerBrowserTools(inner, {
-          sessions, config,
-          requestAccess: (agent, url, reason, signal) => requestSiteAccess(
-            ctx, { timeoutMs: config.approvalTimeoutMs, entryId }, { agent, policy: sessions.policy(agent), url, reason, signal }),
-        })
+        registerBrowserTools(inner, { sessions, config })
         inner.systemPrompt.section({
           name: 'browser-use:browser-cdp',
           text: GUIDANCE,
@@ -61,5 +57,9 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
       },
     })
     yield tools.dispose
+    // Profiles without a web server have nobody to show a page to.
+    const view = ctx.plugin({ name: 'browser-cdp-view', inject: ['webServer'], apply: (inner) => { registerViewRoute(inner, sessions) } })
+    yield view.dispose
+    yield ctx.provide('browserCdp', new BuiltInBrowser(sessions, config))
   }, 'browser-cdp.runtime')
 }

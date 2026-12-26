@@ -1,6 +1,9 @@
 /** The browser tools through real Agent and tool services and a real browser. Skipped where none is installed. */
 
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -9,9 +12,11 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import { brandString } from '@deepseek-ai/dsh-brand'
 import BrowserUseRegistry from '@deepseek-ai/dsh-browser-use'
 import { LlmAdapter, type StreamChunk, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { WebUpgradeRoute } from '@deepseek-ai/dsh-host-webserver'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { WebSocket } from 'ws'
 import * as Provider from '../src/index.ts'
 import { cleanups, executable, html, serve } from './installed-browser.ts'
 
@@ -89,6 +94,81 @@ describe.skipIf(executable === undefined)('browser tools', { retry: 0, timeout: 
     expect(await readdir(join(home, 'browser'))).toEqual([])
     expect(ctx.tools.getAll()).toEqual([])
     expect(ctx.browserUse.providerName).toBeUndefined()
+  })
+
+  it('starts a new browser after the old one ended', async () => {
+    const site = await serve((_req, res) => { html(res, SHOP) })
+    await mount()
+    await call(first, 'navigate', { url: `http://localhost:${site}/` })
+    const [profile] = await readdir(join(home, 'browser'))
+    execFileSync('pkill', ['-9', '-f', `user-data-dir=${join(home, 'browser', String(profile))}`])
+    await expect.poll(async () => (await call(first, 'tabs', { action: 'list' })).text).not.toContain('Shop')
+    expect((await call(first, 'navigate', { url: `http://localhost:${site}/` })).text).toContain('Tab t1: "Shop"')
+  })
+
+  it('shows a page to the owner, who can use it', async () => {
+    const site = await serve((_req, res) => { html(res, SHOP) })
+    let route: WebUpgradeRoute | undefined
+    let kind = 'owner'
+    const signOut = new AbortController()
+    const server = createServer()
+    server.on('upgrade', (req, socket, head) => { void route?.handler(req, socket, head, { principal: { kind }, signal: signOut.signal } as never) })
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+    cleanups.push(() => new Promise((resolve) => { server.close(resolve) }))
+    const { port } = server.address() as AddressInfo
+    ctx.provide('webServer', { port, registerUpgrade: (value: WebUpgradeRoute) => { route = value; return () => { route = undefined } } } as never)
+    await mount()
+    await expect.poll(() => route?.auth).toBe('required')
+    const changes = vi.fn()
+    ctx.browserCdp.watch(first.id, changes)
+    expect(ctx.browserCdp.view(first.id)).toEqual({ running: false, tabs: [] })
+
+    const { signal } = new AbortController()
+    const tabId = await ctx.browserCdp.open(first, signal)
+    await ctx.browserCdp.navigate(first, tabId, `http://localhost:${site}/`, signal)
+    await expect(ctx.browserCdp.navigate(first, tabId, 'https://example.com/', signal)).rejects.toMatchObject({ code: 'LOCAL_ONLY_BLOCKED' })
+    await ctx.browserCdp.resize(first.id, tabId, { width: 640, height: 480 }, signal)
+    expect(changes).toHaveBeenCalled()
+    expect(ctx.browserCdp.view(first.id)).toMatchObject({ running: true, current: tabId, tabs: [{ id: tabId, width: 640, height: 480 }] })
+    expect(ctx.browserCdp.view(second.id).running).toBe(false)
+
+    const connect = (session: string, tab: string) => new WebSocket(`ws://127.0.0.1:${port}/api/browser.view?session=${session}&tab=${tab}`)
+    const closing = (socket: WebSocket) => new Promise((resolve) => { socket.on('close', resolve) })
+    expect(await closing(connect(second.id, tabId))).toBe(4404)
+    kind = 'operator'
+    const refused = connect(first.id, tabId)
+    expect(await new Promise((resolve) => { refused.on('unexpected-response', (_req, res) => { resolve(res.statusCode) }) })).toBe(403)
+    kind = 'owner'
+
+    const viewer = connect(first.id, tabId)
+    const pictures: Buffer[] = []
+    viewer.on('message', (data: Buffer) => {
+      pictures.push(data)
+      viewer.send('{"type":"ready"}')
+    })
+    await expect.poll(() => pictures.length).toBeGreaterThan(0)
+    expect(pictures[0]?.subarray(0, 3)).toEqual(Buffer.from([0xFF, 0xD8, 0xFF]))
+    const before = pictures.length
+    const at = async (selector: string): Promise<{ x: number; y: number }> => JSON.parse((await call(first, 'javascript', {
+      tabId, code: `(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector('${selector}').getBoundingClientRect())`,
+    })).text.split('\n').findLast(line => line.startsWith('{')) as string) as { x: number; y: number }
+    const click = (point: { x: number; y: number }) => {
+      for (const event of ['down', 'up']) viewer.send(JSON.stringify({ type: 'mouse', event, ...point, button: 'left', buttons: event === 'down' ? 1 : 0, clicks: 1 }))
+    }
+    click(await at('input'))
+    viewer.send(JSON.stringify({ type: 'key', event: 'down', key: 'h', code: 'KeyH', keyCode: 72, text: 'h' }))
+    viewer.send(JSON.stringify({ type: 'text', text: 'éllo' }))
+    click(await at('button'))
+    await expect.poll(async () => (await call(first, 'console', { tabId })).text).toContain('sent héllo')
+    await expect.poll(() => pictures.length).toBeGreaterThan(before)
+
+    const closed = closing(viewer)
+    await ctx.browserCdp.close(first.id, tabId)
+    expect(await closed).toBe(4404)
+    const last = connect(first.id, await ctx.browserCdp.open(first, signal))
+    await new Promise((resolve) => { last.on('open', resolve) })
+    signOut.abort()
+    expect(await closing(last)).toBe(1006)
   })
 
   it('refuses the harness under every name it is known by', async () => {

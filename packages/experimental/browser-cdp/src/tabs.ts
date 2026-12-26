@@ -3,6 +3,7 @@
 import type { CdpConnection } from './cdp.ts'
 import { BrowserError } from './error.ts'
 import { isLoopbackHost, parseSiteUrl, type Refusal, type SitePolicy } from './policy.ts'
+import type { BrowserTabView } from './types.ts'
 
 /** Page area in CSS pixels. */
 export interface Viewport {
@@ -131,6 +132,7 @@ export class BrowserTabs {
   private readonly attached = new Map<string, PromiseWithResolvers<Tab>>()
   private readonly listeners = new Set<() => void>()
   private nextId = 0
+  private lastUsed = ''
   /** Pages being prepared, which count toward the limit before they are listed. */
   private readonly preparing = new Set<string>()
   /** Chromium's first page. It stays open and unlisted, because closing the last page can end the browser. */
@@ -187,6 +189,53 @@ export class BrowserTabs {
     return [...this.tabs.values()].map(tab => tab.info())
   }
 
+  /**
+   * Tell whether a tab is still open.
+   * @param tab - tab of this browser.
+   * @returns whether it is.
+   */
+  has(tab: Tab): boolean {
+    return this.tabs.get(tab.id) === tab
+  }
+
+  /** The open tab used last, or the newest one when that is gone. */
+  get current(): Tab | undefined {
+    return this.tabs.get(this.lastUsed) ?? [...this.tabs.values()].at(-1)
+  }
+
+  /**
+   * Make a tab the one viewers follow.
+   * @param tab - open tab.
+   */
+  use(tab: Tab): void {
+    if (this.lastUsed === tab.id) return
+    this.lastUsed = tab.id
+    this.changed()
+  }
+
+  /**
+   * Every open tab as viewers see it.
+   * @returns views, oldest first.
+   */
+  views(): BrowserTabView[] {
+    return [...this.tabs.values()].map(({ id, url, title, loading, viewport, refused }) => ({
+      id, url, title, loading, ...viewport, ...refused === undefined ? {} : { refused: { url: refused.url, code: refused.code } },
+    }))
+  }
+
+  /**
+   * Forget the refused moves of a tab once somebody learned of them.
+   * @param tab - open tab.
+   * @returns the last refused move.
+   */
+  takeRefused(tab: Tab): RefusedNavigation | undefined {
+    const { refused } = tab
+    if (refused === undefined) return undefined
+    tab.refused = undefined
+    this.changed()
+    return refused
+  }
+
   /** Read every tab's title again. Chromium does not announce each change of one. */
   async refreshTitles(): Promise<void> {
     const { targetInfos } = await this.connection.send('Target.getTargets') as { targetInfos: AttachedTarget['targetInfo'][] }
@@ -204,13 +253,22 @@ export class BrowserTabs {
   }
 
   /**
+   * Look up an open tab.
+   * @param id - tab id.
+   * @returns the live tab, or undefined.
+   */
+  find(id: string): Tab | undefined {
+    return this.tabs.get(id)
+  }
+
+  /**
    * Find an open tab.
    * @param id - tab id.
    * @returns the live tab.
    * @throws {BrowserError} `TAB_GONE`.
    */
   get(id: string): Tab {
-    const tab = this.tabs.get(id)
+    const tab = this.find(id)
     if (tab === undefined) throw new BrowserError(`No open tab has the id ${id}. List the tabs to see the current ones.`, 'TAB_GONE')
     return tab
   }
@@ -444,6 +502,8 @@ export class BrowserTabs {
       ])
       this.preparing.delete(targetInfo.targetId)
       this.tabs.set(tab.id, tab)
+      // Whoever follows the page that opened this one wants to see it.
+      if (tab.openerId !== undefined && this.tabs.get(this.lastUsed)?.targetId === tab.openerId) this.lastUsed = tab.id
       await run('Runtime.runIfWaitingForDebugger')
       waiter.resolve(tab)
       this.changed()

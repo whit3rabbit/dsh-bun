@@ -44,6 +44,39 @@ afterEach(async () => {
 })
 
 describe('Session browser resource ownership', () => {
+  it('acquires a new resource after one ended by itself, and still cleans up the old one', async () => {
+    const { ctx, owner } = await fixture()
+    const { agent } = await owner('a')
+    const end: (() => void)[] = []
+    let finish = (): void => {}
+    const cleaned = new Promise<void>((resolve) => { finish = resolve })
+    const close = vi.fn(() => cleaned)
+    const resources = new SessionResources(ctx, {
+      label: 'test', exclusive: true,
+      open: async () => {
+        const { promise, resolve } = Promise.withResolvers<undefined>()
+        return { value: end.push(() => { resolve(undefined) }), close, ended: promise.then(() => {}) }
+      },
+    })
+    const signal = new AbortController().signal
+    expect(await resources.get(agent)).toBe(1)
+    const interrupted = resources.run(agent, signal, (_value, operation) => new Promise((_resolve, reject) => {
+      operation.addEventListener('abort', () => { reject(operation.reason as Error) })
+    }))
+    await Promise.resolve()
+    end[0]?.()
+    await expect(interrupted).rejects.toMatchObject(browserError('BROWSER_CLOSED', 'closing'))
+    expect(await resources.run(agent, signal, async value => value)).toBe(2)
+    expect(close).toHaveBeenCalledTimes(1)
+    let disposed = false
+    const disposal = resources.dispose().then(() => { disposed = true })
+    await new Promise((resolve) => { setTimeout(resolve, 5) })
+    expect(disposed).toBe(false)
+    finish()
+    await disposal
+    expect(close).toHaveBeenCalledTimes(2)
+  })
+
   it('acquires once across concurrent requests and gives another Session a different resource', async () => {
     const { ctx, owner } = await fixture()
     const a = await owner('a')

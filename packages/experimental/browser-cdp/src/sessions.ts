@@ -1,24 +1,41 @@
-/** One browser per live Agent, started by the first call that needs it. @module */
+/** One browser per live Agent, started by the first call that needs it, and the people who watch it. @module */
 
 import { homedir } from 'node:os'
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SessionResources } from '@deepseek-ai/dsh-experimental-browser-use-runtime'
 import type {} from '@deepseek-ai/dsh-host-webserver'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { requestSiteAccess } from './access.ts'
 import { startAddressProxy, type AddressResolver } from './address-proxy.ts'
 import type { ResolvedConfig } from './config.ts'
 import { findBrowser, isExecutableFile } from './executable.ts'
 import { launchBrowser } from './launch.ts'
+import { Screencast, type Viewer } from './live-view.ts'
 import { PageActions } from './page.ts'
 import { SitePolicy } from './policy.ts'
 import { BrowserTabs, type Tab, type Viewport } from './tabs.ts'
+import type { BrowserView } from './types.ts'
+
+/** Size of an image, and the page area it showed. */
+export interface ShownImage extends Viewport {
+  readonly viewport: Viewport
+}
 
 /** A running browser and the operations on it. */
 export interface AgentBrowser {
   readonly tabs: BrowserTabs
   readonly page: PageActions
-  /** Size of the last image shown to the model, whose pixels its coordinates mean. */
-  readonly images: WeakMap<Tab, Viewport>
+  /** Last image shown to the model, whose pixels its coordinates mean. */
+  readonly images: WeakMap<Tab, ShownImage>
+}
+
+/** A tab somebody watches. */
+export interface ShownTab {
+  readonly tabs: BrowserTabs
+  readonly tab: Tab
+  readonly place: Viewer
 }
 
 /** The fields of the Web app's command line that name the harness; other profiles do not provide it. */
@@ -31,6 +48,10 @@ interface WebAddresses {
 export class BrowserSessions {
   private readonly policies = new WeakMap<Agent, SitePolicy>()
   private readonly resources: SessionResources<AgentBrowser>
+  /** Browsers that run now. A viewer finds them here without starting one. */
+  private readonly running = new Map<SessionId, AgentBrowser>()
+  private readonly watchers = new Map<SessionId, Set<() => void>>()
+  private readonly screencasts = new WeakMap<Tab, Screencast>()
 
   /**
    * @param ctx - provider context.
@@ -73,6 +94,20 @@ export class BrowserSessions {
   }
 
   /**
+   * Get permission for a site, from the user when it is not allowed yet.
+   * @param agent - live Agent that will open it.
+   * @param url - address on the site.
+   * @param reason - the agent's own explanation.
+   * @param signal - cancellation.
+   * @returns the permitted origin.
+   */
+  requestAccess(agent: Agent, url: string, reason: string | undefined, signal: AbortSignal): Promise<string> {
+    return requestSiteAccess(this.ctx, {
+      timeoutMs: this.config.approvalTimeoutMs, entryId: this.ctx.fiber.entry?.options.id, resolve: this.resolve,
+    }, { agent, policy: this.policy(agent), url, reason, signal })
+  }
+
+  /**
    * Use an Agent's browser after its earlier calls finish.
    * @param agent - live Agent.
    * @param signal - cancellation of the call.
@@ -84,11 +119,67 @@ export class BrowserSessions {
   }
 
   /**
+   * Find the running browser of a Session. It never starts one.
+   * @param sessionId - Session to look up.
+   * @returns the browser, or undefined.
+   */
+  peek(sessionId: SessionId): AgentBrowser | undefined {
+    return this.running.get(sessionId)
+  }
+
+  /**
+   * Describe the browser of a Session for viewers.
+   * @param sessionId - Session to describe, live or not.
+   * @returns its tabs, or none when no browser runs.
+   */
+  view(sessionId: SessionId): BrowserView {
+    const tabs = this.running.get(sessionId)?.tabs
+    if (tabs === undefined) return { running: false, tabs: [] }
+    return { running: true, ...tabs.current === undefined ? {} : { current: tabs.current.id }, tabs: tabs.views() }
+  }
+
+  /**
+   * Observe the browser of a Session, also before it starts.
+   * @param sessionId - Session to observe.
+   * @param listener - called after its browser started or ended, or a tab changed.
+   * @returns the disposer.
+   */
+  watch(sessionId: SessionId, listener: () => void): () => void {
+    let listeners = this.watchers.get(sessionId)
+    if (listeners === undefined) this.watchers.set(sessionId, listeners = new Set())
+    listeners.add(listener)
+    return () => {
+      listeners.delete(listener)
+      if (listeners.size === 0 && this.watchers.get(sessionId) === listeners) this.watchers.delete(sessionId)
+    }
+  }
+
+  /**
+   * Show a tab to a person.
+   * @param sessionId - Session that owns the browser.
+   * @param tabId - tab to show.
+   * @param send - receives each JPEG picture.
+   * @returns the tab and the person's place, or undefined when it is not open.
+   */
+  show(sessionId: SessionId, tabId: string, send: (picture: Buffer) => void): ShownTab | undefined {
+    const tabs = this.running.get(sessionId)?.tabs
+    const tab = tabs?.find(tabId)
+    if (tabs === undefined || tab === undefined) return undefined
+    let screencast = this.screencasts.get(tab)
+    if (screencast === undefined) this.screencasts.set(tab, screencast = new Screencast(tabs, tab, this.config.screencastQuality))
+    return { tabs, tab, place: screencast.join(send) }
+  }
+
+  /**
    * End every browser.
    * @returns when all processes exited.
    */
   dispose(): Promise<void> {
     return this.resources.dispose()
+  }
+
+  private changed(sessionId: SessionId): void {
+    for (const listener of [...this.watchers.get(sessionId) ?? []]) listener()
   }
 
   /**
@@ -114,14 +205,26 @@ export class BrowserSessions {
         disableChromiumSandbox: config.disableChromiumSandbox, timeoutMs: config.operationTimeoutMs,
         shutdownGraceMs: config.shutdownGraceMs,
       }, signal)
+      let value: AgentBrowser | undefined
+      const forget = (): void => {
+        if (value === undefined || this.running.get(agent.id) !== value) return
+        this.running.delete(agent.id)
+        this.changed(agent.id)
+      }
+      void launched.connection.closed.then(forget)
       const close = async (): Promise<void> => {
+        forget()
         await launched.close()
         await proxy.close()
       }
       try {
         const viewport = { width: config.viewportWidth, height: config.viewportHeight }
         const tabs = await BrowserTabs.open(launched.connection, policy, config, viewport)
-        return { value: { tabs, page: new PageActions(tabs), images: new WeakMap<Tab, Viewport>() }, close }
+        value = { tabs, page: new PageActions(tabs), images: new WeakMap<Tab, ShownImage>() }
+        this.running.set(agent.id, value)
+        tabs.onChange(() => { this.changed(agent.id) })
+        this.changed(agent.id)
+        return { value, close, ended: launched.connection.closed }
       } catch (error: unknown) {
         await launched.close()
         throw error

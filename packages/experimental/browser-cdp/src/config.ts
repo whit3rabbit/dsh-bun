@@ -41,6 +41,8 @@ export interface ResolvedConfig {
   maxNetworkEntries: number
   /** Longest text one tool call returns, in characters. */
   maxOutputChars: number
+  /** JPEG quality of the live view, 1 to 100. */
+  screencastQuality: number
 }
 
 const count = (fallback: number, max = 2 ** 31 - 1) => z.number().step(1).min(1).max(max).default(fallback)
@@ -74,4 +76,5 @@ export const Config = z.object({
   maxConsoleEntries: count(500, 10_000),
   maxNetworkEntries: count(500, 10_000),
   maxOutputChars: count(30_000, 1_000_000),
+  screencastQuality: count(70, 100),
 })
