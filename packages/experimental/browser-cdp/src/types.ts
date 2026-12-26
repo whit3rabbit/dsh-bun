@@ -28,6 +28,8 @@ export interface BrowserView {
   /** Tab used last, by the agent or the user. */
   readonly current?: string
   readonly tabs: readonly BrowserTabView[]
+  /** The page or document the agent wrote last, when the user wants to see those; `id` differs for each write. */
+  readonly written?: { readonly id: number; readonly path: string }
 }
 
 /** What a viewer sends over the socket. Positions are CSS pixels of the page area. */

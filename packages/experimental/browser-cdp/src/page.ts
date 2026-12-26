@@ -226,6 +226,29 @@ export class PageActions {
   }
 
   /**
+   * Choose files in a file field.
+   * @param tab - open tab.
+   * @param ref - the field.
+   * @param paths - files the browser may read.
+   * @param signal - cancellation.
+   * @throws {BrowserError} `CDP_FAILED` when the element is not a file field or takes one file only.
+   */
+  async chooseFiles(tab: Tab, ref: string, paths: readonly string[], signal?: AbortSignal): Promise<void> {
+    const backendNodeId = this.table(tab).resolve(tab, ref)
+    const { node } = await this.tabs.send(tab, 'DOM.describeNode', { backendNodeId }, signal)
+      .catch((error: unknown) => { throw nodeFailure(ref, error) }) as { node: { nodeName: string; attributes?: string[] } }
+    const attributes = node.attributes ?? []
+    const attribute = (name: string): string | undefined => {
+      const at = attributes.findIndex((entry, index) => index % 2 === 0 && entry === name)
+      return at === -1 ? undefined : attributes[at + 1]
+    }
+    if (node.nodeName !== 'INPUT' || attribute('type')?.toLowerCase() !== 'file') throw new BrowserError(`${ref} is not a file field`, 'CDP_FAILED')
+    if (paths.length > 1 && attribute('multiple') === undefined) throw new BrowserError(`${ref} takes one file only`, 'CDP_FAILED')
+    await this.tabs.send(tab, 'DOM.setFileInputFiles', { backendNodeId, files: paths }, signal)
+    await this.settle(tab, signal)
+  }
+
+  /**
    * Point at a position or element.
    * @param tab - open tab.
    * @param pointer - action, target, and held modifier keys.

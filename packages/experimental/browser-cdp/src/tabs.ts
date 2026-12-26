@@ -123,7 +123,7 @@ export class Tab {
 
 type AttachedTarget = {
   sessionId: string
-  targetInfo: { targetId: string; type: string; url: string; title: string; openerId?: string }
+  targetInfo: { targetId: string; type: string; url: string; title: string; openerId?: string; browserContextId?: string }
 }
 
 /** Every tab of one browser. */
@@ -143,6 +143,7 @@ export class BrowserTabs {
     private readonly policy: Pick<SitePolicy, 'admitNavigation'>,
     private readonly limits: TabLimits,
     private readonly viewport: Viewport,
+    private readonly contextId: string | undefined,
   ) {}
 
   /**
@@ -151,6 +152,7 @@ export class BrowserTabs {
    * @param policy - decides where a tab may go.
    * @param limits - bounds of tabs and their records.
    * @param viewport - page area of new tabs.
+   * @param contextId - browser context to stay in; pages outside it belong to somebody else.
    * @returns the tab owner.
    */
   static async open(
@@ -158,17 +160,24 @@ export class BrowserTabs {
     policy: Pick<SitePolicy, 'admitNavigation'>,
     limits: TabLimits,
     viewport: Viewport,
+    contextId?: string,
   ): Promise<BrowserTabs> {
-    const tabs = new BrowserTabs(connection, policy, limits, viewport)
+    const tabs = new BrowserTabs(connection, policy, limits, viewport, contextId)
     connection.on(undefined, (method, params) => { tabs.browserEvent(method, params) })
-    const { targetInfos } = await connection.send('Target.getTargets') as { targetInfos: AttachedTarget['targetInfo'][] }
-    tabs.anchor = targetInfos.find(target => target.type === 'page')?.targetId
-    await connection.send('Browser.setDownloadBehavior', { behavior: 'deny' })
+    if (contextId === undefined) {
+      const { targetInfos } = await connection.send('Target.getTargets') as { targetInfos: AttachedTarget['targetInfo'][] }
+      tabs.anchor = targetInfos.find(target => target.type === 'page')?.targetId
+    }
+    await connection.send('Browser.setDownloadBehavior', { behavior: 'deny', ...tabs.context })
     await connection.send('Target.setDiscoverTargets', { discover: true })
     await connection.send('Target.setAutoAttach', {
       autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'page' }],
     })
     return tabs
+  }
+
+  private get context(): { browserContextId?: string } {
+    return this.contextId === undefined ? {} : { browserContextId: this.contextId }
   }
 
   /**
@@ -282,7 +291,7 @@ export class BrowserTabs {
     if (this.tabs.size >= this.limits.maxTabs) {
       throw new BrowserError(`${this.limits.maxTabs} tabs are open, which is the limit. Close one first.`, 'CDP_FAILED')
     }
-    const { targetId } = await this.connection.send('Target.createTarget', { url: 'about:blank', newWindow: true }, { signal })
+    const { targetId } = await this.connection.send('Target.createTarget', { url: 'about:blank', newWindow: true, ...this.context }, { signal })
     return await this.waiter(String(targetId)).promise
   }
 
@@ -495,14 +504,27 @@ export class BrowserTabs {
       await run('Runtime.runIfWaitingForDebugger').catch(() => {})
       return
     }
+    if (this.contextId !== undefined && targetInfo.browserContextId !== this.contextId) {
+      // Chromium cannot be asked for the pages of one context only. The others run on and are let go.
+      await run('Runtime.runIfWaitingForDebugger').catch(() => {})
+      await this.connection.send('Target.detachFromTarget', { sessionId }).catch(() => {})
+      return
+    }
     const waiter = this.waiter(targetInfo.targetId)
     this.preparing.add(targetInfo.targetId)
     try {
       if (this.tabs.size + this.preparing.size > this.limits.maxTabs) throw new BrowserError('Too many tabs are open.', 'CDP_FAILED')
       const tab = new Tab(`t${++this.nextId}`, targetInfo.targetId, sessionId, targetInfo.openerId, this.viewport)
       this.connection.on(sessionId, (method, params) => { this.pageEvent(tab, method, params) })
+      // The gate must hold before the page may load anything.
+      await run('Fetch.enable', { patterns: [{ resourceType: 'Document', requestStage: 'Request' }] })
+      this.preparing.delete(targetInfo.targetId)
+      this.tabs.set(tab.id, tab)
+      // Whoever follows the page that opened this one wants to see it.
+      if (tab.openerId !== undefined && this.tabs.get(this.lastUsed)?.targetId === tab.openerId) this.lastUsed = tab.id
+      // Sent together: a page without a link to its opener has no process to answer the others until it may run.
+      // Chromium still carries them out in this order.
       await Promise.all([
-        run('Fetch.enable', { patterns: [{ resourceType: 'Document', requestStage: 'Request' }] }),
         run('Page.enable'),
         run('Page.setLifecycleEventsEnabled', { enabled: true }),
         run('Runtime.enable'),
@@ -511,12 +533,8 @@ export class BrowserTabs {
         // Background tabs otherwise stop drawing and report themselves as hidden.
         run('Emulation.setFocusEmulationEnabled', { enabled: true }),
         run('Emulation.setDeviceMetricsOverride', { ...this.viewport, deviceScaleFactor: 1, mobile: false }),
+        run('Runtime.runIfWaitingForDebugger'),
       ])
-      this.preparing.delete(targetInfo.targetId)
-      this.tabs.set(tab.id, tab)
-      // Whoever follows the page that opened this one wants to see it.
-      if (tab.openerId !== undefined && this.tabs.get(this.lastUsed)?.targetId === tab.openerId) this.lastUsed = tab.id
-      await run('Runtime.runIfWaitingForDebugger')
       waiter.resolve(tab)
       this.changed()
     } catch (error: unknown) {
@@ -539,7 +557,7 @@ export class BrowserTabs {
         this.gate(tab, params as PausedRequest)
         return
       case 'Page.frameNavigated': {
-        const { frame } = params as { frame: { id: string; parentId?: string; url: string; loaderId: string } }
+        const { frame, type } = params as { frame: { id: string; parentId?: string; url: string; loaderId: string }; type?: string }
         if (frame.parentId !== undefined) return
         this.judgeArrival(tab, frame.url)
         tab.url = frame.url.slice(0, MAX_ENTRY_TEXT)
@@ -548,6 +566,8 @@ export class BrowserTabs {
           tab.loaderId = frame.loaderId
           tab.milestones.clear()
         }
+        // A page brought back from memory is complete and reports no milestones.
+        if (type === 'BackForwardCacheRestore') for (const milestone of ['DOMContentLoaded', 'load']) tab.milestones.add(milestone)
         break
       }
       case 'Page.navigatedWithinDocument':

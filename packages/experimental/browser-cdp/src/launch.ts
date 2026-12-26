@@ -24,16 +24,19 @@ export interface LaunchOptions {
   readonly shutdownGraceMs: number
 }
 
-/** A running browser and its owner's way to end it. */
-export interface LaunchedBrowser {
+/** A browser in use and its owner's way to let go of it. */
+export interface OwnedBrowser {
   readonly connection: CdpConnection
   /** Product and version, for example `Chrome/159.0.0.0`. */
   readonly product: string
-  /** End the process, wait for its exit, and delete its profile. */
+  /** Browser context that holds every page of ours; absent when the whole browser is ours. */
+  readonly contextId?: string
+  /** End what the owner started: the process and its profile, or only the context in a browser somebody else runs. */
   close(): Promise<void>
 }
 
-const PROFILE_PREFIX = 'ephemeral-'
+/** Start of the name of every throwaway directory, followed by the owner's process id. */
+export const PROFILE_PREFIX = 'ephemeral-'
 
 /**
  * Flags that keep Chromium from contacting its vendor, and send every page request through the proxy.
@@ -116,7 +119,7 @@ async function removeProfile(path: string): Promise<void> {
  * @returns the running browser.
  * @throws {BrowserError} `BROWSER_UNAVAILABLE` when it does not start; nothing is left behind.
  */
-export async function launchBrowser(options: LaunchOptions, signal: AbortSignal): Promise<LaunchedBrowser> {
+export async function launchBrowser(options: LaunchOptions, signal: AbortSignal): Promise<OwnedBrowser> {
   signal.throwIfAborted()
   await mkdir(options.profileRoot, { recursive: true, mode: 0o700 })
   await sweepProfiles(options.profileRoot)

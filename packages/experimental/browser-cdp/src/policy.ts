@@ -201,7 +201,7 @@ export class SitePolicy {
     const local = port === own.port && (isLoopbackHost(host) || this.isInterface(host))
     if (local || own.hosts.some(entry => entryHost(entry) === host)) return OWN_REFUSAL
     const settings = this.settings()
-    if (settings.blockedOrigins.some(pattern => matchesBlocked(pattern, host, origin))) {
+    if (settings.blockedOrigins.some(pattern => matchesBlocked(pattern, host, port, origin))) {
       return { code: 'ORIGIN_BLOCKED', message: `${origin ?? host} is on the user's block list.` }
     }
     if (settings.localOnly && origin !== undefined && !isLoopbackHost(host)) return LOCAL_ONLY_REFUSAL
@@ -216,12 +216,17 @@ const LOCAL_ONLY_REFUSAL: Refusal = {
   message: 'The browser is limited to sites on this computer. The user can turn off "Local only" in the browser settings.',
 }
 
-function matchesBlocked(pattern: string, host: string, origin: string | undefined): boolean {
+function matchesBlocked(pattern: string, host: string, port: number, origin: string | undefined): boolean {
   const entry = pattern.trim().toLowerCase()
   if (entry.startsWith('*.')) return host.endsWith(entry.slice(1))
   if (!entry.includes('://')) return entryHost(entry) === host
-  // Only a navigation knows its scheme. A page request to the same host is refused too.
-  return origin === undefined ? URL.canParse(entry) && bareHost(new URL(entry).hostname) === host : entry === origin
+  if (!URL.canParse(entry)) return false
+  const blocked = new URL(entry)
+  const name = bareHost(blocked.hostname)
+  // Ports of a local address are different programs, and its names are aliases.
+  if (isLocalLiteral(name)) return endpointKey(name, effectivePort(blocked)) === endpointKey(host, port)
+  // Only a navigation knows its scheme. A page request to the same public host is refused on any port.
+  return origin === undefined ? name === host : blocked.origin === origin
 }
 
 /** Host of a configured `host`, `host:port`, or address. The port is dropped, which refuses more rather than less. */

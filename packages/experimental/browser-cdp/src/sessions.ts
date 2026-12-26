@@ -8,15 +8,18 @@ import { SessionResources } from '@deepseek-ai/dsh-experimental-browser-use-runt
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { requestSiteAccess } from './access.ts'
+import { attachBrowser } from './attach.ts'
 import { startAddressProxy, type AddressResolver } from './address-proxy.ts'
 import type { ResolvedConfig } from './config.ts'
 import { findBrowser, isExecutableFile } from './executable.ts'
-import { launchBrowser } from './launch.ts'
+import { BrowserError } from './error.ts'
+import { launchBrowser, type OwnedBrowser } from './launch.ts'
 import { Screencast, type Viewer } from './live-view.ts'
 import { PageActions } from './page.ts'
 import { SitePolicy } from './policy.ts'
 import { BrowserTabs, type Tab, type Viewport } from './tabs.ts'
 import type { BrowserView } from './types.ts'
+import { UploadCopies } from './uploads.ts'
 
 /** Size of an image, and the page area it showed. */
 export interface ShownImage extends Viewport {
@@ -29,6 +32,7 @@ export interface AgentBrowser {
   readonly page: PageActions
   /** Last image shown to the model, whose pixels its coordinates mean. */
   readonly images: WeakMap<Tab, ShownImage>
+  readonly uploads: UploadCopies
 }
 
 /** A tab somebody watches. */
@@ -51,6 +55,11 @@ export class BrowserSessions {
   /** Browsers that run now. A viewer finds them here without starting one. */
   private readonly running = new Map<SessionId, AgentBrowser>()
   private readonly watchers = new Map<SessionId, Set<() => void>>()
+  /** Last page the agent wrote, kept while somebody watches the Session. */
+  private readonly written = new Map<SessionId, { id: number; path: string }>()
+  private writes = 0
+  /** Ends every browser that started with the current engine settings. */
+  private engine = new AbortController()
   private readonly screencasts = new WeakMap<Tab, Screencast>()
 
   /**
@@ -66,7 +75,7 @@ export class BrowserSessions {
     private readonly resolve?: AddressResolver,
   ) {
     this.resources = new SessionResources<AgentBrowser>(ctx, {
-      label: 'browser-cdp', exclusive: false, open: (agent, signal) => this.open(agent, signal),
+      label: 'browser-cdp', get exclusive() { return config.cdpEndpoint.get() !== '' }, open: (agent, signal) => this.open(agent, signal),
     })
   }
 
@@ -134,8 +143,10 @@ export class BrowserSessions {
    */
   view(sessionId: SessionId): BrowserView {
     const tabs = this.running.get(sessionId)?.tabs
-    if (tabs === undefined) return { running: false, tabs: [] }
-    return { running: true, ...tabs.current === undefined ? {} : { current: tabs.current.id }, tabs: tabs.views() }
+    const page = this.written.get(sessionId)
+    const written = page === undefined ? {} : { written: page }
+    if (tabs === undefined) return { running: false, tabs: [], ...written }
+    return { running: true, ...written, ...tabs.current === undefined ? {} : { current: tabs.current.id }, tabs: tabs.views() }
   }
 
   /**
@@ -150,7 +161,9 @@ export class BrowserSessions {
     listeners.add(listener)
     return () => {
       listeners.delete(listener)
-      if (listeners.size === 0 && this.watchers.get(sessionId) === listeners) this.watchers.delete(sessionId)
+      if (listeners.size > 0 || this.watchers.get(sessionId) !== listeners) return
+      this.watchers.delete(sessionId)
+      this.written.delete(sessionId)
     }
   }
 
@@ -168,6 +181,24 @@ export class BrowserSessions {
     let screencast = this.screencasts.get(tab)
     if (screencast === undefined) this.screencasts.set(tab, screencast = new Screencast(tabs, tab, this.config.screencastQuality))
     return { tabs, tab, place: screencast.join(send) }
+  }
+
+  /**
+   * Tell the people who watch a Session that its agent wrote a page.
+   * @param sessionId - Session of the agent.
+   * @param path - absolute path of the file.
+   */
+  wrote(sessionId: SessionId, path: string): void {
+    if (!this.watchers.has(sessionId)) return
+    this.written.set(sessionId, { id: ++this.writes, path })
+    this.changed(sessionId)
+  }
+
+  /** End every browser, because the settings that choose one changed. The next call of an Agent opens another. */
+  restart(): void {
+    const { engine } = this
+    this.engine = new AbortController()
+    engine.abort(new BrowserError('The browser settings changed, which closed the browser. The next browser call opens another with no open tabs.', 'BROWSER_DISCONNECTED'))
   }
 
   /**
@@ -192,41 +223,57 @@ export class BrowserSessions {
     return [...this.config.harnessHosts, ...trustedHosts, ...publicUrl === undefined ? [] : [new URL(publicUrl).host]]
   }
 
-  private async open(agent: Agent, signal: AbortSignal) {
+  /** Start a browser, or attach to the one the settings name. */
+  private async acquire(proxyPort: number, signal: AbortSignal): Promise<OwnedBrowser> {
     const { config } = this
-    const executable = await findBrowser(config.executablePath, {
+    const endpoint = config.cdpEndpoint.get()
+    if (endpoint !== '') return await attachBrowser({ endpoint, proxyPort, timeoutMs: config.operationTimeoutMs }, signal)
+    const executable = await findBrowser(config.executablePath.get() || undefined, {
       platform: process.platform, env: process.env, home: homedir(), usable: isExecutableFile,
     })
+    return await launchBrowser({
+      executable, profileRoot: this.profileRoot, proxyPort, headless: config.headless.get(),
+      disableChromiumSandbox: config.disableChromiumSandbox, timeoutMs: config.operationTimeoutMs,
+      shutdownGraceMs: config.shutdownGraceMs,
+    }, signal)
+  }
+
+  private async open(agent: Agent, ownerSignal: AbortSignal) {
+    const { config, engine } = this
+    const signal = AbortSignal.any([ownerSignal, engine.signal])
     const policy = this.policy(agent)
+    const uploads = new UploadCopies(this.profileRoot)
     const proxy = await startAddressProxy({ policy, connectTimeoutMs: config.operationTimeoutMs, resolve: this.resolve })
     try {
-      const launched = await launchBrowser({
-        executable, profileRoot: this.profileRoot, proxyPort: proxy.port, headless: config.headless,
-        disableChromiumSandbox: config.disableChromiumSandbox, timeoutMs: config.operationTimeoutMs,
-        shutdownGraceMs: config.shutdownGraceMs,
-      }, signal)
+      const browser = await this.acquire(proxy.port, signal)
       let value: AgentBrowser | undefined
       const forget = (): void => {
         if (value === undefined || this.running.get(agent.id) !== value) return
         this.running.delete(agent.id)
         this.changed(agent.id)
       }
-      void launched.connection.closed.then(forget)
+      const outdated = (): void => { browser.connection.close() }
+      void browser.connection.closed.then(() => {
+        engine.signal.removeEventListener('abort', outdated)
+        forget()
+      })
       const close = async (): Promise<void> => {
         forget()
-        await launched.close()
-        await proxy.close()
+        await browser.close()
+        await Promise.all([proxy.close(), uploads.dispose()])
       }
       try {
         const viewport = { width: config.viewportWidth, height: config.viewportHeight }
-        const tabs = await BrowserTabs.open(launched.connection, policy, config, viewport)
-        value = { tabs, page: new PageActions(tabs), images: new WeakMap<Tab, ShownImage>() }
+        const tabs = await BrowserTabs.open(browser.connection, policy, config, viewport, browser.contextId)
+        signal.throwIfAborted()
+        engine.signal.addEventListener('abort', outdated, { once: true })
+        value = { tabs, page: new PageActions(tabs), images: new WeakMap<Tab, ShownImage>(), uploads }
         this.running.set(agent.id, value)
         tabs.onChange(() => { this.changed(agent.id) })
         this.changed(agent.id)
-        return { value, close, ended: launched.connection.closed }
+        return { value, close, ended: browser.connection.closed }
       } catch (error: unknown) {
-        await launched.close()
+        await browser.close()
         throw error
       }
     } catch (error: unknown) {

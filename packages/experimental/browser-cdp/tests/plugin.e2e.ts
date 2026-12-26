@@ -1,63 +1,31 @@
 /** The browser tools through real Agent and tool services and a real browser. Skipped where none is installed. */
 
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { readdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { brandString } from '@deepseek-ai/dsh-brand'
-import BrowserUseRegistry from '@deepseek-ai/dsh-browser-use'
-import { LlmAdapter, type StreamChunk, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { WebUpgradeRoute } from '@deepseek-ai/dsh-host-webserver'
-import type { SessionId } from '@deepseek-ai/dsh-session'
-import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import * as Provider from '../src/index.ts'
 import { cleanups, executable, html, serve } from './installed-browser.ts'
+import { mountTools } from './mounted-tools.ts'
 
 const SHOP = `<title>Shop</title><label>Name <input></label><a href="/away">Away</a>
 <button onclick="console.log('sent ' + document.querySelector('input').value); alert('ok')">Send</button>`
 
-class SilentModel extends LlmAdapter {
-  async * stream(): AsyncIterable<StreamChunk> { throw new Error('the model is not used') }
-}
+type Mounted = Awaited<ReturnType<typeof mountTools>>
 
 let ctx: Context
 let first: Agent
 let second: Agent
 let home: string
+let call: Mounted['call']
 
-beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'dsh-browser-home-'))
-  vi.stubEnv('DSH_HOME', home)
-  cleanups.push(async () => {
-    vi.unstubAllEnvs()
-    await rm(home, { recursive: true, force: true })
-  })
-  ctx = new Context()
-  cleanups.push(() => ctx.fiber.dispose())
-  await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(BrowserUseRegistry)
-  ctx.llm.registerAdapter(['fixture'], new SilentModel())
-  const harness = await mountAgentLoopTestHarness(ctx)
-  first = await harness.create(brandString<SessionId>('browser-first'), { provider: 'fixture', model: 'm' })
-  second = await harness.create(brandString<SessionId>('browser-second'), { provider: 'fixture', model: 'm' })
-})
-
-async function call(agent: Agent, name: string, args: unknown): Promise<{ text: string; code: string | undefined }> {
-  const result = await executeToolFixture(ctx, {
-    agent, name: `browser_${name}`, arguments: args, callId: brandString<ToolCallId>(`call-${name}`), signal: new AbortController().signal,
-  })
-  return {
-    text: result.content.map(block => block.type === 'text' ? block.text : `<${block.type}>`).join(''),
-    code: result.error?.info?.code,
-  }
-}
+beforeEach(async () => { ({ ctx, first, second, home, call } = await mountTools()) })
 
 // The plugin host applies the schema, which turns these fields into live values.
 const mount = () => ctx.plugin(Provider, { executablePath: executable } as never)
@@ -71,8 +39,9 @@ describe.skipIf(executable === undefined)('browser tools', { retry: 0, timeout: 
     const provider = mount()
     await provider
     expect(ctx.tools.getAll().map(tool => tool.name).sort()).toEqual([
-      'browser_computer', 'browser_console', 'browser_find', 'browser_form_input', 'browser_get_page_text', 'browser_javascript',
-      'browser_navigate', 'browser_network', 'browser_read_page', 'browser_request_access', 'browser_resize', 'browser_tabs',
+      'browser_batch', 'browser_computer', 'browser_console', 'browser_file_upload', 'browser_find', 'browser_form_input',
+      'browser_get_page_text', 'browser_javascript', 'browser_navigate', 'browser_network', 'browser_read_page', 'browser_request_access',
+      'browser_resize', 'browser_tabs',
     ])
     expect(await readdir(home)).toEqual([])
 
@@ -128,8 +97,9 @@ describe.skipIf(executable === undefined)('browser tools', { retry: 0, timeout: 
     await ctx.browserCdp.navigate(first, tabId, `http://localhost:${site}/`, signal)
     await expect(ctx.browserCdp.navigate(first, tabId, 'https://example.com/', signal)).rejects.toMatchObject({ code: 'LOCAL_ONLY_BLOCKED' })
     const widths: number[] = []
-    ctx.browserCdp.watch(first.id, () => { widths.push(ctx.browserCdp.view(first.id).tabs[0]?.width ?? 0) })
+    const unwatch = ctx.browserCdp.watch(first.id, () => { widths.push(ctx.browserCdp.view(first.id).tabs[0]?.width ?? 0) })
     await ctx.browserCdp.resize(first.id, tabId, { width: 640, height: 480 }, signal)
+    unwatch()
     expect(changes).toHaveBeenCalled()
     // Input positions are scaled with this size.
     expect(widths.at(-1)).toBe(640)

@@ -86,6 +86,27 @@ describe.skipIf(executable === undefined)('installed browser', { retry: 0, timeo
     })
   })
 
+  // Such a page has no process before it may run.
+  it('opens and judges pages without a link to their opener', async () => {
+    let hits = 0
+    const forbidden = await serve((_req, res) => { hits++; html(res, 'secret') })
+    const site = await serve((_req, res) => { html(res, 'x') })
+    const { tabs, evaluate, go } = await browser({ maxTabs: 3, ownPort: forbidden })
+    const tab = await tabs.create()
+    await go(tab, `http://localhost:${site}/`)
+    const follow = (url: string) => evaluate(tab, `void Object.assign(document.createElement('a'), { href: '${url}', target: '_blank' }).click()`)
+    await follow(`http://localhost:${forbidden}/`)
+    await vi.waitFor(() => { expect(tabs.list()).toHaveLength(2) })
+    await vi.waitFor(() => { expect(tabs.get('t2').refused).toMatchObject({ code: 'DSH_ORIGIN_BLOCKED' }) })
+    await follow('/popup')
+    await vi.waitFor(() => { expect(tabs.list().at(-1)?.url).toBe(`http://localhost:${site}/popup`) })
+    await follow('/one-too-many')
+    await sleep(500)
+    expect(tabs.list()).toHaveLength(3)
+    expect(await evaluate(tab, '1 + 1')).toBe(2)
+    expect(hits).toBe(0)
+  })
+
   it('limits tabs, including the ones pages open', async () => {
     const site = await serve((_req, res) => { html(res, 'x') })
     const { tabs, evaluate, go } = await browser({ maxTabs: 2 })

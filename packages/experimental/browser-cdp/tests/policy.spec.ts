@@ -135,6 +135,14 @@ describe('SitePolicy addresses', () => {
     expect(check(subject, 'ads.test', 443, PUBLIC)).toBe('ORIGIN_BLOCKED')
   })
 
+  it('blocks a site on this computer under all its names, and no other port', () => {
+    const subject = policy({ blockedOrigins: ['http://localhost:3000'] })
+    expect(navigate(subject, 'http://127.0.0.1:3000/')).toBe('ORIGIN_BLOCKED')
+    expect(check(subject, '127.0.0.1', 3000, ['127.0.0.1'])).toBe('ORIGIN_BLOCKED')
+    expect(navigate(subject, 'http://localhost:5173/')).toBeUndefined()
+    expect(check(subject, 'localhost', 5173, ['127.0.0.1'])).toBeUndefined()
+  })
+
   it('matches configured names written with a port or in capitals', () => {
     const subject = policy({ localOnly: false, blockedOrigins: ['Bad.test:8443'] }, ['Proxy.test:8443', '[2001:db8::1]:80'])
     for (const [url, code] of [

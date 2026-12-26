@@ -4,6 +4,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-browser-use'
 import type { BrowserUseProviderName } from '@deepseek-ai/dsh-browser-use/types'
@@ -15,6 +16,7 @@ import { BuiltInBrowser } from './service.ts'
 import { BrowserSessions } from './sessions.ts'
 import { registerBrowserTools } from './tools.ts'
 import { registerViewRoute } from './view-route.ts'
+import { watchWrittenPages } from './written-pages.ts'
 
 export { Config, type ResolvedConfig } from './config.ts'
 export { BuiltInBrowser } from './service.ts'
@@ -25,6 +27,9 @@ export const name = 'browser-cdp'
 
 /** Services required before activation. */
 export const inject = ['browserUse', 'agents', 'tools', 'systemPrompt']
+
+/** Settings that choose the browser; a running one cannot follow a change. */
+const ENGINE_FIELDS: ReadonlySet<string | undefined> = new Set<keyof ResolvedConfig>(['executablePath', 'headless', 'cdpEndpoint'])
 
 const GUIDANCE = 'The browser_* tools control a built-in browser that starts empty, with no sign-ins, for this Session. '
   + 'Its tabs are gone after a resumed Session. '
@@ -43,6 +48,8 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
     yield ctx.browserUse.register(brandString<BrowserUseProviderName>('browser-cdp'))
     const sessions = new BrowserSessions(ctx, config, dshHomePath('browser'))
     yield () => sessions.dispose()
+    yield ctx.on('loader/volatile-update', (paths) => { if (paths.some(([field]) => ENGINE_FIELDS.has(field))) sessions.restart() })
+    watchWrittenPages(ctx, sessions, config)
     const tools = ctx.plugin({
       name: 'browser-cdp-tools',
       inject: ['tools', 'systemPrompt'],
