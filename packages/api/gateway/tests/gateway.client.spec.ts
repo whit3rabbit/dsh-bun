@@ -1995,7 +1995,7 @@ describe('Client Typert API', () => {
     const entered = Promise.withResolvers<AbortSignal>()
     const release = Promise.withResolvers<undefined>()
     target.remote.$on('fixture/approval', async (request) => {
-      entered.resolve(request.signal)
+      entered.resolve(request.signal as AbortSignal)
       await release.promise
       return 'allowed'
     })

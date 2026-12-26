@@ -6,7 +6,7 @@ import { BrowserAuth } from '@deepseek-ai/dsh-host-authentication-token/src/brow
 import WebServer, { type WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as Connection from '../src/index.ts'
-import { provideBrowserCredentials } from './browser-credentials.ts'
+import { provideBrowserCredentials } from './browser-credentials.host.ts'
 
 const roots: Context[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await root.fiber.dispose() })
