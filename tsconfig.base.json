@@ -668,6 +668,7 @@
       "@deepseek-ai/dsh-progress-updates": ["./packages/context/progress-updates/src"],
       "@deepseek-ai/dsh-ptc-runtime": ["./packages/ptc-runtime/ptc-runtime/src"],
       "@deepseek-ai/dsh-ptc-runtime-node": ["./packages/ptc-runtime/ptc-runtime-node/src"],
+      "@deepseek-ai/dsh-public-address": ["./packages/util/public-address/src"],
       "@deepseek-ai/dsh-pwsh-sandbox": ["./packages/shell/pwsh-sandbox/src"],
       "@deepseek-ai/dsh-read-aloud": ["./packages/experimental/read-aloud/src"],
       "@deepseek-ai/dsh-read-aloud-bundle": ["./packages/experimental/read-aloud-bundle/src"],

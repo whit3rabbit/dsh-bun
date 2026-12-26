@@ -7233,6 +7233,7 @@
       "dependencies": {
         "@deepseek-ai/cordis-plugin-im-markdown": "workspace:~",
         "@deepseek-ai/dsh-brand": "workspace:*",
+        "@deepseek-ai/dsh-public-address": "workspace:*",
         "@deepseek-ai/schemastery": "workspace:~",
         "zod": "4.6.6",
       },
@@ -13675,6 +13676,16 @@
         "@deepseek-ai/cordis": "workspace:~",
       },
     },
+    "packages/util/public-address": {
+      "name": "@deepseek-ai/dsh-public-address",
+      "version": "0.4.0-alpha.1",
+      "devDependencies": {
+        "@deepseek-ai/cordis": "workspace:~",
+      },
+      "peerDependencies": {
+        "@deepseek-ai/cordis": "workspace:~",
+      },
+    },
     "packages/util/ripgrep": {
       "name": "@deepseek-ai/dsh-util-ripgrep",
       "version": "0.4.0-alpha.1",
@@ -15257,6 +15268,8 @@
     "@deepseek-ai/dsh-ptc-runtime": ["@deepseek-ai/dsh-ptc-runtime@workspace:packages/ptc-runtime/ptc-runtime"],
 
     "@deepseek-ai/dsh-ptc-runtime-node": ["@deepseek-ai/dsh-ptc-runtime-node@workspace:packages/ptc-runtime/ptc-runtime-node"],
+
+    "@deepseek-ai/dsh-public-address": ["@deepseek-ai/dsh-public-address@workspace:packages/util/public-address"],
 
     "@deepseek-ai/dsh-pwsh-local": ["@deepseek-ai/dsh-pwsh-local@workspace:packages/shell/pwsh-local"],
 
