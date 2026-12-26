@@ -339,17 +339,33 @@ export function compatFor(service: EndpointService, offer: EndpointOffer | undef
   return service.kind === 'compatible' && service.api === 'openai-completions' ? { supportsStore: false } : undefined
 }
 
+/** How a saved endpoint signs in: with a stored key, or without any. */
+export type EndpointSignIn =
+  | {
+    readonly keyRef: string
+    /** Whether the endpoint may be stored as keyless, which the adapter refuses beside a key. */
+    readonly wasKeyless: boolean
+  }
+  | 'keyless'
+
+function signInEdits(signIn: EndpointSignIn | undefined): [field: string, value: JsonValue | undefined][] {
+  if (signIn === undefined) return []
+  if (signIn === 'keyless') return [['apiKeyEnv', undefined], ['keyless', true]]
+  // Written as false, because removing it could uncover a true from the deployment's own configuration.
+  return [['apiKeyEnv', signIn.keyRef], ...signIn.wasKeyless ? [['keyless', false] satisfies [string, JsonValue]] : []]
+}
+
 /**
  * The settings edits that store a draft. Each edit names one field, so profile
  * fields this page does not show, such as headers and timeouts, survive.
  * @param id - route id.
  * @param draft - checked draft.
- * @param keyRef - credential reference to record; undefined leaves an endpoint that names none as it is.
+ * @param signIn - credential reference to record, or that the server needs no key; undefined leaves the stored sign-in as it is.
  * @param unshown - what the form does not show: the context window of a model whose field is empty, and the
  * compatibility switches to record, where undefined leaves the stored ones as they are.
  * @returns edits for the {@link ENDPOINTS_NS} row.
  */
-export function endpointEdits(id: string, draft: EndpointDraft, keyRef: string | undefined, unshown: {
+export function endpointEdits(id: string, draft: EndpointDraft, signIn: EndpointSignIn | undefined, unshown: {
   readonly contextWindow: number
   readonly compat?: Readonly<Record<string, string | number | boolean>> | undefined
 }): SettingsPathOpView[] {
@@ -361,7 +377,7 @@ export function endpointEdits(id: string, draft: EndpointDraft, keyRef: string |
   const baseURL = normalizeBaseURL(api, draft.baseURL)
   const name = draft.name.trim() || (service.kind === 'compatible' ? hostOf(baseURL) : '')
   return [
-    ...keyRef === undefined ? [] : [edit('apiKeyEnv', keyRef)],
+    ...signInEdits(signIn).map(([field, value]) => edit(field, value)),
     ...service.kind === 'compatible' ? [edit('api', service.api)] : [],
     ...unshown.compat === undefined ? [] : [edit('compat', { ...unshown.compat })],
     edit('baseURL', baseURL === '' ? undefined : baseURL),

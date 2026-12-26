@@ -79,6 +79,7 @@ Each profile may set a `retryPolicy`; omission uses normal mode with five retrie
 | Field | Default | Meaning |
 |---|---|---|
 | `apiKeyEnv` | absent | Credential reference resolved per request; omission defers to pi-ai ambient discovery |
+| `keyless` | `false` | Sends no API key and ignores stored sign-ins and keys in the environment; excludes `apiKeyEnv` and Gemini |
 | `displayName` | provider name | Label shown by selector surfaces |
 | `api` | catalog protocol | Wire protocol; only needed for routes the catalog does not supply |
 | `baseURL` | catalog endpoint | Endpoint of every model on the route |
@@ -143,7 +144,7 @@ export function apply(ctx: Context): void {
 }
 ```
 
-A provider that pi-ai does not ship needs `api` and `baseURL`. Offering an installed provider lists it even when `excludedCatalogProviders` names it. An invalid offer, or one for a provider that another plugin already offers, throws and adds none of the call's offers.
+A provider that pi-ai does not ship needs `api` and `baseURL`. Offering an installed provider lists it even when `excludedCatalogProviders` names it. `keyless: true` on an offer lets the user leave the key empty; the page then saves the profile as `keyless`, unless a key is already stored under the provider's reference. An invalid offer, or one for a provider that another plugin already offers, throws and adds none of the call's offers.
 
 ### Sign in to a provider
 
@@ -334,7 +335,7 @@ These limits define where the adapter stops and future work begins. They are cur
 - **Anthropic and Gemini discovery read at most 1,000 models** — the request uses the API's maximum page size but does not traverse `has_more` or `nextPageToken`; entries beyond the first page must be added by hand.
 - **Uncataloged models need an unambiguous protocol** — catalog routes preserve each model's protocol, including both Azure APIs under `azure`. A model absent from a mixed-protocol catalog needs an explicit route-level `api`, which overrides every model on the route and must be one of the supported custom protocols. OpenRouter is the exception: it serves every model over Chat Completions, so its uncataloged models use that. Without it the route refuses the model, and the diagnostic names a custom model API as the alternative. For Azure deployment names, keep the catalog model ID and set `AZURE_OPENAI_DEPLOYMENT_NAME_MAP`.
 - **A modality declaration is not verified** — a model declaring `image` its gateway does not serve is refused by the provider after prompt admission. The durable image remains in history and the same misdeclared model can fail again; switching to a text-only model remains possible because the shared LLM runtime projects image references into stable text for that request.
-- **An unauthenticated route depends on its protocol** — a route naming no credential resolves as configured-but-keyless, but pi-ai's OpenAI-compatible implementation still requires an API key or an `Authorization` header, so a keyless local server needs a placeholder credential referenced by `apiKeyEnv` or an `Authorization` entry in `headers`. pi-ai's Gemini implementation refuses a request without an API key, so a `google-generative-ai` route always needs `apiKeyEnv`, whose value it sends as `x-goog-api-key`.
+- **An unauthenticated route depends on its protocol** — a route naming no credential resolves as configured-but-keyless, but pi-ai's OpenAI-compatible implementation still requires an API key or an `Authorization` header, so a server that needs no key takes `keyless: true`, which removes the key header from each request, or an `Authorization` entry in `headers`. pi-ai's Gemini implementation always sends a key, so a `google-generative-ai` route cannot be keyless and always needs `apiKeyEnv`, whose value it sends as `x-goog-api-key`.
 - **Gemini accepts five reasoning levels** — on `google-generative-ai`, pi-ai's Gemini implementation sends only `minimal`, `low`, `medium`, `high`, or `xhigh`, compared without case, and fails a request whose `reasoningEfforts` value names anything else; the [Models page](../../client/ui-settings-models/README.md) offers only these levels for a route whose `api` names this protocol. A model that takes a token budget instead of a level receives the `high` budget for `xhigh`. A request without a level, including `off`, sends pi-ai's disabled-thinking configuration, which models that cannot disable thinking, such as Gemini 2.5 Pro, may reject.
 - **`GenerateOptions.stop` is unsupported** — pi-ai's common stream options cannot guarantee stop-sequence behavior across providers.
 - **Conversation update support comes only from the installed pi-ai catalog** — native system and tool updates require the catalog model’s mid-conversation compat flags, which profiles cannot set. Hand-declared routes and unflagged models receive later system text as user-role reminders and the complete current tool list at the start of each request.

@@ -117,9 +117,9 @@ describe('adding', () => {
     host.actions.add()
     host.actions.changeService({ kind: 'compatible', api: 'openai-completions' })
     host.actions.fetchModels()
-    expect(host.store.getSnapshot().form?.problems).toEqual(['baseUrlMissing', 'keyMissing'])
+    expect(host.store.getSnapshot().form?.problems).toEqual(['baseUrlMissing'])
     host.actions.save()
-    expect(host.store.getSnapshot().form?.problems).toEqual(['baseUrlMissing', 'keyMissing', 'modelsMissing', 'defaultMissing'])
+    expect(host.store.getSnapshot().form?.problems).toEqual(['baseUrlMissing', 'modelsMissing', 'defaultMissing'])
     expect(host.calls.setKey).not.toHaveBeenCalled()
     expect(host.calls.mutate).not.toHaveBeenCalled()
   })
@@ -153,6 +153,61 @@ describe('adding', () => {
   })
 })
 
+describe('an endpoint without a key', () => {
+  const saved = (host: Host) => vi.waitFor(() => { expect(host.store.getSnapshot().form).toBeUndefined() })
+
+  it('stores a custom server as keyless, and never gives it a key held under the same name', async () => {
+    const host = await mount({ keys: ['LOCAL_API_KEY'] })
+    await host.open()
+    await fillCompatible(host)
+    host.actions.change({ key: ' ' })
+    host.actions.save()
+    await saved(host)
+    expect(host.calls.setKey).not.toHaveBeenCalled()
+    expect(host.profiles['local']).toMatchObject({ keyless: true })
+    expect(host.profiles['local']).not.toHaveProperty('apiKeyEnv')
+  })
+
+  it('stays keyless when edited, and stops being so once a key is entered', async () => {
+    const { apiKeyEnv: _named, ...rest } = LOCAL
+    const host = await mount({ profiles: { local: { ...rest, keyless: true } }, defaultModel: { provider: 'local', model: 'local-1' } })
+    await host.open()
+    host.actions.edit(host.store.getSnapshot().endpoints[0]!)
+    host.actions.change({ name: 'Renamed' })
+    host.actions.save()
+    await saved(host)
+    expect(host.profiles['local']).toEqual({ ...rest, keyless: true, displayName: 'Renamed' })
+
+    host.actions.edit(host.store.getSnapshot().endpoints[0]!)
+    host.actions.change({ key: 'sk-1' })
+    host.actions.save()
+    await saved(host)
+    expect(host.calls.setKey).toHaveBeenCalledWith('LOCAL_API_KEY', 'sk-1')
+    expect(host.profiles['local']).toMatchObject({ keyless: false, apiKeyEnv: 'LOCAL_API_KEY' })
+  })
+
+  it.each([
+    ['', 'sk-1', { keyless: false, apiKeyEnv: 'LOCAL_API_KEY' }, undefined],
+    ['sk-1', '', { keyless: true }, 'apiKeyEnv'],
+  ])('never stores both sign-ins when the key changes from "%s" to "%s" after a half-finished save', async (first, second, expected, absent) => {
+    const host = await mount()
+    await host.open()
+    await fillCompatible(host)
+    host.actions.change({ key: first })
+    const accept = host.calls.mutate.getMockImplementation()!
+    host.calls.mutate.mockImplementation((ns, ...rest) =>
+      ns === 'agent-default-model' ? Promise.resolve(refuse('settings/rejected', 'disk full') as never) : accept(ns, ...rest))
+    host.actions.save()
+    await vi.waitFor(() => { expect(host.store.getSnapshot().form?.failure).toEqual({ message: 'disk full' }) })
+    host.calls.mutate.mockImplementation(accept)
+    host.actions.change({ key: second })
+    host.actions.save()
+    await saved(host)
+    expect(host.profiles['local']).toMatchObject(expected)
+    if (absent !== undefined) expect(host.profiles['local']).not.toHaveProperty(absent)
+  })
+})
+
 describe('adding an offered service', () => {
   const service = (host: Host, id: string) => host.store.getSnapshot().offers.find(offer => offer.id === id)!.service
   const choose = async (host: Host, id: string): Promise<void> => {
@@ -177,9 +232,10 @@ describe('adding an offered service', () => {
     host.actions.toggleModel('by-hand')
     host.actions.save()
     await saved(host)
-    expect(host.calls.setKey).toHaveBeenCalledWith('OLLAMA_API_KEY', 'none')
+    expect(host.calls.setKey).not.toHaveBeenCalled()
+    expect(host.profiles['ollama']).not.toHaveProperty('apiKeyEnv')
     expect(host.profiles['ollama']).toMatchObject({
-      apiKeyEnv: 'OLLAMA_API_KEY', displayName: 'Ollama', compat: OFFERS.ollama.compat,
+      keyless: true, displayName: 'Ollama', compat: OFFERS.ollama.compat,
       models: [{ id: 'local-1', contextWindow: 32_768 }, { id: 'vendor/gpt-x', contextWindow: 32_768 }, { id: 'by-hand', contextWindow: 32_768 }],
     })
   })
@@ -192,7 +248,7 @@ describe('adding an offered service', () => {
     host.actions.save()
     await saved(host)
     expect(host.profiles['ollama']).toEqual(LOCAL)
-    expect(host.profiles['ollama-2']).toMatchObject({ baseURL: 'http://10.0.0.2:11434/v1', apiKeyEnv: 'OLLAMA_2_API_KEY' })
+    expect(host.profiles['ollama-2']).toMatchObject({ baseURL: 'http://10.0.0.2:11434/v1', keyless: true })
   })
 
   it('keeps a key already held under the same name', async () => {
@@ -202,6 +258,8 @@ describe('adding an offered service', () => {
     host.actions.save()
     await saved(host)
     expect(host.calls.setKey).not.toHaveBeenCalled()
+    expect(host.profiles['ollama']).toMatchObject({ apiKeyEnv: 'OLLAMA_API_KEY' })
+    expect(host.profiles['ollama']).not.toHaveProperty('keyless')
   })
 
   it('replaces what it filled in when the service changes, and keeps a name the user typed', async () => {

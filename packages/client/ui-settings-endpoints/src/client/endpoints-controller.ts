@@ -13,7 +13,7 @@ import {
   AUXILIARY_NS, DEFAULT_MODEL_NS, ENDPOINTS_NS, HOSTED_SERVICES, UNKNOWN_CONTEXT_WINDOW,
   auxiliaryModelEdits, compatFor, defaultModelEdits, describeModels, endpointEdits, hostOf, keyRefFor, normalizeBaseURL, offersOf,
   problemsOf, routeIdFor, serviceOf,
-  type EndpointDraft, type EndpointModel, type EndpointOffer, type EndpointProblem, type EndpointService,
+  type EndpointDraft, type EndpointModel, type EndpointOffer, type EndpointProblem, type EndpointService, type EndpointSignIn,
 } from './endpoint.ts'
 
 /** One saved endpoint. */
@@ -25,6 +25,8 @@ export interface EndpointRow {
   readonly models: readonly EndpointModel[]
   /** Credential reference the endpoint names, when it names one. */
   readonly keyRef: string | undefined
+  /** Whether requests are sent without a key. */
+  readonly keyless: boolean
   /** State of that reference; absent when it could not be read. */
   readonly key: CredentialInfo | undefined
   /** Whether the user's own settings hold the whole endpoint, so removing it is possible. */
@@ -170,13 +172,14 @@ function keepsSignIn(editing: EndpointRow | undefined): boolean {
   return editing !== undefined && (editing.keyRef === undefined || editing.key?.configured !== false)
 }
 
-/** Whether the form may be sent or saved with an empty key. */
-function keyOptional({ editing, offer }: EndpointForm): boolean {
-  return keepsSignIn(editing) || offer?.keyless === true
+/**
+ * Whether the form may be sent or saved with an empty key. Only the user knows whether a server they entered
+ * themselves needs one; a named service says so in its offer.
+ */
+function keyOptional({ draft: { service }, editing, offer }: EndpointForm): boolean {
+  if (editing !== undefined) return keepsSignIn(editing) || offer?.keyless === true
+  return offer === undefined ? service.kind === 'compatible' : offer.keyless === true
 }
-
-/** Stored for a server that needs no key, because the client libraries refuse to send a request without one. */
-const NO_KEY = 'none'
 
 /** Owns the page snapshot and every Host call behind it. */
 export class EndpointsController {
@@ -241,6 +244,7 @@ export class EndpointsController {
         // The user layer omits the defaults that the resolved profile fills in.
         models: modelsOf(memberOf(memberOf(owned, entry.provider), 'models') ?? memberOf(profile, 'models')),
         keyRef,
+        keyless: memberOf(profile, 'keyless') === true,
         key: keyRef === undefined ? undefined : keys[keyRef],
         removable: memberOf(owned, entry.provider) !== undefined && memberOf(inherited, entry.provider) === undefined,
         error: entry.error,
@@ -431,8 +435,8 @@ export class EndpointsController {
   }
 
   /**
-   * Store the key, then the endpoint, then the default model. The key goes
-   * first so that a new endpoint never becomes selectable without one, and
+   * Store the key, then the endpoint, then the default model. A typed key goes
+   * first so that the endpoint never becomes selectable without it, and
    * every step may be repeated after a later one fails.
    */
   private async commit(draft: EndpointDraft, form: EndpointForm): Promise<EndpointForm['failure']> {
@@ -445,15 +449,11 @@ export class EndpointsController {
       : routeIdFor(draft.name.trim() || hostOf(draft.baseURL), directory.value.map(entry => entry.provider)))
     const keyRef = editing?.keyRef ?? keyRefFor(id)
     const key = draft.key.trim()
-    // Naming a reference that holds no key would replace the sign-in the endpoint has.
-    const recordedRef = editing !== undefined && key === '' ? editing.keyRef : keyRef
-    // Only a new keyless endpoint gets here without a typed key. A key that its reference may already hold is not replaced.
-    const placeholder = editing === undefined && key === '' && (await this.describeKeys([keyRef]))[keyRef]?.configured === false
-    if (key !== '' || placeholder) {
-      const stored = await this.ctx.remote.credentials.set(keyRef, placeholder ? NO_KEY : key)
+    if (key !== '') {
+      const stored = await this.ctx.remote.credentials.set(keyRef, key)
       if (!stored.ok) return { message: stored.error.message }
     }
-    const written = await this.ctx.remote.settings.mutate(ENDPOINTS_NS, endpointEdits(id, draft, recordedRef, {
+    const written = await this.ctx.remote.settings.mutate(ENDPOINTS_NS, endpointEdits(id, draft, await this.signInOf(form, keyRef), {
       contextWindow: offer?.contextWindow ?? UNKNOWN_CONTEXT_WINDOW,
       compat: editing === undefined ? compatFor(draft.service, offer) : undefined,
     }), form.revision)
@@ -467,6 +467,16 @@ export class EndpointsController {
     this.changeForm(() => ({ storedId: id, revision: written.value.revision }))
     if (draft.defaultModel === '') return undefined
     return await this.writeDefault(id, draft.defaultModel)
+  }
+
+  /** The sign-in to record for a save; undefined keeps the one the endpoint has. */
+  private async signInOf({ draft, editing, offer, storedId }: EndpointForm, keyRef: string): Promise<EndpointSignIn | undefined> {
+    // An earlier, half-finished save of a new endpoint may have recorded that it needs no key.
+    if (draft.key.trim() !== '') return { keyRef, wasKeyless: editing?.keyless ?? storedId !== undefined }
+    if (editing !== undefined) return undefined
+    // A named service uses a key that its reference may already hold. A server the user entered never gets one unasked.
+    const held = offer !== undefined && (await this.describeKeys([keyRef]))[keyRef]?.configured !== false
+    return held ? { keyRef, wasKeyless: storedId !== undefined } : 'keyless'
   }
 
   private async writeDefault(provider: string, model: string): Promise<{ readonly message: string } | undefined> {

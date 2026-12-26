@@ -36,7 +36,7 @@ import type {
   PiAiReasoningEfforts,
   RouteCatalog,
 } from './catalog.ts'
-import { buildProvider, supportedProtocols } from './provider.ts'
+import { buildProvider, keyHeaderOf, supportedProtocols } from './provider.ts'
 
 /** Default maximum idle interval while an adapter stream read is outstanding. */
 export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 300_000
@@ -103,6 +103,11 @@ export type {
 export interface PiAiProviderProfile {
   /** Credential reference (environment-variable name) resolved per request through `ctx.credentials`. */
   apiKeyEnv?: string
+  /**
+   * Send no API key, for a server that needs none. Unlike a profile that only omits `apiKeyEnv`, this one never
+   * uses a stored sign-in or a key from the environment. Excludes `apiKeyEnv`.
+   */
+  keyless?: boolean
   /** Name shown by configuration surfaces; defaults to the route key. */
   displayName?: string
   /**
@@ -373,6 +378,7 @@ const modelOverride: z<PiAiModelOverride> = z.object(modelFields)
 
 const profile = z.object({
   apiKeyEnv: z.string().role('credential-ref'),
+  keyless: z.boolean(),
   displayName: z.string(),
   api: z.union(supportedProtocols()),
   baseURL: z.string(),
@@ -478,6 +484,20 @@ function assertValidHeaders(provider: string, headers: Readonly<Record<string, s
   }
 }
 
+/** Reject a keyless route that names a key, or whose protocol client cannot leave the key out. */
+function assertKeyless(provider: string, source: PiAiProviderProfile, models: RouteCatalog['models']): void {
+  if (source.apiKeyEnv !== undefined) {
+    throw new PiAiCatalogError(`llm-pi-ai: provider "${provider}" sets both keyless and apiKeyEnv; remove one of them`)
+  }
+  const refused = models.find(model => keyHeaderOf(model.api) === undefined)
+  if (refused !== undefined) {
+    throw new PiAiCatalogError(
+      `llm-pi-ai: provider "${provider}" cannot be keyless, because the client for api "${refused.api}"`
+      + ` (model "${refused.id}") always sends a key; name one with apiKeyEnv`,
+    )
+  }
+}
+
 /**
  * Resolve scalar defaults and materialize each route's serviceable models.
  * Deferred catalog validation retains diagnostics without deleting configured
@@ -577,13 +597,14 @@ export function resolveProfiles(
         defaultMaxTokens: source.defaultMaxTokens ?? DEFAULT_MAX_TOKENS,
       }, validation)
       catalogError = catalog.modelErrors.values().next().value
+      if (source.keyless === true) assertKeyless(provider, source, catalog.models)
       piProvider = buildProvider({
         provider,
         displayName,
         ...source.api === undefined ? {} : { api: source.api },
         ...source.baseURL === undefined ? {} : { baseURL: source.baseURL },
         models: catalog.models,
-        namesCredential: source.apiKeyEnv !== undefined,
+        namesCredential: source.apiKeyEnv !== undefined || source.keyless === true,
       })
     } catch (error) {
       if (validation === 'strict' || !(error instanceof PiAiCatalogError)) throw error

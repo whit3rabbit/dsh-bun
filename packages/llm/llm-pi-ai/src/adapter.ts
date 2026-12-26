@@ -51,6 +51,7 @@ import { conversationUpdates, createModels, getSupportedThinkingLevels } from '.
 import { toStreamChunks } from './stream.ts'
 import { withOutputRoom } from './output-room.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
+import { keyHeaderOf } from './provider.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
 import type { PiAiRequestHeaderContext, PiAiToolParametersContext } from './types.ts'
 
@@ -238,6 +239,17 @@ function requestHeaderDiagnostic(error: unknown): string {
   return error instanceof Error
     ? error.message
     : 'the contributing plugin threw a non-Error value; throw an Error with a safe diagnostic'
+}
+
+/** Given to pi-ai for a keyless route, because it refuses a call without a key. {@link withoutKeyHeader} keeps it off the wire. */
+const UNUSED_KEY = 'unused'
+
+/** Remove the header that would carry {@link UNUSED_KEY}, unless the deployment or a plugin supplied that header itself. */
+function withoutKeyHeader(headers: Record<string, string>, api: string): Record<string, string | null> {
+  const name = keyHeaderOf(api)
+  // Configuration already refuses such a route; sending the placeholder would only hide a mistake here.
+  if (name === undefined) throw new LlmError(`pi-ai protocol "${api}" cannot omit its API key`, 'INVALID_REQUEST')
+  return Object.hasOwn(headers, name) ? headers : { ...headers, [name]: null }
 }
 
 /** Prepare request-owned headers without allowing contributors to replace attribution. */
@@ -483,7 +495,7 @@ export class PiAiAdapter extends LlmAdapter {
       model,
       options.reasoningEffort ?? profile.reasoning,
     )
-    const apiKey = await this.config.resolveApiKey(options.provider, profile)
+    const apiKey = profile.keyless === true ? UNUSED_KEY : await this.config.resolveApiKey(options.provider, profile)
 
     const consumer = new AbortController()
     const upstream = options.signal === undefined
@@ -523,6 +535,7 @@ export class PiAiAdapter extends LlmAdapter {
       // The last response decides: pi-ai reports each one, and a call it
       // resends ends on the response to the request it sent last.
       let lastResponse: ProviderResponse | undefined
+      const headers = requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders)
       const events = snapshot.models.streamSimple(withOutputRoom(model, context, request), context, {
         ...profileOptions(profile, reasoning, apiKey),
         onResponse: (response) => { lastResponse = response },
@@ -530,7 +543,7 @@ export class PiAiAdapter extends LlmAdapter {
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
         signal: watchdog.signal,
-        headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
+        headers: profile.keyless === true ? withoutKeyHeader(headers, model.api) : headers,
       })
       const chunks = toStreamChunks(events, model.contextWindow, options.signal, model.id, digest, () => lastResponse)
       const iterator = chunks[Symbol.asyncIterator]()

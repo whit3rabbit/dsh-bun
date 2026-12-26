@@ -113,7 +113,7 @@ describe('parseTokens', () => {
 describe('settings edits', () => {
   it('stores a declared endpoint field by field, named after its host', () => {
     const draft = { ...compatible, models: [{ id: 'llama', maxTokens: undefined, compat: { supportsStore: false } }] }
-    expect(endpointEdits('local', draft as never, 'LOCAL_API_KEY', { contextWindow: UNKNOWN_CONTEXT_WINDOW })).toEqual([
+    expect(endpointEdits('local', draft as never, { keyRef: 'LOCAL_API_KEY', wasKeyless: false }, { contextWindow: UNKNOWN_CONTEXT_WINDOW })).toEqual([
       { op: 'set', path: ['providers', 'local', 'apiKeyEnv'], value: 'LOCAL_API_KEY' },
       { op: 'set', path: ['providers', 'local', 'api'], value: 'openai-completions' },
       { op: 'set', path: ['providers', 'local', 'baseURL'], value: 'http://localhost:11434/v1' },
@@ -130,13 +130,13 @@ describe('settings edits', () => {
   })
 
   it('leaves a hosted service to its installed address, name, and catalog', () => {
-    expect(endpointEdits('openai', hosted, 'OPENAI_API_KEY', { contextWindow: UNKNOWN_CONTEXT_WINDOW })).toEqual([
+    expect(endpointEdits('openai', hosted, { keyRef: 'OPENAI_API_KEY', wasKeyless: false }, { contextWindow: UNKNOWN_CONTEXT_WINDOW })).toEqual([
       { op: 'set', path: ['providers', 'openai', 'apiKeyEnv'], value: 'OPENAI_API_KEY' },
       { op: 'unset', path: ['providers', 'openai', 'baseURL'] },
       { op: 'unset', path: ['providers', 'openai', 'displayName'] },
       { op: 'unset', path: ['providers', 'openai', 'models'] },
     ])
-    expect(endpointEdits('openai', { ...hosted, models: [{ id: 'gpt' }] }, 'K', { contextWindow: UNKNOWN_CONTEXT_WINDOW }).at(-1)).toMatchObject({ value: [{ id: 'gpt' }] })
+    expect(endpointEdits('openai', { ...hosted, models: [{ id: 'gpt' }] }, { keyRef: 'K', wasKeyless: false }, { contextWindow: UNKNOWN_CONTEXT_WINDOW }).at(-1)).toMatchObject({ value: [{ id: 'gpt' }] })
   })
 
   it('clears the previous model\'s reasoning effort with the default', () => {

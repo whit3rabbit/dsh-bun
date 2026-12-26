@@ -89,6 +89,7 @@ function addressHint(service: EndpointService): EndpointsKey {
 
 /** What an empty key field means for the open form. */
 function keyHintOf({ draft, editing, offer }: FormState): EndpointsKey {
+  if (editing?.keyless === true) return 'keyKeyless'
   if (editing !== undefined && editing.keyRef === undefined) return 'keyNone'
   if (editing?.key?.configured === true) return 'keyStored'
   if (offer?.keyless === true) return 'keyHintOptional'

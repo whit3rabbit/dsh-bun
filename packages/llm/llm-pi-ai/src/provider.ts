@@ -26,6 +26,25 @@ const PROTOCOLS: Readonly<Record<string, () => ProviderStreams>> = {
 }
 
 /**
+ * The header each protocol's client puts the API key in, for the clients that can be told to leave it out.
+ * The Gemini client always sends its key, so it is absent and cannot serve a keyless route.
+ */
+const KEY_HEADERS: Readonly<Record<string, string>> = {
+  'openai-completions': 'authorization',
+  'openai-responses': 'authorization',
+  'anthropic-messages': 'x-api-key',
+}
+
+/**
+ * The header to remove so that a request carries no API key.
+ * @param api - wire protocol of the model.
+ * @returns the header name, or undefined when the protocol's client cannot omit its key.
+ */
+export function keyHeaderOf(api: string): string | undefined {
+  return Object.hasOwn(KEY_HEADERS, api) ? KEY_HEADERS[api] : undefined
+}
+
+/**
  * Every wire protocol a configured route may name, most-reached first. The
  * order is the table's and therefore stable; a configuration surface offering
  * a choice presents the first as its default, which is why the protocol a
@@ -65,11 +84,11 @@ export interface ProviderSpec {
   /** The route's materialized models, in configuration order. */
   models: readonly Model<Api>[]
   /**
-   * Whether the profile names a credential, which it does through `apiKeyEnv`
-   * alone: configuration carries the reference, never the secret. Only that
-   * decides whether {@link routeAuth} adds the harness's own api-key method to
-   * a catalog provider that offers none; the key itself still arrives per
-   * request, never at construction.
+   * Whether requests give pi-ai an explicit key: the one `apiKeyEnv` refers to,
+   * or the placeholder of a `keyless` profile. Configuration carries the
+   * reference, never the secret. Only that decides whether {@link routeAuth}
+   * adds the harness's own api-key method to a catalog provider that offers
+   * none; the key itself still arrives per request, never at construction.
    */
   namesCredential: boolean
 }
