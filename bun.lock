@@ -3727,7 +3727,7 @@
     },
     "packages/client/ui-settings-endpoints": {
       "name": "@deepseek-ai/dsh-client-ui-settings-endpoints",
-      "version": "0.3.0-rc.4",
+      "version": "0.4.0-rc.1",
       "devDependencies": {
         "@deepseek-ai/cordis": "workspace:~",
         "@deepseek-ai/dsh-api-remotes": "workspace:*",
@@ -14224,7 +14224,7 @@
     },
     "packages/web/web-search-keyless": {
       "name": "@deepseek-ai/dsh-web-search-keyless",
-      "version": "0.3.0-rc.4",
+      "version": "0.4.0-rc.1",
       "dependencies": {
         "@deepseek-ai/schemastery": "workspace:~",
       },
