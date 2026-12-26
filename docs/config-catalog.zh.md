@@ -559,10 +559,12 @@ export type Config = LocalConfig
 ```ts config-catalog
 /** Configuration after defaults. Volatile fields change without a restart. */
 export interface ResolvedConfig {
-  /** Browser to start. The usual install locations are searched when it is absent. */
-  executablePath?: string
+  /** Browser to start. The usual install locations are searched when it is empty. */
+  executablePath: Volatile<string>
   /** Run without a window. */
-  headless: boolean
+  headless: Volatile<boolean>
+  /** Debugging address of a running browser on this computer, used instead of starting one. One Session at a time can use it. */
+  cdpEndpoint: Volatile<string>
   /** Turn off Chromium's own sandbox. Only for containers that already isolate the browser. */
   disableChromiumSandbox: boolean
   /** Refuse every site that is not on this computer. */
@@ -573,6 +575,8 @@ export interface ResolvedConfig {
   allowedOrigins: Volatile<string[]>
   /** Origins, host names, or `*.` patterns the agent may never open. */
   blockedOrigins: Volatile<string[]>
+  /** Show web pages and documents in the sidebar when the agent writes them. */
+  openWrittenPages: Volatile<boolean>
   /** More host names that lead to the harness, beside those given on its command line. */
   harnessHosts: string[]
   /** Width of a new tab's page area, in CSS pixels. */
@@ -595,6 +599,10 @@ export interface ResolvedConfig {
   maxNetworkEntries: number
   /** Longest text one tool call returns, in characters. */
   maxOutputChars: number
+  /** Most bytes one call may give to a page. */
+  maxUploadBytes: number
+  /** JPEG quality of the live view, 1 to 100. */
+  screencastQuality: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-browser-cdp -->
@@ -6757,7 +6765,7 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-approval` | — | [`packages/client/ui-approval/src/index.ts`](../packages/client/ui-approval/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-attachment` | — | [`packages/client/ui-attachment/src/index.ts`](../packages/client/ui-attachment/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-brand-official` | — | [`packages/client/ui-brand-official/src/index.ts`](../packages/client/ui-brand-official/src/index.ts) |
-| `@deepseek-ai/dsh-client-ui-browser-cdp` | — | [`packages/experimental/client-ui-browser-cdp/src/index.ts`](../packages/experimental/client-ui-browser-cdp/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-browser-cdp` | `browserCdp` | [`packages/experimental/client-ui-browser-cdp/src/index.ts`](../packages/experimental/client-ui-browser-cdp/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-chat` | — | [`packages/client/ui-chat/src/index.ts`](../packages/client/ui-chat/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-code-viewer` | — | [`packages/client/ui-code-viewer/src/index.ts`](../packages/client/ui-code-viewer/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-commands` | — | [`packages/client/ui-commands/src/index.ts`](../packages/client/ui-commands/src/index.ts) |

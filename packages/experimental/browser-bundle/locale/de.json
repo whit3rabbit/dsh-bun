@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Browser",
-    "description": "Lässt den Agenten Webseiten in einem auf diesem Computer installierten Chrome-, Edge- oder Chromium-Browser öffnen und bedienen. Zunächst sind nur Websites auf Ihrem Computer erlaubt; vor jeder anderen Website fragt er nach. Jede Sitzung erhält einen neuen Browser ohne Ihre Anmeldungen."
+    "description": "Lässt den Agenten Webseiten in einem auf diesem Computer installierten Chrome-, Edge- oder Chromium-Browser öffnen und bedienen. Er öffnet nur Websites auf Ihrem Computer, bis Sie „Nur lokal“ in den Einstellungen ausschalten; danach fragt er vor jeder anderen Website nach. Jede Sitzung erhält einen neuen Browser ohne Ihre Anmeldungen."
   }
 }

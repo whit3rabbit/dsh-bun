@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Navigateur",
-    "description": "Permet à l'agent d'ouvrir et d'utiliser des pages web dans un navigateur Chrome, Edge ou Chromium installé sur cet ordinateur. Il commence par les sites de votre ordinateur et demande votre accord avant d'en ouvrir un autre. Chaque session reçoit un navigateur neuf, sans vos connexions."
+    "description": "Permet à l'agent d'ouvrir et d'utiliser des pages web dans un navigateur Chrome, Edge ou Chromium installé sur cet ordinateur. Il n'ouvre que les sites de votre ordinateur tant que « Local uniquement » est activé dans ses réglages ; ensuite, il demande votre accord avant d'en ouvrir un autre. Chaque session reçoit un navigateur neuf, sans vos connexions."
   }
 }

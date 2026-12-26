@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Browser",
-    "description": "Lets the agent open and operate web pages in a Chrome, Edge, or Chromium browser installed on this computer. It starts with sites on your computer, and asks before it opens any other site. Each session gets a fresh browser without your sign-ins."
+    "description": "Lets the agent open and operate web pages in a Chrome, Edge, or Chromium browser installed on this computer. It opens only sites on your computer until you turn off “Local only” in its settings, and then asks before it opens any other site. Each session gets a fresh browser without your sign-ins."
   }
 }

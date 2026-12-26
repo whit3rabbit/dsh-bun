@@ -74,6 +74,40 @@
       }
     },
     {
+      "name": "browser_batch",
+      "description": "Run up to 20 browser tool calls in order and stop at the first one that fails. Use it when no step depends on what an earlier one returns. Coordinates in every step refer to the last screenshot taken before the batch.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tool": {
+                  "type": "string",
+                  "description": "Name of a browser tool, except browser_batch."
+                },
+                "arguments": {
+                  "type": "object",
+                  "description": "Arguments of that tool.",
+                  "additionalProperties": true
+                }
+              },
+              "required": [
+                "tool",
+                "arguments"
+              ]
+            }
+          }
+        },
+        "required": [
+          "steps"
+        ]
+      }
+    },
+    {
       "name": "browser_computer",
       "description": "Use the mouse and keyboard on a page, or take a screenshot. Prefer refs over coordinates. Coordinates are pixels of the last screenshot of the tab, or CSS pixels when there is none.",
       "parameters": {
@@ -198,6 +232,35 @@
         },
         "required": [
           "tabId"
+        ]
+      }
+    },
+    {
+      "name": "browser_file_upload",
+      "description": "Choose files from the working directory in a file field of a page. The page can read them at once, so use it only for files the user means for that site.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "description": "Tab id from browser_tabs or browser_navigate."
+          },
+          "ref": {
+            "type": "string",
+            "description": "The file field."
+          },
+          "paths": {
+            "type": "array",
+            "description": "Files inside the working directory, absolute or relative to it.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "tabId",
+          "ref",
+          "paths"
         ]
       }
     },

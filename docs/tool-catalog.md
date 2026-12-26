@@ -20,7 +20,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-plugin-manager` | `plugin_manager` | `ctx.tools`, `ctx.pluginManager`, `ctx.sandboxPolicy` | `tool/call`, `tool/result`, `user/message` | - | - |
 | `@deepseek-ai/dsh-plugin-market` | `plugin_market` | `ctx.tools`, `ctx.pluginMarket` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-mcp-resources` | `list_mcp_resource_templates`, `list_mcp_resources`, `read_mcp_resource` | `ctx.tools`, `ctx.mcpResources` | `tool/call`, `tool/result` | - | - |
-| `@deepseek-ai/dsh-browser-cdp` | `browser_computer`, `browser_console`, `browser_find`, `browser_form_input`, `browser_get_page_text`, `browser_javascript`, `browser_navigate`, `browser_network`, `browser_read_page`, `browser_request_access`, `browser_resize`, `browser_tabs` | `ctx.browserUse`, `ctx.agents`, `ctx.tools`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | - |
+| `@deepseek-ai/dsh-browser-cdp` | `browser_batch`, `browser_computer`, `browser_console`, `browser_file_upload`, `browser_find`, `browser_form_input`, `browser_get_page_text`, `browser_javascript`, `browser_navigate`, `browser_network`, `browser_read_page`, `browser_request_access`, `browser_resize`, `browser_tabs` | `ctx.browserUse`, `ctx.agents`, `ctx.tools`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-experimental-browser-use-stagehand-native` | `stagehand_act`, `stagehand_extract`, `stagehand_navigate`, `stagehand_observe`, `stagehand_screenshot`, `stagehand_tabs` | `ctx.browserUse`, `ctx.agents`, `ctx.tools`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-ask-user` | `ask_user_question` | `ctx.tools`, `ctx.userQuestions` | `tool/call`, `tool/result after an answer or timeout`, `late user/message` | - | ask_user_question keeps the original blocking behavior by default; set `mode: timed` to opt into a foreground timeout and pending result while the question remains answerable. In timed mode, `timeout: -1` keeps that call blocking indefinitely. |
 | `@deepseek-ai/dsh-tool-registry-ptc` | `run_code` | `ctx.workingDirectory (Agent executions)`, `ctx.tools`, `ctx.ptcRuntime`, `ctx.systemPrompt` | `tool/call`, `one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call`, `tool/result` | - | A PTC root registry exposes only run_code to the model and declares the other tools its scope offers in a generated TypeScript SDK. Program bindings enter the shared guarded tool pipeline in submission order; concurrency-safe bodies overlap up to maxParallelSubCalls, and nested results remain linked to the outer program. The resolved timeout and maxSubCallsPerMinute set the total call allowance; exceeding it terminates the program. |
@@ -507,6 +507,45 @@ Source: [`packages/mcp/mcp-resources/src/tools.ts`](../packages/mcp/mcp-resource
 
 ## `@deepseek-ai/dsh-browser-cdp`
 
+### `browser_batch`
+
+Run up to 20 browser tool calls in order and stop at the first one that fails. Use it when no step depends on what an earlier one returns. Coordinates in every step refer to the last screenshot taken before the batch.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tool": {
+            "type": "string",
+            "description": "Name of a browser tool, except browser_batch."
+          },
+          "arguments": {
+            "type": "object",
+            "description": "Arguments of that tool.",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "tool",
+          "arguments"
+        ]
+      }
+    }
+  },
+  "required": [
+    "steps"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
 ### `browser_computer`
 
 Use the mouse and keyboard on a page, or take a screenshot. Prefer refs over coordinates. Coordinates are pixels of the last screenshot of the tab, or CSS pixels when there is none.
@@ -639,6 +678,40 @@ Read console messages and script errors of a tab, newest last.
   },
   "required": [
     "tabId"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_file_upload`
+
+Choose files from the working directory in a file field of a page. The page can read them at once, so use it only for files the user means for that site.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "ref": {
+      "type": "string",
+      "description": "The file field."
+    },
+    "paths": {
+      "type": "array",
+      "description": "Files inside the working directory, absolute or relative to it.",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "tabId",
+    "ref",
+    "paths"
   ]
 }
 ```

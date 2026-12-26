@@ -2845,6 +2845,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-ui-agent-preset AgentPresetLabel id \'agent-preset\'',
       'client-ui-sidebar-terminal AgentTerminalOpener id \'agent-terminals\'',
+      'client-ui-browser-cdp BrowserOpener id \'agent-browser\'',
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.session.header.actions\', () => ctx.slots.register(\n      { name: \'conversation.session.header.actions\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
@@ -4990,6 +4991,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'main\' (client-ui-plugin-manager), so it exists while that entry is mounted',
     occupants: [
+      'client-ui-browser-cdp BrowserSettings',
       'experimental-client-ui-forge HostSettings',
       'client-ui-worktree WorktreeSettings',
       'experimental-inspector InspectorSettingsPage key \'@deepseek-ai/dsh-experimental-inspector-profile#experimental-inspector\'',
@@ -7035,6 +7037,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-sidebar-right GuideBody',
       'client-ui-sidebar-terminal LazyTerminalBody',
       'client-ui-subagent SidebarChatTab',
+      'client-ui-browser-cdp BrowserPanel',
       'experimental-client-ui-forge ChangesTab',
       'experimental-client-ui-forge ReviewTabBody',
       'client-ui-sidechat SidechatTab',
@@ -7100,6 +7103,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-sidebar-files FilesTitle',
       'client-ui-sidebar-right GuideTitle',
       'client-ui-sidebar-terminal TerminalTitle',
+      'client-ui-browser-cdp BrowserTitle',
       'experimental-client-ui-forge ChangesTabTitle',
       'experimental-client-ui-forge ReviewTabTitle',
       'client-ui-sidechat SidechatTitle',
