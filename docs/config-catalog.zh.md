@@ -547,6 +547,66 @@ export type Config = LocalConfig
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-bash-sandbox -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-browser-cdp -->
+<a id="deepseek-aidsh-browser-cdp"></a>
+
+## `@deepseek-ai/dsh-browser-cdp`
+
+- `inject`: `browserUse` · `agents` · `tools` · `systemPrompt`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/experimental/browser-cdp/src/config.ts`](../packages/experimental/browser-cdp/src/config.ts)
+
+```ts config-catalog
+/** Configuration after defaults. Volatile fields change without a restart. */
+export interface ResolvedConfig {
+  /** Browser to start. The usual install locations are searched when it is empty. */
+  executablePath: Volatile<string>
+  /** Run without a window. */
+  headless: Volatile<boolean>
+  /** Debugging address of a running browser on this computer, used instead of starting one. One Session at a time can use it. */
+  cdpEndpoint: Volatile<string>
+  /** Turn off Chromium's own sandbox. Only for containers that already isolate the browser. */
+  disableChromiumSandbox: boolean
+  /** Refuse every site that is not on this computer. */
+  localOnly: Volatile<boolean>
+  /** Open sites on this computer without asking. */
+  allowLoopbackWithoutPrompt: Volatile<boolean>
+  /** Origins the agent may always open. */
+  allowedOrigins: Volatile<string[]>
+  /** Origins, host names, or `*.` patterns the agent may never open. */
+  blockedOrigins: Volatile<string[]>
+  /** Show web pages and documents in the sidebar when the agent writes them. */
+  openWrittenPages: Volatile<boolean>
+  /** More host names that lead to the harness, beside those given on its command line. */
+  harnessHosts: string[]
+  /** Width of a new tab's page area, in CSS pixels. */
+  viewportWidth: number
+  /** Height of a new tab's page area, in CSS pixels. */
+  viewportHeight: number
+  /** Most tabs one browser may have, popups included. */
+  maxTabs: number
+  /** Longest wait for a page before the tool returns what is there. */
+  navigationTimeoutMs: number
+  /** Deadline of one browser command, of startup, and of one connection. */
+  operationTimeoutMs: number
+  /** Time a closing browser gets before it is killed. */
+  shutdownGraceMs: number
+  /** How long a site request waits for the user. */
+  approvalTimeoutMs: number
+  /** Console messages kept per tab. */
+  maxConsoleEntries: number
+  /** Requests kept per tab. */
+  maxNetworkEntries: number
+  /** Longest text one tool call returns, in characters. */
+  maxOutputChars: number
+  /** Most bytes one call may give to a page. */
+  maxUploadBytes: number
+  /** JPEG quality of the live view, 1 to 100. */
+  screencastQuality: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-browser-cdp -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-cli-account -->
 <a id="deepseek-aidsh-cli-account"></a>
 
@@ -6776,6 +6836,7 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-approval` | — | [`packages/client/ui-approval/src/index.ts`](../packages/client/ui-approval/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-attachment` | — | [`packages/client/ui-attachment/src/index.ts`](../packages/client/ui-attachment/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-brand-official` | — | [`packages/client/ui-brand-official/src/index.ts`](../packages/client/ui-brand-official/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-browser-cdp` | `browserCdp` | [`packages/experimental/client-ui-browser-cdp/src/index.ts`](../packages/experimental/client-ui-browser-cdp/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-chat` | — | [`packages/client/ui-chat/src/index.ts`](../packages/client/ui-chat/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-code-viewer` | — | [`packages/client/ui-code-viewer/src/index.ts`](../packages/client/ui-code-viewer/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-commands` | — | [`packages/client/ui-commands/src/index.ts`](../packages/client/ui-commands/src/index.ts) |
@@ -6938,6 +6999,7 @@ export interface Config {
 | `@deepseek-ai/dsh-atomic-write` | — | [`packages/util/atomic-write/src/index.ts`](../packages/util/atomic-write/src/index.ts) |
 | `@deepseek-ai/dsh-base` | — | [`packages/bundle/base/src/index.ts`](../packages/bundle/base/src/index.ts) |
 | `@deepseek-ai/dsh-brand` | — | [`packages/util/brand/src/index.ts`](../packages/util/brand/src/index.ts) |
+| `@deepseek-ai/dsh-browser-bundle` | — | [`packages/experimental/browser-bundle/src/index.ts`](../packages/experimental/browser-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-chunked-list` | — | [`packages/util/chunked-list/src/index.ts`](../packages/util/chunked-list/src/index.ts) |
 | `@deepseek-ai/dsh-client-store` | — | [`packages/client/store/src/index.ts`](../packages/client/store/src/index.ts) |
 | `@deepseek-ai/dsh-client-test-runtime` | — | [`packages/test-support/client-runtime/src/index.ts`](../packages/test-support/client-runtime/src/index.ts) |
@@ -6978,6 +7040,7 @@ export interface Config {
 | `@deepseek-ai/dsh-package-manifest` | — | [`packages/util/package-manifest/src/index.ts`](../packages/util/package-manifest/src/index.ts) |
 | `@deepseek-ai/dsh-plugin-detail` | — | [`packages/util/plugin-detail/src/index.ts`](../packages/util/plugin-detail/src/index.ts) |
 | `@deepseek-ai/dsh-plugin-market-index` | — | [`packages/util/plugin-market-index/src/index.ts`](../packages/util/plugin-market-index/src/index.ts) |
+| `@deepseek-ai/dsh-public-address` | — | [`packages/util/public-address/src/index.ts`](../packages/util/public-address/src/index.ts) |
 | `@deepseek-ai/dsh-read-aloud-bundle` | — | [`packages/experimental/read-aloud-bundle/src/index.ts`](../packages/experimental/read-aloud-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-remote-mock` | — | [`packages/test-support/remote-mock/src/index.ts`](../packages/test-support/remote-mock/src/index.ts) |
 | `@deepseek-ai/dsh-sandbox-windows-acl` | — | [`packages/sandbox/sandbox-windows-acl/src/index.ts`](../packages/sandbox/sandbox-windows-acl/src/index.ts) |

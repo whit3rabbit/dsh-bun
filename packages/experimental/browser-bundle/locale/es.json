@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Navegador",
+    "description": "Permite que el agente abra y use páginas web en un navegador Chrome, Edge o Chromium instalado en este equipo. Solo abre sitios de tu equipo hasta que desactives «Solo local» en sus ajustes; después pide permiso antes de abrir cualquier otro. Cada sesión recibe un navegador nuevo sin tus inicios de sesión."
+  }
+}
