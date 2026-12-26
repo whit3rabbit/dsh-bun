@@ -30,19 +30,26 @@ export type {
   EscalationSchemaFields,
   SandboxEscalationErrorCode,
 } from './escalation.ts'
-export { canonicalPath, workspaceRootPath, workspaceWritableRoots, writableRoots, SandboxInvalidRootError } from './roots.ts'
+export { canonicalPath, deniedReadPaths, workspaceRootPath, workspaceWritableRoots, writableRoots, SandboxInvalidRootError } from './roots.ts'
 export { remoteSandboxPolicy } from './remote-policy.ts'
 
 /**
  * File-effect policy for confined processes. `read-only` permits only required
  * sinks such as `/dev/null`; `workspace-write` also permits the workspace,
- * explicit extra roots where supported, and backend-defined temp areas; `danger-full-access` bypasses confinement. Network
- * and process visibility are outside this vocabulary.
+ * explicit extra roots where supported, and backend-defined temp areas; `danger-full-access` bypasses confinement.
+ * Optional {@link SandboxExecutionPolicy.network} and {@link SandboxExecutionPolicy.denyReadPaths} narrow network
+ * and read access where the backend supports them. Process visibility is outside this vocabulary.
  */
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
 
 /** A confining (non-`danger-full-access`) mode — the modes a {@link SandboxPolicy} can carry. */
 export type ConfinedSandboxMode = Exclude<SandboxMode, 'danger-full-access'>
+
+/** Every network-access mode a {@link SandboxExecutionPolicy} can carry. */
+export const SANDBOX_NETWORK_MODES = ['inherit', 'none'] as const
+
+/** Network-access mode for a confined process. */
+export type SandboxNetworkMode = typeof SANDBOX_NETWORK_MODES[number]
 
 /** Every built-in confinement runner identity a provider can select. */
 export const SANDBOX_RUNNERS = ['bwrap', 'landlock', 'seatbelt', 'windows-acl'] as const
@@ -79,6 +86,20 @@ export interface SandboxExecutionPolicy {
    * for agentless calls, which fall back to per-call backend state.
    */
   sessionId?: SessionId
+  /**
+   * Network access for a confined process. `'inherit'` (default when omitted) keeps host network access;
+   * `'none'` denies outbound network access where supported (`bwrap --unshare-net`, macOS Seatbelt
+   * `(deny network*) (allow network* (local unix))`). Backends that cannot enforce network isolation
+   * (Landlock, Windows ACL) report `enforcement: 'partial'`.
+   */
+  network?: SandboxNetworkMode
+  /**
+   * Absolute paths (directories or files) the confined process should not read (e.g. `~/.ssh`, `~/.aws`,
+   * credential files). Missing paths are skipped on mount-based runners (`bwrap`) and denied by canonical
+   * path on Seatbelt; relative paths or NUL bytes raise `SandboxInvalidRootError`. Backends that cannot
+   * enforce read-deny lists (Landlock, Windows ACL) report `enforcement: 'partial'`.
+   */
+  denyReadPaths?: readonly string[]
 }
 
 /**

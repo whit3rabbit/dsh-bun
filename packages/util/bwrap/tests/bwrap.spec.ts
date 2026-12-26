@@ -68,6 +68,33 @@ describe('bwrapProfileArgs', () => {
     writeFileSync(file, 'file')
     expect(() => bwrapProfileArgs({ ...WW, additionalWritableRoots: [file] })).toThrow(SandboxInvalidRootError)
   })
+
+  it('adds --unshare-net only when network is none', () => {
+    expect(bwrapProfileArgs({ ...RO, network: 'none' })).toEqual([...BASE, '--unshare-net'])
+    expect(bwrapProfileArgs({ ...RO, network: 'inherit' })).toEqual(BASE)
+  })
+
+  it('hides existing denied directories and files after writable binds and skips missing paths', () => {
+    const ws = realpathSync.native(tempDir('dsh-bwrap-ws-'))
+    const secretDir = realpathSync.native(tempDir('dsh-bwrap-secret-'))
+    const secretFile = join(ws, 'secret.env')
+    writeFileSync(secretFile, 'KEY=1')
+    expect(bwrapProfileArgs({
+      mode: 'workspace-write',
+      workspaceRoot: ws,
+      denyReadPaths: [secretDir, secretFile, '/does/not/exist/missing-secret'],
+    })).toEqual([
+      ...BASE,
+      '--tmpfs', '/tmp',
+      '--bind', ws, ws,
+      '--tmpfs', secretDir, '--remount-ro', secretDir,
+      '--ro-bind', '/dev/null', secretFile,
+    ])
+  })
+
+  it('rejects relative denyReadPaths entries', () => {
+    expect(() => bwrapProfileArgs({ ...RO, denyReadPaths: ['relative/secret'] })).toThrow(SandboxInvalidRootError)
+  })
 })
 
 describe('bwrapRunnerArgv', () => {

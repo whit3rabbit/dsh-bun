@@ -47,7 +47,33 @@ docker run -d -p 3080:3080 -v dsh-home:/home/dsh -v "$PWD/certs:/certs:ro" \
 
 ## Sandbox
 
-Shell commands are confined with Landlock, which needs Linux 5.13 or later on the host and no extra Docker privileges. Without it dsh refuses shell commands. On such a host, `DSH_PERMISSION_MODE=danger-full-access` leaves the container as the only boundary and also turns off approval prompts.
+The image ships with both Bubblewrap (`bwrap`) and the Landlock launcher. `dsh` probes `bwrap` once and falls back automatically to Landlock when Docker's security profile blocks user namespaces.
+
+### Default (Landlock backup, zero extra privileges)
+
+```sh
+docker run -d --name dsh --cap-drop=ALL --security-opt no-new-privileges:true \
+  -p 127.0.0.1:3080:3080 -v dsh-home:/home/dsh -v "$PWD:/workspace" \
+  followthewhit3rabbit/dsh-bun
+```
+
+Under Docker's default seccomp profile, `bwrap` is blocked and `dsh` uses Landlock (needs Linux 5.13 or later on the host and no extra Docker privileges). File writes are confined; `network: 'none'` and `denyReadPaths` cannot be enforced by Landlock and report `enforcement: 'partial'`. Without Landlock or `bwrap`, `dsh` refuses shell commands; `DSH_PERMISSION_MODE=danger-full-access` leaves the container as the only boundary and also turns off approval prompts.
+
+### Full Bubblewrap (`bwrap`) in Docker
+
+To enable private PID namespaces, kernel-enforced `network: 'none'` (`--unshare-net`), and `denyReadPaths` (`--tmpfs --remount-ro` / `/dev/null` bind mounts) inside the container, allow namespace creation:
+
+```sh
+docker run -d --name dsh \
+  --cap-drop=ALL --security-opt no-new-privileges:true \
+  --security-opt seccomp=unconfined \
+  -p 127.0.0.1:3080:3080 -v dsh-home:/home/dsh -v "$PWD:/workspace" \
+  followthewhit3rabbit/dsh-bun
+```
+
+On Ubuntu 24.04 and other hosts whose AppArmor profile restricts unprivileged user namespaces, also add `--security-opt apparmor=unconfined`. Relaxing seccomp/AppArmor enlarges the container's kernel syscall surface in exchange for per-command `bwrap` isolation (including network and secret-path denial). Keep Docker's default seccomp profile + Landlock if you prefer the narrower host-facing container boundary.
+
+Avoid `--security-opt seccomp=unconfined` on the `browser` image unless you browse only trusted pages: Chromium runs with `--no-sandbox` there, so relaxing seccomp widens the syscall surface available to web page renderers. Prefer Docker's default seccomp + Landlock on `browser` images (and keep `--cap-drop=ALL --security-opt no-new-privileges:true` on both variants).
 
 Chromium runs without its own sandbox, because Docker's default seccomp profile blocks the namespaces it needs. A page that breaks out of Chromium could read the files of the container's user, including saved credentials. Use the plain tags when you do not need a browser. All sessions share one browser.
 

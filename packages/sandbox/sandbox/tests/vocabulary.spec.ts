@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { SANDBOX_PREPARATION_ERROR_CODES, SANDBOX_UNAVAILABLE, SandboxPreparationError, SandboxProvider, SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
+import { SANDBOX_NETWORK_MODES, SANDBOX_PREPARATION_ERROR_CODES, SANDBOX_UNAVAILABLE, SandboxPreparationError, SandboxProvider, SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 
 class BareProvider extends SandboxProvider {
@@ -64,5 +64,11 @@ describe('SandboxPreparationError', () => {
     expect(error).toBeInstanceOf(HarnessError)
     expect(error).toMatchObject({ name: 'SandboxPreparationError', code: 'SANDBOX_PREPARATION_FAILED', cause })
     expect(SANDBOX_PREPARATION_ERROR_CODES).toEqual(['SANDBOX_PREPARATION_FAILED', 'SANDBOX_INVALID_TEMP_ROOT'])
+  })
+})
+
+describe('SANDBOX_NETWORK_MODES', () => {
+  it('exposes the closed network mode vocabulary', () => {
+    expect(SANDBOX_NETWORK_MODES).toEqual(['inherit', 'none'])
   })
 })
