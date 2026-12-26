@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-public-address",
   "description": "Classify IP addresses as public or local, including IPv6 forms that carry an IPv4 address",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "publishConfig": {
     "access": "public"
   },

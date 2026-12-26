@@ -6,6 +6,7 @@
 
 import type { LlmCallConfig } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
+import { fittedOutputCap } from './output-cap.ts'
 import type {
   BasicCompactionConfig,
   CompactionPolicyConfig,
@@ -20,6 +21,12 @@ import type {
 /** Default request-pressure fraction for every routed model. */
 const DEFAULT_THRESHOLD_RATIO = 0.8
 
+/** Default tokens of the context window the pressure trigger keeps free for every routed model. */
+const DEFAULT_HEADROOM_TOKENS = 32_768
+
+/** Default summary output cap when neither a cap nor a headroom is configured. */
+const DEFAULT_SUMMARY_TOKENS = 65_536
+
 /** Default largest threshold: in larger windows a longer history costs more per request and is recalled less reliably. */
 const DEFAULT_MAX_THRESHOLD_TOKENS = 400_000
 
@@ -32,7 +39,6 @@ const DEFAULT_QUOTE_RATIO = 0.16
 /** Default absolute cap on that dialogue for every routed model. */
 const DEFAULT_QUOTE_TOKENS = 32_768
 
-const DEFAULT_HEADROOM_TOKENS = 65_536
 const DEFAULT_MIN_SUMMARY_TOKENS = 16_384
 
 /** Largest default headroom, as one part in this many of the window. */
@@ -111,7 +117,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   }
 
   const headroomTokens = config.headroomTokens ?? DEFAULT_HEADROOM_TOKENS
-  const maxTokens = config.maxTokens ?? headroomTokens
+  const maxTokens = config.maxTokens ?? config.headroomTokens ?? DEFAULT_SUMMARY_TOKENS
   assertPositiveInteger('BasicCompactionConfig.maxTokens (explicit or from headroomTokens)', maxTokens)
   const thresholdRatio = config.thresholdRatio ?? DEFAULT_THRESHOLD_RATIO
   const retainTail = config.retainTail ?? false
@@ -246,17 +252,18 @@ export function resolveWindowBudgets(
  * Scale one routed policy into concrete token budgets for its model capacity.
  *
  * Pressure is capped by the window fraction, `maxThresholdTokens`, and the
- * capacity remaining after compaction headroom. A configured headroom also
- * deducts the routed output reservation; the default does not, because
- * `LlmRuntime` lowers the output cap of a request that nearly fills the window,
- * and an output limit can be as large as the window itself. With `retainTail`
- * retention scales the message budget before headroom is deducted, up to the
- * window whose fraction is `maxThresholdTokens`; without it the
+ * window less compaction headroom; the routed output reservation is not
+ * deducted. Unless a summarization model is configured, the room above that
+ * trigger must give a summary request `minSummaryTokens` of output. With
+ * `retainTail` a retention ratio scales the window, up to the window whose
+ * fraction is `maxThresholdTokens`. A configured headroom also takes the output
+ * reservation out of that window; the default does not, because an output limit
+ * can be as large as the window itself. Without `retainTail` the
  * recent-dialogue cap scales with the full window.
  *
  * @param policy - merged policy for the exact routed target.
  * @param contextWindow - positive adapter-owned capacity for that target.
- * @param reservedCompletionTokens - output tokens one routed request reserves.
+ * @param reservedCompletionTokens - output tokens one routed request reserves; read only for a retention ratio with `retainTail`.
  * @returns detached immutable pressure, retention, and recent-dialogue budgets.
  */
 export function resolveCompactSpec(
@@ -278,24 +285,14 @@ export function resolveCompactSpec(
       + 'must be a non-negative integer',
     )
   }
-  const messageBudgetTokens = policy.defaultHeadroomTokens ? contextWindow : contextWindow - reservedCompletionTokens
-  if (messageBudgetTokens <= 0) {
-    throw new TargetPressureConfigError(
-      targetKey,
-      `compaction-basic: ${targetKey} reserves ${reservedCompletionTokens} completion tokens `
-      + `of its ${contextWindow}-token context window, leaving no message budget; configure `
-      + "the adapter model's contextWindow above the effective request maxTokens",
-    )
-  }
   const { headroomTokens, minSummaryTokens } = resolveWindowBudgets(policy, contextWindow)
-  const pressureBudgetTokens = messageBudgetTokens - headroomTokens
+  const pressureBudgetTokens = contextWindow - headroomTokens
   if (pressureBudgetTokens <= 0) {
     throw new TargetPressureConfigError(
       targetKey,
-      `compaction-basic: ${targetKey} reserves ${reservedCompletionTokens} completion tokens `
-      + `and ${headroomTokens} headroom tokens of its ${contextWindow}-token context `
-      + 'window, leaving no pressure budget; reduce the effective request maxTokens or '
-      + 'compaction headroomTokens, or configure a larger adapter model contextWindow',
+      `compaction-basic: ${targetKey} keeps ${headroomTokens} headroom tokens free `
+      + `of its ${contextWindow}-token context window, leaving no pressure budget; reduce `
+      + 'compaction headroomTokens or configure a larger adapter model contextWindow',
     )
   }
   const thresholdTokens = Math.floor(Math.min(
@@ -303,11 +300,35 @@ export function resolveCompactSpec(
     policy.maxThresholdTokens,
     pressureBudgetTokens,
   ))
+  if (policy.summarizationProvider.length === 0) {
+    const summaryTokens = fittedOutputCap(policy.maxTokens, contextWindow, thresholdTokens)
+    if (summaryTokens < minSummaryTokens) {
+      throw new TargetPressureConfigError(
+        targetKey,
+        `compaction-basic: ${targetKey} compacts at ${thresholdTokens} tokens of its `
+        + `${contextWindow}-token context window, which leaves a summary at most ${summaryTokens} `
+        + `output tokens, fewer than minSummaryTokens (${minSummaryTokens}); raise `
+        + 'compaction headroomTokens, lower thresholdRatio, or lower minSummaryTokens',
+      )
+    }
+  }
   let retainTokens = 0
   if (policy.retainTail) {
-    retainTokens = policy.retainTokens === undefined
-      ? Math.floor(Math.min(messageBudgetTokens, policy.maxThresholdTokens / policy.thresholdRatio) * policy.retainRatio)
-      : policy.retainTokens
+    if (policy.retainTokens === undefined) {
+      const messageBudgetTokens = policy.defaultHeadroomTokens ? contextWindow : contextWindow - reservedCompletionTokens
+      if (messageBudgetTokens <= 0) {
+        throw new TargetPressureConfigError(
+          targetKey,
+          `compaction-basic: ${targetKey} reserves ${reservedCompletionTokens} completion tokens `
+          + `of its ${contextWindow}-token context window, leaving no message budget for retainRatio; `
+          + "configure the adapter model's contextWindow above the effective request maxTokens, "
+          + 'or set retainTokens',
+        )
+      }
+      retainTokens = Math.floor(Math.min(messageBudgetTokens, policy.maxThresholdTokens / policy.thresholdRatio) * policy.retainRatio)
+    } else {
+      retainTokens = policy.retainTokens
+    }
     if (retainTokens >= thresholdTokens) {
       throw new TargetPressureConfigError(
         targetKey,
