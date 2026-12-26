@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The provider gives each live Agent its own fresh Chromium browser and twelve `browser_*` tools to navigate, read, click, type, and take screenshots. A site policy decides which addresses pages may open and connect to. It uses a browser that is already installed and downloads nothing. The first call that needs a browser starts one.
+The provider gives each live Agent its own fresh Chromium browser and fourteen `browser_*` tools to navigate, read, click, type, upload files, and take screenshots. A site policy decides which addresses pages may open and connect to. It uses a browser that is already installed and downloads nothing. The user can watch and operate the same tabs in the sidebar. The first call that needs a browser starts one.
 
 ## Table of Contents
 
@@ -47,20 +47,35 @@ Chrome, Edge, Brave, or Chromium must be installed. Set `executablePath` when no
 
 Approval covers where a tab may navigate, including links, redirects, scripts, and new windows. Once one public site is approved, pages may load content from any public address. **An approved page, or JavaScript the agent runs in it, can therefore send data to any public server.**
 
+<a id="use-a-running-browser"></a>
+### Use a running browser
+
+Set `cdpEndpoint` to the debugging address of a Chromium browser on this computer, for example `http://127.0.0.1:9222`. Start that browser with `--remote-debugging-port` and its own `--user-data-dir`. The agent works there in a separate browser context: it cannot see the sign-ins or tabs of the person who runs the browser, and the same site and address rules apply. One Session at a time can use it, until that Session closes. The provider closes only its own tabs, never the browser.
+
+**WebRTC in such a browser can send UDP past the address rules.** Add `--webrtc-ip-handling-policy=disable_non_proxied_udp` to its command line to prevent that. A browser the provider starts itself has this flag.
+
+### Files
+
+`browser_file_upload` accepts regular files inside the Session's workspace, up to `maxUploadBytes` for one call. The page receives a private copy, so later changes in the workspace do not reach it. Files of an SSH Session are copied the same way.
+
+With `openWrittenPages` on, an HTML, SVG, or Markdown file opens in the sidebar when the agent first writes it.
+
 ### Configuration
 
 | Field | Default | Meaning |
 |---|---|---|
 | `executablePath` | Installed browser | Chromium-based browser to start |
 | `headless` | `true` | Run without a window |
+| `cdpEndpoint` | Empty | Debugging address of a [running browser](#use-a-running-browser), used instead of starting one |
 | `disableChromiumSandbox` | `false` | Turn off Chromium's own sandbox; only for a container that already isolates the browser |
 | `localOnly` | `true` | Refuse every site that is not on this computer |
 | `allowLoopbackWithoutPrompt` | `true` | Open sites on this computer without a question |
 | `allowedOrigins` | `[]` | Origins that open without a question |
 | `blockedOrigins` | `[]` | Origins, host names, or `*.example.com` patterns that never open |
+| `openWrittenPages` | `false` | Show pages and documents in the sidebar when the agent writes them |
 | `harnessHosts` | `[]` | More names that lead to the harness, for example through a reverse proxy; `--trusted-host` and `--public-url` are included already |
 
-The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-browser-cdp) lists the remaining limits and timeouts. The four site fields apply at once; other changes restart the provider and close its browsers.
+The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-browser-cdp) lists the remaining limits and timeouts. The four site fields and `openWrittenPages` apply at once. A change of `executablePath`, `headless`, or `cdpEndpoint` closes open browsers, and the next call uses the new value. Other changes restart the provider.
 
 ### Verification
 
@@ -79,20 +94,26 @@ The second command needs an installed browser and skips its tests without one.
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-[`SessionResources`](../browser-use-runtime/README.md) opens a browser on demand, runs one operation at a time per Agent, and closes the browser with the Agent. The site policy exists before the browser, so a request for access does not start one.
+[`SessionResources`](../browser-use-runtime/README.md) opens a browser on demand, runs one operation at a time per Agent, and closes the browser with the Agent. The site policy exists before the browser, so a request for access does not start one. After a browser ends by itself, the next call starts another.
 
 | File | Role |
 |---|---|
 | [`src/launch.ts`](src/launch.ts), [`src/cdp.ts`](src/cdp.ts) | Start Chromium with a throwaway profile and speak the DevTools protocol over a pipe |
+| [`src/attach.ts`](src/attach.ts) | Use a running browser through a context of its own |
+| [`src/sessions.ts`](src/sessions.ts), [`src/service.ts`](src/service.ts) | The browser of each Agent, and `ctx.browserCdp` for user interfaces |
+| [`src/live-view.ts`](src/live-view.ts), [`src/view-route.ts`](src/view-route.ts) | Pictures of a tab and the viewer's input |
 | [`src/policy.ts`](src/policy.ts) | Every decision about a site or address |
 | [`src/address-proxy.ts`](src/address-proxy.ts) | Loopback proxy that all browser connections pass through |
 | [`src/tabs.ts`](src/tabs.ts), [`src/page.ts`](src/page.ts) | Tabs, navigation, reading, and input |
 | [`src/access.ts`](src/access.ts) | The question to the user and saved answers |
+| [`src/uploads.ts`](src/uploads.ts), [`src/written-pages.ts`](src/written-pages.ts) | Private copies of uploaded files, and notices of written pages |
 | [`src/tools.ts`](src/tools.ts) | Tool schemas and results |
 
 **Two gates.** The DevTools `Fetch` domain pauses every main-page document request, and the page is checked again when it commits, because Chromium can show a prefetched page without a request. `Fetch` does not see WebSockets or connections by address, so a proxy inside the harness judges every connection. It resolves the name, checks every address, and connects to one it checked, which stops a name that changes its answer between the check and the connection.
 
 **A pipe, not a port.** Any local process can drive a browser that listens on a debugging port. The pipe also makes Chromium exit when the harness is killed.
+
+**Live view.** `ctx.browserCdp` reports a Session's tabs and lets a user interface open, move, resize, and close them; navigation passes the same policy as the tools. The WebSocket route `/api/browser.view` sends JPEG pictures of one tab and accepts mouse, keyboard, and text input. Only an owner login may connect, because a viewer controls the page. Chromium sends the next picture only after a viewer has drawn the last one, so a slow viewer skips pictures instead of queuing them. The person's input does not wait for a running tool call.
 
 **Profiles** live in `$DSH_HOME/browser` and are removed when the browser closes. The next start removes those whose owner is gone.
 
@@ -107,7 +128,7 @@ Failures are `BrowserError` with one of the [listed codes](src/error.ts), or `To
 
 - [Browser bundle](../browser-bundle/README.md) — the Plugins switch.
 - [Browser use](../../../docs/subsystems/browser-use.md) — the shared registration and other providers.
-- [Approval card](../client-ui-browser-cdp/README.md) — how the question appears in the Web UI.
+- [Sidebar panel](../client-ui-browser-cdp/README.md) — live view, approval card, and settings in the Web UI.
 
 -----
 
@@ -142,7 +163,7 @@ The [`browser_` tools](../../../docs/tool-catalog.md#deepseek-aidsh-browser-cdp)
 
 #### Token effect
 
-Twelve fixed schemas, plus results of at most `maxOutputChars` characters each (30,000 by default) that stay in history until compaction.
+Fourteen fixed schemas, plus results of at most `maxOutputChars` characters each (30,000 by default) that stay in history until compaction.
 
 #### KV Cache effect
 
@@ -155,6 +176,8 @@ Append-only; results follow the reusable prefix.
 - **Frames are not read** — the element list and page text leave out embedded frames. Screenshots and coordinates include them.
 - **An outbound proxy resolves names** — when the harness uses an HTTP proxy, that proxy resolves public names, so the harness cannot check the address they lead to.
 - **Chromium's own requests** — the browser makes a few requests of its own to Google. The address proxy refuses them until a public site is approved.
+- **Attached browsers stay reserved** — a Session holds a running browser until it closes, even when it no longer uses it.
+- **A batch is one call** — `tools/pre-execute` listeners see `browser_batch`, not its steps. The site policy still checks each step.
 - **No saved sign-ins** — every browser starts empty, and closing the Session discards it. Replay restores the conversation, not tabs.
 - **Not a boundary against page exploits** — the policy limits where pages connect. Chromium's sandbox isolates their code.
 - **Tested on macOS only** — the pipe transport has not been run on Linux or Windows yet.

@@ -16,11 +16,12 @@ const SHOWN = /\.(?:html?|svg|md)$/iu
 export function writtenPage(meta: unknown): string | undefined {
   if (typeof meta !== 'object' || meta === null) return undefined
   const { path, diffs } = meta as { path?: unknown; diffs?: unknown }
-  const changed = typeof path === 'string' ? [path] : Array.isArray(diffs)
+  const changed = typeof path === 'string' ? [{ path }] : diffs
+  if (!Array.isArray(changed)) return undefined
+  return changed
     // A deleted file has no new text.
-    ? diffs.flatMap((diff: { path?: unknown; newText?: unknown } | null) => typeof diff?.path === 'string' && diff.newText !== '' ? [diff.path] : [])
-    : []
-  return changed.findLast(name => SHOWN.test(name))
+    .flatMap((diff: { path?: unknown; newText?: unknown } | null) => typeof diff?.path === 'string' && diff.newText !== '' ? [diff.path] : [])
+    .findLast(name => SHOWN.test(name))
 }
 
 /**

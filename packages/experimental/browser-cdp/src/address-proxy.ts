@@ -148,9 +148,12 @@ function dialOne(socket: Socket, ready: 'connect' | 'secureConnect', timeoutMs: 
 async function dialThrough(proxy: URL, authority: string, timeoutMs: number): Promise<Socket> {
   const secure = proxy.protocol === 'https:'
   const host = proxy.hostname.replace(/^\[|\]$/gu, '')
-  const port = Number(proxy.port || (secure ? 443 : 80))
+  const defaultPort = secure ? 443 : 80
+  const port = Number(proxy.port || defaultPort)
+  // An address is not a valid server name.
+  const servername = isIP(host) === 0 ? host : ''
   const socket = secure
-    ? await dialOne(connectTls(port, host, { servername: isIP(host) === 0 ? host : '' }), 'secureConnect', timeoutMs)
+    ? await dialOne(connectTls(port, host, { servername }), 'secureConnect', timeoutMs)
     : await dialOne(connect({ host, port }), 'connect', timeoutMs)
   const credentials = proxy.username === ''
     ? ''

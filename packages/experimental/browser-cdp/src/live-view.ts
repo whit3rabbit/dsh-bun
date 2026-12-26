@@ -187,7 +187,8 @@ export function sendInput(tabs: BrowserTabs, tab: Tab, message: BrowserViewerMes
     }
     case 'key': {
       const { event, key, code, keyCode: windowsVirtualKeyCode, modifiers, text } = message
-      const type = event === 'up' ? 'keyUp' : text === '' ? 'rawKeyDown' : 'keyDown'
+      const down = text === '' ? 'rawKeyDown' : 'keyDown'
+      const type = event === 'up' ? 'keyUp' : down
       command('Input.dispatchKeyEvent', {
         type, key, code, windowsVirtualKeyCode, modifiers,
         ...type === 'keyDown' ? { text } : {}, ...event === 'down' ? { commands: editingCommands(key, modifiers) } : {},

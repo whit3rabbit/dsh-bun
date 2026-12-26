@@ -53,12 +53,11 @@ export function connectPage(address: string, receiver: PageReceiver): PageConnec
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
   }
   const show = async (current: WebSocket, data: Blob): Promise<void> => {
-    try {
-      const picture = await createImageBitmap(data)
+    // One unreadable picture is skipped; asking for the next one keeps the view going.
+    const picture = await createImageBitmap(data).catch(() => undefined)
+    if (picture !== undefined) {
       if (socket === current && !closed) receiver.draw(picture)
       picture.close()
-    } catch (_damaged) {
-      // One unreadable picture is skipped; asking for the next one keeps the view going.
     }
     if (socket === current) send({ type: 'ready' })
   }

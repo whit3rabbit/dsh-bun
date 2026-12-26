@@ -82,6 +82,7 @@ export function BrowserPanel({ useBrowser, useTabInfo, open, go, history, close,
   const copy = problem === undefined ? undefined : FAILURES[problem.reason]
   const address = shown === undefined || shown.url === BLANK ? '' : shown.url
 
+  const startCopy = t(busy ? 'starting' : 'start')
   return (
     <div className={css.root}>
       {view.tabs.length > 0 && <div className={css.tabs}>
@@ -117,12 +118,11 @@ export function BrowserPanel({ useBrowser, useTabInfo, open, go, history, close,
         {refused?.code === 'NEEDS_REQUEST_ACCESS' && <Button size="sm" variant="outline" disabled={busy} className={css.ask} onClick={askRefused}>{t('ask')}</Button>}
       </div>}
       <div ref={area} className={css.content} aria-busy={busy || shown?.loading === true}>
-        {shown === undefined
-          ? <div className={css.start}>
-            <p>{t(busy ? 'starting' : 'start')}</p>
-            <p>{t('shared')}</p>
-          </div>
-          : <PageView key={pageAddress(shown.id)} tab={shown} address={pageAddress(shown.id)} t={t} />}
+        {shown === undefined && <div className={css.start}>
+          <p>{startCopy}</p>
+          <p>{t('shared')}</p>
+        </div>}
+        {shown !== undefined && <PageView key={pageAddress(shown.id)} tab={shown} address={pageAddress(shown.id)} t={t} />}
       </div>
     </div>
   )

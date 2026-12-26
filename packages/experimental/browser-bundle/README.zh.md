@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-在插件页面为智能体提供浏览器。此组合包挂载浏览器使用注册、[内置浏览器](../browser-cdp/README.zh.md)及其[批准卡片](../client-ui-browser-cdp/README.zh.md)。它随 Web 和 Desktop 提供，默认关闭，不附带运行时，需要已安装的 Chrome、Edge、Brave 或 Chromium。
+在插件页面为智能体提供浏览器。此组合包挂载浏览器使用注册、[内置浏览器](../browser-cdp/README.zh.md)及其[侧边栏面板](../client-ui-browser-cdp/README.zh.md)。它随 Web 和 Desktop 提供，默认关闭，不附带运行时，需要已安装的 Chrome、Edge、Brave 或 Chromium。
 
 ## 目录
 
@@ -25,15 +25,15 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用本包
 
-打开**插件**并开启**浏览器**。此后智能体可以打开此电脑上的网站。要允许它请求其他网站，请在 profile 的 `cordis.patch.yml` 中关闭 `localOnly`：
+打开**插件**并开启**浏览器**。此后智能体可以打开此电脑上的网站。要允许它请求其他网站，请在组合包的**设置**标签页中关闭**仅限本机**，设置会写入 profile 的 `cordis.patch.yml`。[该处没有对应字段的设置](../browser-cdp/README.zh.md#use-this-package)（例如 `disableChromiumSandbox`）写在同一条目中：
 
 ```yaml
 - id: browser-cdp
   config:
-    localOnly: false
+    disableChromiumSandbox: true
 ```
 
-其他[设置](../browser-cdp/README.zh.md#use-this-package)写在同一条目中。内置 `chat` 预设不提供浏览器工具。其他浏览器提供方不能与此组合包同时运行；第二个会启动失败。
+内置 `chat` 预设不提供浏览器工具。其他浏览器提供方不能与此组合包同时运行；第二个会启动失败。
 
 -----
 

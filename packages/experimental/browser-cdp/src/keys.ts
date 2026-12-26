@@ -93,12 +93,13 @@ function parseStroke(combination: string): KeyStroke {
   const letter = /^[A-Z]$/u.test(upper)
   const digit = /^\d$/u.test(character)
   const editing = command ? EDITING[character.toLowerCase()] : undefined
+  const action = editing === 'undo' && held.includes('shift') ? 'redo' : editing
   let code = ''
   if (letter) code = `Key${upper}`
   else if (digit) code = `Digit${character}`
   return {
     key, code, windowsVirtualKeyCode: letter || digit ? upper.charCodeAt(0) : 0, modifiers, ...command ? {} : { text: key },
-    commands: editing === undefined ? [] : [editing === 'undo' && held.includes('shift') ? 'redo' : editing],
+    commands: action === undefined ? [] : [action],
   }
 }
 

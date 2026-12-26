@@ -73,17 +73,17 @@ async function debuggerAddress(endpoint: URL, signal: AbortSignal): Promise<stri
       answer.setEncoding('utf8')
       answer.on('data', (chunk: string) => {
         body += chunk
-        if (body.length > MAX_VERSION_BYTES) answer.destroy(new Error('the answer is too long'))
+        if (body.length > MAX_VERSION_BYTES) answer.destroy(/* plain-error: attachBrowser wraps it */ new Error('the answer is too long'))
       })
       answer.on('error', reject)
       answer.on('end', () => {
         if (answer.statusCode === 200) resolve(body)
-        else reject(new Error(`the address answered with status ${answer.statusCode}`))
+        else reject(/* plain-error: attachBrowser wraps it */ new Error(`the address answered with status ${answer.statusCode}`))
       })
     }).on('error', reject)
   })
   const { webSocketDebuggerUrl } = JSON.parse(text) as { webSocketDebuggerUrl?: unknown }
-  if (typeof webSocketDebuggerUrl !== 'string') throw new Error('the address is not a debugging port')
+  if (typeof webSocketDebuggerUrl !== 'string') throw /* plain-error: attachBrowser wraps it */ new Error('the address is not a debugging port')
   return `ws://${endpoint.host}${new URL(webSocketDebuggerUrl).pathname}`
 }
 
@@ -92,7 +92,7 @@ function socketTransport(address: string, signal: AbortSignal): Promise<CdpTrans
     const socket = new WebSocket(address, { perMessageDeflate: false, maxPayload: 256 * 1_024 * 1_024 })
     const aborted = (): void => {
       socket.terminate()
-      reject(signal.reason instanceof Error ? signal.reason : new Error('canceled'))
+      reject(signal.reason instanceof Error ? signal.reason : /* plain-error: attachBrowser wraps it */ new Error('canceled'))
     }
     signal.addEventListener('abort', aborted, { once: true })
     // Stays registered: an unhandled later error would end this process, and the closing notice follows it.

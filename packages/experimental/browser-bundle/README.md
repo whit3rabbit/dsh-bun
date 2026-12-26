@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Give the agent a browser from the Plugins page. The bundle mounts the browser-use registration, the [built-in browser](../browser-cdp/README.md), and its [approval card](../client-ui-browser-cdp/README.md). It ships switched off in Web and Desktop, adds no runtime of its own, and needs an installed Chrome, Edge, Brave, or Chromium.
+Give the agent a browser from the Plugins page. The bundle mounts the browser-use registration, the [built-in browser](../browser-cdp/README.md), and its [sidebar panel](../client-ui-browser-cdp/README.md). It ships switched off in Web and Desktop, adds no runtime of its own, and needs an installed Chrome, Edge, Brave, or Chromium.
 
 ## Table of Contents
 
@@ -25,15 +25,15 @@ Give the agent a browser from the Plugins page. The bundle mounts the browser-us
 <a id="use-this-package"></a>
 ## Use this package
 
-Open **Plugins** and switch on **Browser**. The agent can then open sites on this computer. To let it ask for other sites, turn off `localOnly` in the profile's `cordis.patch.yml`:
+Open **Plugins** and switch on **Browser**. The agent can then open sites on this computer. To let it ask for other sites, turn off **Local only** on the bundle's **Settings** tab, which writes to the profile's `cordis.patch.yml`. [Settings without a field there](../browser-cdp/README.md#use-this-package), such as `disableChromiumSandbox`, go in the same row:
 
 ```yaml
 - id: browser-cdp
   config:
-    localOnly: false
+    disableChromiumSandbox: true
 ```
 
-Other [settings](../browser-cdp/README.md#use-this-package) go in the same row. The built-in `chat` preset does not offer the browser tools. Another browser provider cannot run beside this bundle; the second one fails to start.
+The built-in `chat` preset does not offer the browser tools. Another browser provider cannot run beside this bundle; the second one fails to start.
 
 -----
 

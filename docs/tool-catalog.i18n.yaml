@@ -9,8 +9,8 @@
   en: 066f9812e4654a0e
   zh: 856d14e1884d4efe
 /tool-schema-catalog/tool-package-map:
-  en: ac41cde03572f179
-  zh: 9ed78ee6e2298c86
+  en: db876d97371648fc
+  zh: 32a03f8ec1f6c1da
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -71,12 +71,18 @@
 /tool-schema-catalog/deepseek-ai-dsh-browser-cdp:
   en: b3a7e30dd80e86fc
   zh: b3a7e30dd80e86fc
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-batch:
+  en: 8512f8c13ecb11cf
+  zh: 0f1f284e762520ba
 /tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-computer:
   en: 0e063e520248ea72
   zh: dab87b81128002f4
 /tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-console:
   en: 7d60d2a11932dc4e
   zh: ff05cadc6f3c427d
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-file-upload:
+  en: e5b12927e93091c5
+  zh: 4e99aa7e9f09eab2
 /tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-find:
   en: 5e7d2623e66180fd
   zh: fe1b94a153772ae0

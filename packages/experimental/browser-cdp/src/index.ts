@@ -19,8 +19,8 @@ import { registerViewRoute } from './view-route.ts'
 import { watchWrittenPages } from './written-pages.ts'
 
 export { Config, type ResolvedConfig } from './config.ts'
-export { BuiltInBrowser } from './service.ts'
-export { BROWSER_ERROR_CODES, BrowserError, type BrowserErrorCode } from './error.ts'
+export type { BuiltInBrowser } from './service.ts'
+export { BrowserError, type BrowserErrorCode } from './error.ts'
 
 /** Loader identity. */
 export const name = 'browser-cdp'

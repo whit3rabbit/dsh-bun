@@ -85,8 +85,8 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`browser-use-playwright-mcp`](browser-use-playwright-mcp/README.md) | Playwright browser tools over MCP | `ctx.browserUse` |
 | [`browser-use-chrome-devtools-mcp`](browser-use-chrome-devtools-mcp/README.md) | Chrome DevTools inspection and browser control over MCP | `ctx.browserUse` |
 | [`browser-use-stagehand-native`](browser-use-stagehand-native/README.md) | Stagehand browser operations with explicitly configured native models | `ctx.browserUse` |
-| [`browser-cdp`](browser-cdp/README.md) | Built-in browser tools under a site policy, using an installed Chromium | `ctx.browserUse` |
-| [`client-ui-browser-cdp`](client-ui-browser-cdp/README.md) | Web approval card for the built-in browser's site requests | — |
+| [`browser-cdp`](browser-cdp/README.md) | Built-in browser tools under a site policy, using an installed Chromium | `ctx.browserUse`, `ctx.browserCdp` |
+| [`client-ui-browser-cdp`](client-ui-browser-cdp/README.md) | Web sidebar panel, site approval card, and settings of the built-in browser | `ctx.browserUi` |
 | [`browser-bundle`](browser-bundle/README.md) | Optional bundle with the built-in browser | — |
 | [`browser-use-runtime`](browser-use-runtime/README.md) | Session-owned browser resources shared by experimental providers | — |
 | [`inspector`](inspector/README.md) | Cross-realm CDP hub for Host debugging, Client Runtime inspection, network capture, and Cordis trees | `ctx.inspector` |

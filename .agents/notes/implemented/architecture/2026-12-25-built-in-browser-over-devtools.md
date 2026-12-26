@@ -20,6 +20,10 @@ Every browser provider needed something the Plugins page could not supply: a Pla
 
 **Chromium is controlled over a pipe.** Any local process can drive a debugging port. The pipe also ends the browser when the harness is killed, which matters because Desktop stops its engine with SIGKILL.
 
+**A running browser is used through a context of its own.** Chromium lets a DevTools client create a browser context with its own proxy. Attach mode uses one, so the address rules hold there too. The cost is that the agent cannot use the sign-ins of the person who runs that browser. Only debugging addresses on this computer are accepted: the protocol has no authentication, and a remote browser could not reach the proxy.
+
+**The live view has its own socket.** Pictures go over a WebSocket route for owner logins, not over the typed Remote stream, which carries no binary data and shares its queue with the conversation. Chromium sends a picture only after the last one was drawn, so nothing queues for a slow viewer. The panel keeps its own strip of tabs inside one sidebar tab, because the agent opens and closes pages while the user arranges the sidebar.
+
 ## Alternatives considered
 
 **Check addresses in `Fetch` alone.** One mechanism, but it misses WebSockets, and Chromium resolves the name again after the check, so a name that changes its answer passes.
@@ -29,6 +33,8 @@ Every browser provider needed something the Plugins page could not supply: a Pla
 **Expire an approval after two minutes or one page load.** The permission would end in the middle of filling in a form. Computer Use already asks for the Session or permanently.
 
 **Keep signed-in profiles.** Convenient, but a page that misleads the agent would then act with the user's accounts. Each browser starts empty.
+
+**Work in the existing tabs of a running browser.** The agent would have the person's sign-ins, but Chromium's proxy setting belongs to the whole browser, so only navigation could be checked and pages could reach any address.
 
 **Package Playwright MCP in the bundle.** It would grow every installation and add no address policy.
 

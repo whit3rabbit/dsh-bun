@@ -9,8 +9,8 @@
   en: 829914f597d5adcf
   zh: 4efa34f141315e7b
 /deepseek-ai-dsh-browser-cdp/summary:
-  en: 810f7276e14851a4
-  zh: 091c84c1642b8e20
+  en: b330e82d2705401a
+  zh: 708a35416f87797e
 /deepseek-ai-dsh-browser-cdp/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,20 +18,26 @@
   en: 9972f85be7146653
   zh: 1b0bf3ca745cb9e3
 /deepseek-ai-dsh-browser-cdp/use-this-package/which-sites-open:
-  en: 9026fc5d929e0195
-  zh: d1a8d82ac41266bb
+  en: 8402ccd9a418bc16
+  zh: 44289fdce64853e1
+/deepseek-ai-dsh-browser-cdp/use-this-package/use-a-running-browser:
+  en: 4d2f55c06e629468
+  zh: 8b80a4b21c7058ac
+/deepseek-ai-dsh-browser-cdp/use-this-package/files:
+  en: 4164e5eb35e8d119
+  zh: b66948893ccb85da
 /deepseek-ai-dsh-browser-cdp/use-this-package/configuration:
-  en: 4266a90be6f6945f
-  zh: 9960bc9cd3c12d3b
+  en: ef9cd544621dafce
+  zh: 3a8309449a9a3ff9
 /deepseek-ai-dsh-browser-cdp/use-this-package/verification:
   en: 45bc0a4f44bbb384
   zh: 0aff1ff8b529af04
 /deepseek-ai-dsh-browser-cdp/understand-the-implementation:
-  en: 50afef699f2ebdc6
-  zh: cdd4b9de1bd344e2
+  en: f3c099654aac66f1
+  zh: 66d307442b6bdbc2
 /deepseek-ai-dsh-browser-cdp/further-exploration:
-  en: af33b7cf531d88a8
-  zh: 5311313a6539f366
+  en: c75c76e4f2b582cb
+  zh: 09e6d86b70967e72
 /deepseek-ai-dsh-browser-cdp/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -57,14 +63,14 @@
   en: ae6471fc72915b0f
   zh: e76affb285523ced
 /deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/token-effect:
-  en: 5f89c6bc64ba5a35
-  zh: 717efb453f43b9c1
+  en: 57a19e995e4bc0b6
+  zh: c96b2cf607f50317
 /deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/kv-cache-effect:
   en: 1b5b1c57439c3188
   zh: 319b8e5ee2cbf1b2
 /deepseek-ai-dsh-browser-cdp/known-limitations-and-deferred-work:
-  en: 486a7830062a5aa3
-  zh: 773c5ddffe6d6884
+  en: bc7aa0805fb7cb5c
+  zh: 626ddc31f8cc8701
 /deepseek-ai-dsh-browser-cdp/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea
