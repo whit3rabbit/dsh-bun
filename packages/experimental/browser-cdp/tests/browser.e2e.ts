@@ -4,6 +4,7 @@ import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, it, vi } from 'vitest'
+import { Screencast } from '../src/live-view.ts'
 import { browser, executable, html, serve } from './installed-browser.ts'
 
 describe.skipIf(executable === undefined)('installed browser', { retry: 0, timeout: 60_000 }, () => {
@@ -48,6 +49,28 @@ describe.skipIf(executable === undefined)('installed browser', { retry: 0, timeo
     expect(at()).toBe('/b')
     await tabs.history(tab, 'forward', 'load', 10_000)
     await expect(tabs.history(tab, 'forward', 'load', 10_000)).rejects.toMatchObject({ code: 'NAVIGATION_FAILED' })
+  })
+
+  it('shows the new page to somebody who starts watching while it loads', async () => {
+    const site = await serve((_req, res) => { html(res, '<body style="background:red">here') })
+    const { tabs, go } = await browser()
+    for (let delay = 0; delay < 30; delay++) {
+      const tab = await tabs.create()
+      let size = 0
+      const cast = new Screencast(tabs, tab, 60)
+      const loaded = go(tab, `http://localhost:${site}/`)
+      await sleep(delay)
+      const viewer = cast.join((picture) => {
+        size = picture.length
+        setTimeout(() => { viewer.ready() })
+      })
+      await loaded
+      const expected = Buffer.from(String((await tabs.send(tab, 'Page.captureScreenshot', { format: 'jpeg', quality: 60 })).data), 'base64').length
+      // A picture of the empty page before it is much smaller.
+      await vi.waitFor(() => { expect(size, `joined after ${delay} ms`).toBeGreaterThan(expected * 0.8) }, 2_000)
+      viewer.leave()
+      await tabs.close(tab.id)
+    }
   })
 
   it('judges a move to a page the browser prepared in advance', async () => {

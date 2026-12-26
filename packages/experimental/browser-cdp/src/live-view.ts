@@ -55,6 +55,9 @@ interface Watcher {
   behind: boolean
 }
 
+/** A drawing page answers a request for pictures well within this time. */
+const RETRY_MS = 250
+
 /**
  * Pictures of one tab. Chromium sends the next one only after this one is acknowledged, which happens when any viewer
  * has drawn it. A slower viewer skips to the newest, so nothing queues.
@@ -64,6 +67,7 @@ export class Screencast {
   private last: Buffer | undefined
   private unacknowledged: number | undefined
   private off: (() => void) | undefined
+  private retry: ReturnType<typeof setTimeout> | undefined
 
   /**
    * @param tabs - owner of the tab.
@@ -105,7 +109,12 @@ export class Screencast {
 
   private start(): void {
     this.off = this.tabs.onEvent(this.tab, (method, params) => {
+      if (method === 'Page.frameNavigated') {
+        if ((params.frame as { parentId?: string }).parentId === undefined) this.request()
+        return
+      }
       if (method !== 'Page.screencastFrame') return
+      clearTimeout(this.retry)
       const picture = Buffer.from(String(params.data), 'base64')
       this.last = picture
       this.unacknowledged = Number(params.sessionId)
@@ -114,10 +123,23 @@ export class Screencast {
         else watcher.behind = true
       }
     })
+    this.request()
+  }
+
+  /**
+   * Ask for pictures until one arrives. A request made while the page is being replaced can be lost without an error,
+   * and a page that does not change would then stay blank.
+   */
+  private request(): void {
+    clearTimeout(this.retry)
+    this.unacknowledged = undefined
+    this.command('Page.stopScreencast')
     this.command('Page.startScreencast', { format: 'jpeg', quality: this.quality })
+    this.retry = setTimeout(() => { this.request() }, RETRY_MS)
   }
 
   private stop(): void {
+    clearTimeout(this.retry)
     this.off?.()
     this.off = undefined
     this.last = undefined

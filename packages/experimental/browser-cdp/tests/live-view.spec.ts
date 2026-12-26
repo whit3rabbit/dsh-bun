@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseViewerMessage, Screencast, sendInput } from '../src/live-view.ts'
 import type { BrowserTabs, Tab } from '../src/tabs.ts'
 import type { BrowserViewerMessage } from '../src/types.ts'
@@ -13,16 +13,20 @@ function setup() {
   const tab = { viewport: { width: 800, height: 600 } } as Tab
   const frame = (text: string, sessionId: number) => emit?.('Page.screencastFrame', { data: Buffer.from(text).toString('base64'), sessionId })
   const acks = () => sent.filter(([method]) => method === 'Page.screencastFrameAck').map(([, params]) => params.sessionId)
-  return { tabs, tab, sent, frame, acks, observed: () => emit !== undefined }
+  const navigated = (frame: Record<string, unknown>) => emit?.('Page.frameNavigated', { frame })
+  return { tabs, tab, sent, frame, navigated, acks, observed: () => emit !== undefined }
 }
 
 describe('Screencast', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
   it('asks for the next picture only after a viewer drew this one', () => {
     const { tabs, tab, sent, frame, acks, observed } = setup()
     const cast = new Screencast(tabs, tab, 70)
     const seen: string[] = []
     const viewer = cast.join((picture) => { seen.push(picture.toString()) })
-    expect(sent).toEqual([['Page.startScreencast', { format: 'jpeg', quality: 70 }]])
+    expect(sent.at(-1)).toEqual(['Page.startScreencast', { format: 'jpeg', quality: 70 }])
     frame('a', 1)
     expect([seen, acks()]).toEqual([['a'], []])
     viewer.ready()
@@ -32,7 +36,27 @@ describe('Screencast', () => {
     viewer.leave()
     expect(observed()).toBe(false)
     expect(sent.at(-1)).toEqual(['Page.stopScreencast', {}])
-    expect(sent.filter(([method]) => method === 'Page.stopScreencast')).toHaveLength(1)
+    const total = sent.length
+    vi.advanceTimersByTime(5_000)
+    expect(sent).toHaveLength(total)
+  })
+
+  it('asks again until a picture arrives, and once more for each new page', () => {
+    const { tabs, tab, sent, frame, navigated } = setup()
+    const cast = new Screencast(tabs, tab, 70)
+    const requests = () => sent.filter(([method]) => method === 'Page.startScreencast').length
+    const viewer = cast.join(() => {})
+    vi.advanceTimersByTime(600)
+    expect(requests()).toBe(3)
+    frame('a', 1)
+    navigated({ parentId: 'top' })
+    vi.advanceTimersByTime(5_000)
+    expect(requests()).toBe(3)
+    navigated({})
+    expect(requests()).toBe(4)
+    viewer.leave()
+    vi.advanceTimersByTime(5_000)
+    expect(requests()).toBe(4)
   })
 
   it('lets a slow viewer skip to the newest picture and shows a late one the last', () => {
