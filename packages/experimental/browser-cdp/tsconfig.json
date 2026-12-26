@@ -1,0 +1,29 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": { "rootDir": "src", "outDir": "lib/types" },
+  "include": ["src"],
+  "references": [
+    { "path": "../../../vendor/cordis" },
+    { "path": "../../../vendor/loader" },
+    { "path": "../../../vendor/schemastery" },
+    { "path": "../../attachment/attachment" },
+    { "path": "../../browser-use/browser-use" },
+    { "path": "../../core/agent" },
+    { "path": "../../core/session" },
+    { "path": "../../core/system-prompt" },
+    { "path": "../../core/tools" },
+    { "path": "../../fs/fs" },
+    { "path": "../../host/webserver/tsconfig.host.json" },
+    { "path": "../../interaction/user-questions" },
+    { "path": "../../llm/llm" },
+    { "path": "../../session/working-directory" },
+    { "path": "../../settings/settings" },
+    { "path": "../../subprocess/subprocess" },
+    { "path": "../../util/brand" },
+    { "path": "../../util/error" },
+    { "path": "../../util/home-paths" },
+    { "path": "../../util/http-proxy" },
+    { "path": "../../util/public-address" },
+    { "path": "../browser-use-runtime" }
+  ]
+}

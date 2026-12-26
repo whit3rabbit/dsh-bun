@@ -139,6 +139,8 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-experimental-translator': ['default', 'TranslationError'],
   // Stateless; a safe classification would turn the forge panel's forge peer into a dependency.
   '@deepseek-ai/dsh-experimental-forge': ['changeRequestKey'],
+  // `instanceof` checks need the running provider's own class.
+  '@deepseek-ai/dsh-browser-cdp': ['BrowserError'],
   // `instanceof` checks need the worktree service's own class instance.
   '@deepseek-ai/dsh-experimental-worktree': ['WorktreeError'],
   // Stateless; the injected WebServer remains a peer. The adaptive directory picker's boot resolution hands only a

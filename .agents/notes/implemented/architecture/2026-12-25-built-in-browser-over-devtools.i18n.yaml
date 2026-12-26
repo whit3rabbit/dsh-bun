@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-25-built-in-browser-over-devtools.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-25-built-in-browser-over-devtools.md
+/agent-note-drive-an-installed-browser-over-the-devtools-protocol:
+  en: 059b74b5812caebe
+  zh: b0eda000c99ba4df
+/agent-note-drive-an-installed-browser-over-the-devtools-protocol/problem:
+  en: 1501706e0d518ce0
+  zh: f9e2053864116ac9
+/agent-note-drive-an-installed-browser-over-the-devtools-protocol/decision:
+  en: a7b2c9590245c686
+  zh: b2bde7a4da627781
+/agent-note-drive-an-installed-browser-over-the-devtools-protocol/alternatives-considered:
+  en: d1b474b7d4ce4ab1
+  zh: 59269606e79ae8b4
+/agent-note-drive-an-installed-browser-over-the-devtools-protocol/consequences:
+  en: 5f344d04e37cf420
+  zh: efc05ec8e1c1abd2

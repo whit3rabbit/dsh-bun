@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Browserbereich",
+    "description": "Zeigt den Browser des Agenten in der Seitenleiste und fragt nach, bevor der Agent eine neue Website öffnet."
+  }
+}

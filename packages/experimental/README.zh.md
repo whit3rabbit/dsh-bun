@@ -85,6 +85,9 @@ kind: "package-group"
 | [`browser-use-playwright-mcp`](browser-use-playwright-mcp/README.zh.md) | 通过 MCP 提供 Playwright 浏览器工具 | `ctx.browserUse` |
 | [`browser-use-chrome-devtools-mcp`](browser-use-chrome-devtools-mcp/README.zh.md) | 通过 MCP 提供 Chrome DevTools 检查与浏览器控制 | `ctx.browserUse` |
 | [`browser-use-stagehand-native`](browser-use-stagehand-native/README.zh.md) | Stagehand 浏览器操作与显式配置的原生模型 | `ctx.browserUse` |
+| [`browser-cdp`](browser-cdp/README.zh.md) | 按照网站策略使用已安装 Chromium 的内置浏览器工具 | `ctx.browserUse`、`ctx.browserCdp` |
+| [`client-ui-browser-cdp`](client-ui-browser-cdp/README.zh.md) | 内置浏览器的 Web 侧边栏面板、网站批准卡片和设置 | `ctx.browserUi` |
+| [`browser-bundle`](browser-bundle/README.zh.md) | 包含内置浏览器的可选组合包 | — |
 | [`browser-use-runtime`](browser-use-runtime/README.zh.md) | 实验性提供方共享的 Session 浏览器资源 | — |
 | [`inspector`](inspector/README.zh.md) | 用于 Host 调试、Client Runtime 检查、网络采集与 Cordis 树的跨 realm CDP hub | `ctx.inspector` |
 | [`session-inspector`](session-inspector/README.zh.md) | 展示原始 Session 日志与 Chat 节点的 Sidebar 表格 | — |

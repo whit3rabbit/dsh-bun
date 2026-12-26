@@ -67,7 +67,7 @@ export function installKeyboard(window: Window, shortcuts: Pick<ShortcutRegistry
     pending = false
     const target = event.composedPath().find(value => value instanceof Element)
     const element = target instanceof Element ? target : document.activeElement
-    const region = element?.closest('.xterm') ? 'terminal'
+    const region = element?.closest('.xterm, [data-shortcut-region="terminal"]') ? 'terminal'
       : element?.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]') ? 'editable' : 'page'
     // Local handlers can change modals before MutationObserver delivers its records.
     changedModals(observer.takeRecords())

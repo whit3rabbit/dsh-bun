@@ -24,6 +24,7 @@
 | `@deepseek-ai/dsh-plugin-manager` | `plugin_manager` | `ctx.tools`, `ctx.pluginManager`, `ctx.sandboxPolicy` | `tool/call`, `tool/result`, `user/message` | - | - |
 | `@deepseek-ai/dsh-plugin-market` | `plugin_market` | `ctx.tools`, `ctx.pluginMarket` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-mcp-resources` | `list_mcp_resource_templates`, `list_mcp_resources`, `read_mcp_resource` | `ctx.tools`, `ctx.mcpResources` | `tool/call`, `tool/result` | - | - |
+| `@deepseek-ai/dsh-browser-cdp` | `browser_batch`、`browser_computer`、`browser_console`、`browser_file_upload`、`browser_find`、`browser_form_input`、`browser_get_page_text`、`browser_javascript`、`browser_navigate`、`browser_network`、`browser_read_page`、`browser_request_access`、`browser_resize`、`browser_tabs` | `ctx.browserUse`、`ctx.agents`、`ctx.tools`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | - |
 | `@deepseek-ai/dsh-experimental-browser-use-stagehand-native` | `stagehand_act`、`stagehand_extract`、`stagehand_navigate`、`stagehand_observe`、`stagehand_screenshot`、`stagehand_tabs` | `ctx.browserUse`、`ctx.agents`、`ctx.tools`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-ask-user` | `ask_user_question` | `ctx.tools`、`ctx.userQuestions` | `tool/call`、`tool/result after an answer or timeout`、`late user/message` | - | ask_user_question 默认保持原有阻塞行为；设置 `mode: timed` 后才启用前台超时与 pending 结果，同时问题仍可回答；timed 模式内 `timeout: -1` 让本次调用无限期阻塞。 |
 | `@deepseek-ai/dsh-tool-registry-ptc` | `run_code` | `ctx.workingDirectory (Agent executions)`、`ctx.tools`、`ctx.ptcRuntime`、`ctx.systemPrompt` | `tool/call`、`one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call`、`tool/result` | - | PTC 根注册表只向模型公开 run_code，并在生成的 TypeScript SDK 中声明其作用域提供的其他工具。程序绑定按提交顺序进入共享的受守卫工具流水线；并行安全的函数体最多重叠 maxParallelSubCalls 个，嵌套结果保持与外层程序关联。最终超时时间与 maxSubCallsPerMinute 决定调用总额度；超限会终止程序。 |
@@ -505,6 +506,539 @@ dsh-web-app bundle 以禁用行挂载本包；Web Session controller 负责激�
 ```
 
 来源： [`packages/mcp/mcp-resources/src/tools.ts`](../packages/mcp/mcp-resources/src/tools.ts)
+
+<a id="deepseek-aidsh-browser-cdp"></a>
+
+## `@deepseek-ai/dsh-browser-cdp`
+
+### `browser_batch`
+
+按顺序运行最多 20 个浏览器工具调用，遇到第一个失败即停止。仅当各步骤都不依赖前面步骤的返回内容时使用。所有步骤中的坐标都以批处理开始前的最近一次截图为准。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tool": {
+            "type": "string",
+            "description": "Name of a browser tool, except browser_batch."
+          },
+          "arguments": {
+            "type": "object",
+            "description": "Arguments of that tool.",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "tool",
+          "arguments"
+        ]
+      }
+    }
+  },
+  "required": [
+    "steps"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_computer`
+
+在页面上使用鼠标和键盘，或进行截图。优先使用 ref 而非坐标。坐标是该标签页最近一次截图的像素；没有截图时为 CSS 像素。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "screenshot",
+        "click",
+        "double_click",
+        "triple_click",
+        "right_click",
+        "hover",
+        "mousedown",
+        "mouseup",
+        "drag",
+        "type",
+        "key",
+        "scroll",
+        "wait"
+      ]
+    },
+    "ref": {
+      "type": "string",
+      "description": "Element to act on, instead of coordinate."
+    },
+    "coordinate": {
+      "type": "array",
+      "description": "[x, y]. For drag, where to release.",
+      "items": {
+        "type": "number"
+      }
+    },
+    "startCoordinate": {
+      "type": "array",
+      "description": "[x, y] where a drag starts.",
+      "items": {
+        "type": "number"
+      }
+    },
+    "text": {
+      "type": "string",
+      "description": "Text for type. Keys for key, such as \"Enter\", \"Control+a\", or \"Tab Tab\"."
+    },
+    "scrollDirection": {
+      "type": "string",
+      "description": "Default down.",
+      "enum": [
+        "up",
+        "down",
+        "left",
+        "right"
+      ]
+    },
+    "scrollAmount": {
+      "type": "integer",
+      "description": "Wheel steps. Default 3."
+    },
+    "modifiers": {
+      "type": "array",
+      "description": "Keys held during a click.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "alt",
+          "ctrl",
+          "meta",
+          "shift"
+        ]
+      }
+    },
+    "durationMs": {
+      "type": "integer",
+      "description": "For wait: 50 to 10000. Default 1000."
+    }
+  },
+  "required": [
+    "tabId",
+    "action"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_console`
+
+读取标签页的控制台消息和脚本错误，最新的在最后。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "level": {
+      "type": "string",
+      "description": "Default all.",
+      "enum": [
+        "all",
+        "log",
+        "info",
+        "warn",
+        "error",
+        "debug"
+      ]
+    },
+    "contains": {
+      "type": "string",
+      "description": "Only messages with this text."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Default 100."
+    },
+    "clear": {
+      "type": "boolean",
+      "description": "Forget the messages afterwards."
+    }
+  },
+  "required": [
+    "tabId"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_file_upload`
+
+在页面的文件字段中选择工作目录中的文件。页面可以立即读取这些文件，因此只用于用户打算提供给该网站的文件。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "ref": {
+      "type": "string",
+      "description": "The file field."
+    },
+    "paths": {
+      "type": "array",
+      "description": "Files inside the working directory, absolute or relative to it.",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "tabId",
+    "ref",
+    "paths"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_find`
+
+在页面上查找元素并获取其 ref。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "query": {
+      "type": "string"
+    },
+    "by": {
+      "type": "string",
+      "description": "Match visible text or value, accessibility role, or a CSS selector. Default text.",
+      "enum": [
+        "text",
+        "role",
+        "css"
+      ]
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Default 20, at most 100."
+    }
+  },
+  "required": [
+    "tabId",
+    "query"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_form_input`
+
+按 ref 设置表单字段：文本、列表选项，或复选框的 true/false。密码和付款信息留给用户填写。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "ref": {
+      "type": "string"
+    },
+    "value": {
+      "type": "string",
+      "description": "Text, option value or label, or \"true\"/\"false\"."
+    },
+    "submit": {
+      "type": "boolean",
+      "description": "Also submit the form."
+    }
+  },
+  "required": [
+    "tabId",
+    "ref",
+    "value"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_get_page_text`
+
+读取页面的可见文本，不含 ref。阅读文章和文档时优先使用。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "maxChars": {
+      "type": "integer",
+      "description": "Longest text to return. Default 20000."
+    }
+  },
+  "required": [
+    "tabId"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_javascript`
+
+在页面中运行 JavaScript，并以 JSON 返回最后一个表达式的值。顶层可以使用 `await`。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "code": {
+      "type": "string"
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "description": "Default 10000, at most 30000."
+    }
+  },
+  "required": [
+    "tabId",
+    "code"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_navigate`
+
+在内置浏览器中打开地址，或后退、前进、重新加载。没有 tabId 时在新标签页中打开。此电脑上的网站通常直接打开；对于其他网站，当此工具报告 NEEDS_REQUEST_ACCESS 时，先调用 browser_request_access。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "description": "Complete http(s) address, or \"back\", \"forward\", or \"reload\"."
+    },
+    "tabId": {
+      "type": "string",
+      "description": "Required for back, forward, and reload."
+    },
+    "waitUntil": {
+      "type": "string",
+      "description": "Default load.",
+      "enum": [
+        "commit",
+        "domcontentloaded",
+        "load"
+      ]
+    }
+  },
+  "required": [
+    "url"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_network`
+
+列出标签页发出的请求及其状态或失败原因，最新的在最后。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "urlContains": {
+      "type": "string"
+    },
+    "method": {
+      "type": "string"
+    },
+    "status": {
+      "type": "integer"
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Default 100."
+    },
+    "clear": {
+      "type": "boolean",
+      "description": "Forget the requests afterwards."
+    }
+  },
+  "required": [
+    "tabId"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_read_page`
+
+把页面读取为元素列表，其中 [e12] 之类的 ref 可用于其他浏览器工具。标签页打开其他页面之前，ref 一直有效。不包含嵌入的框架。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "filter": {
+      "type": "string",
+      "description": "Only controls and links, or also text and structure. Default interactive.",
+      "enum": [
+        "interactive",
+        "all"
+      ]
+    },
+    "depth": {
+      "type": "integer",
+      "description": "Deepest level to include. Default 15."
+    },
+    "ref": {
+      "type": "string",
+      "description": "Read only inside this element."
+    }
+  },
+  "required": [
+    "tabId"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_request_access`
+
+请用户允许内置浏览器访问某个网站。在工具报告 NEEDS_REQUEST_ACCESS 后使用，并指定确切需要的网站。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "description": "Any address of the site."
+    },
+    "reason": {
+      "type": "string",
+      "description": "One short sentence for the user: what you need the site for."
+    }
+  },
+  "required": [
+    "url"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_resize`
+
+改变标签页的页面区域大小，例如用于测试手机布局。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "width": {
+      "type": "integer"
+    },
+    "height": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tabId",
+    "width",
+    "height"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_tabs`
+
+列出、创建或关闭内置浏览器的标签页。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": [
+        "list",
+        "create",
+        "close"
+      ]
+    },
+    "tabId": {
+      "type": "string",
+      "description": "Tab to close."
+    }
+  },
+  "required": [
+    "action"
+  ]
+}
+```
+
+来源：[`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
 
 <a id="deepseek-aidsh-experimental-browser-use-stagehand-native"></a>
 
