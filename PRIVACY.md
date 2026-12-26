@@ -412,7 +412,7 @@ Lists the changes that affect behavior. Regenerated files, package READMEs, and 
 | Runtime code | `packages/web/web-search-deepseek/src/provider.ts` | Changes `USER_AGENT` to `agent-client/1.0` |
 | Runtime code | `packages/web/web-deepseek-api/src/transport.ts` | Changes `USER_AGENT` to `agent-client/1.0` |
 | Runtime code | `packages/web/web-deepseek-api/src/index.ts` | Changes `sendOriginalQuestion` default to `false` |
-| Runtime code | `packages/web/web-search-keyless/` | New keyless search: DuckDuckGo, with four free services as rotating fallbacks |
+| Runtime code | `packages/web/web-search-keyless/` | New keyless search: DuckDuckGo, with five free services as rotating fallbacks |
 | Runtime code | `packages/core/system-prompt/src/index.ts` | Uses pi's default opener and rules as the harness identity |
 | Runtime code | `packages/acp/acp/src/index.ts` | Falls back to the default model selection instead of a DeepSeek route |
 | Runtime code | `packages/sdk/{protocol,client,server}/src/` | Removes the DeepSeek default route; the server falls back to the default model selection |
