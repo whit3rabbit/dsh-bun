@@ -1,5 +1,5 @@
 /** Ordered Office operations over the `officePreview` Remote namespace and the documents' shared views. */
-import { remoteErrorOf, type RemoteResult, type TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
+import { RemoteError, remoteErrorOf, type RemoteResult, type TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-client-ui-office-frame-forwarding/remote'
 import type { FrameForwardingClient } from '@deepseek-ai/dsh-frame-forwarding/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -11,6 +11,7 @@ import type {
   OfficeReconnectTrigger, OfficeSelectionCommand,
   OfficeSelectionFormat, OfficeSelectionInput, OfficeSelectionText, OfficeViewport, OfficeRetentionFrame,
 } from '../types.ts'
+import { parseFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import {
   FrameForwardingOfficeSession, OfficeFrameTimeoutError, type OfficeFrameReceiver, type OfficePlaybackControl,
 } from './frame-forwarding.ts'
@@ -183,6 +184,11 @@ export class OfficeConnection {
   async open(fields: OfficeOpenFields, progress?: (stage: OfficeLoadingStage) => void): Promise<OfficeOpenedDocument> {
     this.throwIfFailed()
     const { sessionId, address, owner, revision, path } = fields
+    const parsed = parseFileAddress(address)
+    const hostId = parsed?.scope === 'session' ? parsed.hostId : undefined
+    if (hostId !== undefined) {
+      throw new RemoteError('workspace-file/host-not-authorized', 'Native Office requires a local filesystem.', { host: hostId })
+    }
     const opened = await this.bounded(async (signal) => {
       for await (const item of this.remote.open(sessionId, { address, owner, revision, path }, signal)) {
         if (item.kind === 'opened') return item.document

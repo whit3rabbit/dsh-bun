@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-settings-plugin-registry",
   "description": "Plugin registry page on the dsh web client's Plugins page: the default npm registry of the plugin-manager namespace",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "publishConfig": {
     "access": "public"
   },
