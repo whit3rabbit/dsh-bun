@@ -46,7 +46,10 @@ const HOP_HEADERS = new Set(['connection', 'proxy-connection', 'proxy-authorizat
 
 const systemResolver: AddressResolver = async host => (await lookup(host, { all: true, order: 'verbatim' })).map(answer => answer.address)
 
-class RefusedError extends Error {
+/** A connection that was not made. It stays in this file: the browser only gets an HTTP status. */
+class ConnectFailure extends /* plain-error: internal to the proxy, answered with an HTTP status */ Error {}
+
+class RefusedError extends ConnectFailure {
   constructor(readonly refusal: Refusal) { super(refusal.message) }
 }
 
@@ -94,7 +97,7 @@ async function admit(host: string, port: number, options: AddressProxyOptions): 
       ? ['127.0.0.1', '::1']
       : await withDeadline((options.resolve ?? systemResolver)(name), options.connectTimeoutMs)
   }
-  if (addresses.length === 0) throw new Error(`${name} has no address`)
+  if (addresses.length === 0) throw new ConnectFailure(`${name} has no address`)
   const refusal = options.policy.checkAddress(host, port, addresses)
   if (refusal !== undefined) {
     options.onRefused?.({ ...refusal, authority: `${host}:${port}` })
@@ -107,7 +110,7 @@ async function withDeadline<T>(work: Promise<T>, timeoutMs: number): Promise<T> 
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([work, new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => { reject(new Error(`timed out after ${timeoutMs} ms`)) }, timeoutMs)
+      timer = setTimeout(() => { reject(new ConnectFailure(`timed out after ${timeoutMs} ms`)) }, timeoutMs)
     })])
   } finally {
     clearTimeout(timer)
@@ -124,12 +127,12 @@ async function dial(addresses: readonly string[], port: number, timeoutMs: numbe
       failure = error
     }
   }
-  throw failure instanceof Error ? failure : new Error('no address answered')
+  throw failure instanceof Error ? failure : new ConnectFailure('no address answered')
 }
 
 function dialOne(socket: Socket, ready: 'connect' | 'secureConnect', timeoutMs: number): Promise<Socket> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { socket.destroy(new Error(`connection timed out after ${timeoutMs} ms`)) }, timeoutMs)
+    const timer = setTimeout(() => { socket.destroy(new ConnectFailure(`connection timed out after ${timeoutMs} ms`)) }, timeoutMs)
     socket.once('error', (error) => {
       clearTimeout(timer)
       reject(error)
@@ -163,7 +166,7 @@ async function dialThrough(proxy: URL, authority: string, timeoutMs: number): Pr
 function readTunnelAnswer(socket: Socket): Promise<void> {
   return new Promise((resolve, reject) => {
     let answer = Buffer.alloc(0)
-    const failed = (): void => { reject(new Error('the outbound proxy closed the connection')) }
+    const failed = (): void => { reject(new ConnectFailure('the outbound proxy closed the connection')) }
     const read = (chunk: Buffer): void => {
       answer = Buffer.concat([answer, chunk])
       const end = answer.indexOf('\r\n\r\n')
@@ -172,7 +175,7 @@ function readTunnelAnswer(socket: Socket): Promise<void> {
       socket.off('close', failed)
       socket.pause()
       if (end === -1 || !/^HTTP\/1\.[01] 2\d\d/u.test(answer.toString('latin1', 0, 16))) {
-        reject(new Error('the outbound proxy refused the connection'))
+        reject(new ConnectFailure('the outbound proxy refused the connection'))
         return
       }
       if (answer.length > end + 4) socket.unshift(answer.subarray(end + 4))
@@ -195,7 +198,7 @@ async function openTunnel(
   client.on('error', () => { client.destroy() })
   const target = /^(.+):(\d{1,5})$/u.exec(req.url ?? '')
   try {
-    if (target === null) throw new Error('malformed CONNECT target')
+    if (target === null) throw new ConnectFailure('malformed CONNECT target')
     const host = target[1] as string
     const port = Number(target[2])
     const addresses = await admit(host, port, options)
@@ -221,7 +224,7 @@ async function forwardRequest(
 ): Promise<void> {
   try {
     const url = URL.canParse(req.url ?? '') ? new URL(req.url as string) : undefined
-    if (url?.protocol !== 'http:') throw new Error('not a proxy request')
+    if (url?.protocol !== 'http:') throw new ConnectFailure('not a proxy request')
     const port = Number(url.port || 80)
     const addresses = await admit(url.hostname, port, options)
     const socket = track(await reach(url, url.hostname, port, addresses, options.connectTimeoutMs))

@@ -1,0 +1,70 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/browser-cdp/README.md
+/:
+  en: abeda1dcde1774a9
+  zh: 2e4df40c36434aee
+/deepseek-ai-dsh-browser-cdp:
+  en: 829914f597d5adcf
+  zh: 4efa34f141315e7b
+/deepseek-ai-dsh-browser-cdp/summary:
+  en: 810f7276e14851a4
+  zh: 091c84c1642b8e20
+/deepseek-ai-dsh-browser-cdp/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-browser-cdp/use-this-package:
+  en: 9972f85be7146653
+  zh: 1b0bf3ca745cb9e3
+/deepseek-ai-dsh-browser-cdp/use-this-package/which-sites-open:
+  en: 9026fc5d929e0195
+  zh: d1a8d82ac41266bb
+/deepseek-ai-dsh-browser-cdp/use-this-package/configuration:
+  en: 4266a90be6f6945f
+  zh: 9960bc9cd3c12d3b
+/deepseek-ai-dsh-browser-cdp/use-this-package/verification:
+  en: 45bc0a4f44bbb384
+  zh: 0aff1ff8b529af04
+/deepseek-ai-dsh-browser-cdp/understand-the-implementation:
+  en: 50afef699f2ebdc6
+  zh: cdd4b9de1bd344e2
+/deepseek-ai-dsh-browser-cdp/further-exploration:
+  en: af33b7cf531d88a8
+  zh: 5311313a6539f366
+/deepseek-ai-dsh-browser-cdp/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-browser-cdp/model-experience/browser-guidance:
+  en: db27706a7478c425
+  zh: d36d746cf60e56c4
+/deepseek-ai-dsh-browser-cdp/model-experience/browser-guidance/what-the-model-sees:
+  en: c76eeb849a7dcc9d
+  zh: 4888de6dbab86526
+/deepseek-ai-dsh-browser-cdp/model-experience/browser-guidance/what-the-model-sees/browser-guidance-text:
+  en: d618f1a8fcd2f9b4
+  zh: a2c8620646573b9f
+/deepseek-ai-dsh-browser-cdp/model-experience/browser-guidance/token-effect:
+  en: e00e9828ce472ed2
+  zh: 1379c3e11a4f7dd0
+/deepseek-ai-dsh-browser-cdp/model-experience/browser-guidance/kv-cache-effect:
+  en: 50fc471d3476a91b
+  zh: 0b79ef74c8703a4b
+/deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results:
+  en: 49187ad229f7a952
+  zh: 4da6fd8796177c94
+/deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/what-the-model-sees:
+  en: ae6471fc72915b0f
+  zh: e76affb285523ced
+/deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/token-effect:
+  en: 5f89c6bc64ba5a35
+  zh: 717efb453f43b9c1
+/deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/kv-cache-effect:
+  en: 1b5b1c57439c3188
+  zh: 319b8e5ee2cbf1b2
+/deepseek-ai-dsh-browser-cdp/known-limitations-and-deferred-work:
+  en: 486a7830062a5aa3
+  zh: 773c5ddffe6d6884
+/deepseek-ai-dsh-browser-cdp/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea

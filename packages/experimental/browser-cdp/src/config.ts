@@ -19,10 +19,13 @@ export interface ResolvedConfig {
   allowedOrigins: Volatile<string[]>
   /** Origins, host names, or `*.` patterns the agent may never open. */
   blockedOrigins: Volatile<string[]>
-  /** Host names that lead to the harness through another server. */
+  /** More host names that lead to the harness, beside those given on its command line. */
   harnessHosts: string[]
+  /** Width of a new tab's page area, in CSS pixels. */
   viewportWidth: number
+  /** Height of a new tab's page area, in CSS pixels. */
   viewportHeight: number
+  /** Most tabs one browser may have, popups included. */
   maxTabs: number
   /** Longest wait for a page before the tool returns what is there. */
   navigationTimeoutMs: number
@@ -45,7 +48,9 @@ const count = (fallback: number, max = 2 ** 31 - 1) => z.number().step(1).min(1)
 /** A bare host name of each entry, without scheme or port. */
 const hostName = z.transform(z.string(), (value) => {
   const address = value.includes('://') ? value : `http://${value}`
-  if (!URL.canParse(address)) throw new Error(`browser-cdp: harnessHosts entry ${JSON.stringify(value)} is not a host name`)
+  if (!URL.canParse(address)) {
+    throw /* plain-error: load-time configuration check */ new Error(`browser-cdp: harnessHosts entry ${JSON.stringify(value)} is not a host name`)
+  }
   return new URL(address).hostname
 })
 

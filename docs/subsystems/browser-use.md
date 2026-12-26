@@ -10,6 +10,7 @@ Mount [`dsh-browser-use`](../../packages/browser-use/browser-use/README.md) and 
 
 | Provider | Integration |
 |---|---|
+| [Built-in browser](../../packages/experimental/browser-cdp/README.md) | An installed Chromium under a site policy, available as an [optional bundle](../../packages/experimental/browser-bundle/README.md) |
 | [Playwright MCP](../../packages/experimental/browser-use-playwright-mcp/README.md) | Playwright's browser-control MCP tools |
 | [Chrome DevTools MCP](../../packages/experimental/browser-use-chrome-devtools-mcp/README.md) | Chrome DevTools inspection and control through MCP |
 | [Stagehand](../../packages/experimental/browser-use-stagehand-native/README.md) | Native browser operations with AI-assisted actions, observation, and extraction |

@@ -50,7 +50,7 @@ async function call(agent: Agent, name: string, args: unknown): Promise<{ text: 
   })
   return {
     text: result.content.map(block => block.type === 'text' ? block.text : `<${block.type}>`).join(''),
-    code: result.error?.info.code,
+    code: result.error?.info?.code,
   }
 }
 
@@ -89,6 +89,15 @@ describe.skipIf(executable === undefined)('browser tools', { retry: 0, timeout: 
     expect(await readdir(join(home, 'browser'))).toEqual([])
     expect(ctx.tools.getAll()).toEqual([])
     expect(ctx.browserUse.providerName).toBeUndefined()
+  })
+
+  it('refuses the harness under every name it is known by', async () => {
+    ctx.provide('webStartup', { trustedHosts: ['proxy.test:8443'], publicUrl: 'https://public.test/dsh' } as never)
+    ctx.provide('webServer', { port: 4100 } as never)
+    await ctx.plugin(Provider, { executablePath: executable, harnessHosts: ['https://named.test'] } as never)
+    for (const url of ['http://localhost:4100/', 'http://127.0.0.1:4100/', 'https://proxy.test/', 'https://public.test/', 'http://named.test:81/']) {
+      expect((await call(first, 'navigate', { url })).code, url).toBe('DSH_ORIGIN_BLOCKED')
+    }
   })
 
   it('reports refusals and wrong arguments, and leaves no tab behind', async () => {

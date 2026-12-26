@@ -10,6 +10,7 @@ import { defineTool, ToolArgsError, ToolContextUnavailableError, type ToolRunCon
 import type { ResolvedConfig } from './config.ts'
 import { BrowserError } from './error.ts'
 import type { PageElement, PageTarget } from './page.ts'
+import { parseSiteUrl } from './policy.ts'
 import type { AgentBrowser, BrowserSessions } from './sessions.ts'
 import type { NavigationMilestone, Tab, TabInfo } from './tabs.ts'
 
@@ -150,6 +151,11 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
       const { url } = args
       const historical = url === 'back' || url === 'forward' || url === 'reload'
       if (historical && args.tabId === undefined) throw new ToolArgsError([`tabId is required for ${url}`])
+      if (!historical) {
+        // Refused before a browser starts for it.
+        const refusal = sessions.policy(caller(exec)).admitNavigation(parseSiteUrl(url))
+        if (refusal !== undefined) throw new BrowserError(refusal.message, refusal.code)
+      }
       return await use(exec, async ({ tabs }, signal) => {
         const tab = args.tabId === undefined ? await tabs.create(signal) : tabs.get(args.tabId)
         try {

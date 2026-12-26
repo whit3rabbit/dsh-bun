@@ -10,9 +10,7 @@ import { UserQuestionError, type AskUserQuestionAnswer } from '@deepseek-ai/dsh-
 import type { AddressResolver } from './address-proxy.ts'
 import { BrowserError } from './error.ts'
 import { isLoopbackHost, parseSiteUrl, type SitePolicy } from './policy.ts'
-
-/** Question id the approval card recognizes. */
-export const SITE_ACCESS_QUESTION = 'browser-site-access'
+import { SITE_ACCESS_QUESTION } from './types.ts'
 
 const ALLOW = 'Allow for this session'
 const DENY = 'Deny'

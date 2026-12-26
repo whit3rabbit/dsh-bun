@@ -2,8 +2,9 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { UserQuestionError } from '@deepseek-ai/dsh-user-questions'
 import { describe, expect, it, vi } from 'vitest'
-import { requestSiteAccess, SITE_ACCESS_QUESTION } from '../src/access.ts'
+import { requestSiteAccess } from '../src/access.ts'
 import { SitePolicy, type SitePolicySettings } from '../src/policy.ts'
+import { SITE_ACCESS_QUESTION } from '../src/types.ts'
 
 const PUBLIC = '93.184.215.14'
 const OPEN_SETTINGS: SitePolicySettings = { localOnly: false, allowLoopbackWithoutPrompt: true, allowedOrigins: [], blockedOrigins: [] }

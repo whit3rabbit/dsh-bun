@@ -6,7 +6,9 @@
  * experimental name only through this map.
  */
 export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, string>> = {
+  'packages/experimental/browser-bundle': '@deepseek-ai/dsh-browser-bundle',
   'packages/experimental/browser-cdp': '@deepseek-ai/dsh-browser-cdp',
+  'packages/experimental/client-ui-browser-cdp': '@deepseek-ai/dsh-client-ui-browser-cdp',
   'packages/experimental/exec-host-local': '@deepseek-ai/dsh-exec-host-local',
   'packages/experimental/exec-host-ssh-config': '@deepseek-ai/dsh-exec-host-ssh-config',
   'packages/experimental/exec-host': '@deepseek-ai/dsh-exec-host',

@@ -21,6 +21,12 @@ export interface AgentBrowser {
   readonly images: WeakMap<Tab, Viewport>
 }
 
+/** The fields of the Web app's command line that name the harness; other profiles do not provide it. */
+interface WebAddresses {
+  readonly trustedHosts?: readonly string[]
+  readonly publicUrl?: string
+}
+
 /** Every Agent's browser and site policy. */
 export class BrowserSessions {
   private readonly policies = new WeakMap<Agent, SitePolicy>()
@@ -59,7 +65,7 @@ export class BrowserSessions {
           allowedOrigins: config.allowedOrigins.get(),
           blockedOrigins: config.blockedOrigins.get(),
         }),
-        () => ({ port: this.ctx.get('webServer')?.port, hosts: config.harnessHosts }),
+        () => ({ port: this.ctx.get('webServer')?.port, hosts: this.harnessHosts() }),
       )
       this.policies.set(agent, policy)
     }
@@ -83,6 +89,16 @@ export class BrowserSessions {
    */
   dispose(): Promise<void> {
     return this.resources.dispose()
+  }
+
+  /**
+   * Host names that lead to the harness. Read here rather than set by the bundle's configuration, which a profile patch
+   * for any other field would replace.
+   */
+  private harnessHosts(): string[] {
+    const startup = this.ctx.get('webStartup') as WebAddresses | undefined
+    const { trustedHosts = [], publicUrl } = startup ?? {}
+    return [...this.config.harnessHosts, ...trustedHosts, ...publicUrl === undefined ? [] : [new URL(publicUrl).host]]
   }
 
   private async open(agent: Agent, signal: AbortSignal) {

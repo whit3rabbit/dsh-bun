@@ -57,20 +57,29 @@ const MAX_ENTRY_TEXT = 2_000
 
 /** One open tab. Only {@link BrowserTabs} changes it. */
 export class Tab {
+  /** Address of the page shown. */
   url = 'about:blank'
+  /** Title of the page shown. */
   title = ''
+  /** Whether the page is still loading. */
   loading = false
+  /** HTTP status of the page, when it came from a server. */
   status: number | undefined
   /** Grows with every new main document, so data read from an older one can be recognized. */
   generation = 0
+  /** Last move to another site that was refused, until it is reported. */
   refused: RefusedNavigation | undefined
+  /** Size of the page area. */
   viewport: Viewport
+  /** Console messages and script errors, oldest first. */
   readonly console: ConsoleEntry[] = []
+  /** Requests, oldest first. */
   readonly network: NetworkEntry[] = []
   /** Text of dialogs the page opened. The browser dismisses them, because nothing else could close them. */
   readonly dialogs: string[] = []
   /** Milestones the current main document reached. */
   readonly milestones = new Set<string>()
+  /** Chromium's id of the current document load. */
   loaderId = ''
   /** Address the caller is opening. Only a request for exactly this address counts as started by the caller. */
   callerUrl: string | undefined

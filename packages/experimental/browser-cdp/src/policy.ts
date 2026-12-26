@@ -199,7 +199,7 @@ export class SitePolicy {
   private refuseAlways(host: string, port: number, origin: string | undefined): Refusal | undefined {
     const own = this.own()
     const local = port === own.port && (isLoopbackHost(host) || this.isInterface(host))
-    if (local || own.hosts.some(entry => bareHost(entry) === host)) return OWN_REFUSAL
+    if (local || own.hosts.some(entry => entryHost(entry) === host)) return OWN_REFUSAL
     const settings = this.settings()
     if (settings.blockedOrigins.some(pattern => matchesBlocked(pattern, host, origin))) {
       return { code: 'ORIGIN_BLOCKED', message: `${origin ?? host} is on the user's block list.` }
@@ -219,9 +219,15 @@ const LOCAL_ONLY_REFUSAL: Refusal = {
 function matchesBlocked(pattern: string, host: string, origin: string | undefined): boolean {
   const entry = pattern.trim().toLowerCase()
   if (entry.startsWith('*.')) return host.endsWith(entry.slice(1))
-  if (!entry.includes('://')) return bareHost(entry) === host
+  if (!entry.includes('://')) return entryHost(entry) === host
   // Only a navigation knows its scheme. A page request to the same host is refused too.
   return origin === undefined ? URL.canParse(entry) && bareHost(new URL(entry).hostname) === host : entry === origin
+}
+
+/** Host of a configured `host`, `host:port`, or address. The port is dropped, which refuses more rather than less. */
+function entryHost(entry: string): string {
+  const address = `http://${entry}`
+  return bareHost(URL.canParse(address) ? new URL(address).hostname : entry)
 }
 
 function localAddresses(): readonly string[] {

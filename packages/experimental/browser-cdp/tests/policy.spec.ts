@@ -134,4 +134,11 @@ describe('SitePolicy addresses', () => {
     const subject = policy({ blockedOrigins: ['https://ads.test'] })
     expect(check(subject, 'ads.test', 443, PUBLIC)).toBe('ORIGIN_BLOCKED')
   })
+
+  it('matches configured names written with a port or in capitals', () => {
+    const subject = policy({ localOnly: false, blockedOrigins: ['Bad.test:8443'] }, ['Proxy.test:8443', '[2001:db8::1]:80'])
+    for (const [url, code] of [
+      ['https://proxy.test/', 'DSH_ORIGIN_BLOCKED'], ['http://[2001:db8::1]:9000/', 'DSH_ORIGIN_BLOCKED'], ['https://bad.test/', 'ORIGIN_BLOCKED'],
+    ] as const) expect(subject.refuseSite(new URL(url))?.code, url).toBe(code)
+  })
 })

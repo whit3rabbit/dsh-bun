@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Browser approvals",
+    "description": "Asks you in the conversation before the agent opens a new site."
+  }
+}

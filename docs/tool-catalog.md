@@ -20,6 +20,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-plugin-manager` | `plugin_manager` | `ctx.tools`, `ctx.pluginManager`, `ctx.sandboxPolicy` | `tool/call`, `tool/result`, `user/message` | - | - |
 | `@deepseek-ai/dsh-plugin-market` | `plugin_market` | `ctx.tools`, `ctx.pluginMarket` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-mcp-resources` | `list_mcp_resource_templates`, `list_mcp_resources`, `read_mcp_resource` | `ctx.tools`, `ctx.mcpResources` | `tool/call`, `tool/result` | - | - |
+| `@deepseek-ai/dsh-browser-cdp` | `browser_computer`, `browser_console`, `browser_find`, `browser_form_input`, `browser_get_page_text`, `browser_javascript`, `browser_navigate`, `browser_network`, `browser_read_page`, `browser_request_access`, `browser_resize`, `browser_tabs` | `ctx.browserUse`, `ctx.agents`, `ctx.tools`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-experimental-browser-use-stagehand-native` | `stagehand_act`, `stagehand_extract`, `stagehand_navigate`, `stagehand_observe`, `stagehand_screenshot`, `stagehand_tabs` | `ctx.browserUse`, `ctx.agents`, `ctx.tools`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-ask-user` | `ask_user_question` | `ctx.tools`, `ctx.userQuestions` | `tool/call`, `tool/result after an answer or timeout`, `late user/message` | - | ask_user_question keeps the original blocking behavior by default; set `mode: timed` to opt into a foreground timeout and pending result while the question remains answerable. In timed mode, `timeout: -1` keeps that call blocking indefinitely. |
 | `@deepseek-ai/dsh-tool-registry-ptc` | `run_code` | `ctx.workingDirectory (Agent executions)`, `ctx.tools`, `ctx.ptcRuntime`, `ctx.systemPrompt` | `tool/call`, `one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call`, `tool/result` | - | A PTC root registry exposes only run_code to the model and declares the other tools its scope offers in a generated TypeScript SDK. Program bindings enter the shared guarded tool pipeline in submission order; concurrency-safe bodies overlap up to maxParallelSubCalls, and nested results remain linked to the outer program. The resolved timeout and maxSubCallsPerMinute set the total call allowance; exceeding it terminates the program. |
@@ -501,6 +502,466 @@ Read an MCP resource by URI from the named server. Use a listed URI or an expand
 ```
 
 Source: [`packages/mcp/mcp-resources/src/tools.ts`](../packages/mcp/mcp-resources/src/tools.ts)
+
+<a id="deepseek-aidsh-browser-cdp"></a>
+
+## `@deepseek-ai/dsh-browser-cdp`
+
+### `browser_computer`
+
+Use the mouse and keyboard on a page, or take a screenshot. Prefer refs over coordinates. Coordinates are pixels of the last screenshot of the tab, or CSS pixels when there is none.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "screenshot",
+        "click",
+        "double_click",
+        "triple_click",
+        "right_click",
+        "hover",
+        "mousedown",
+        "mouseup",
+        "drag",
+        "type",
+        "key",
+        "scroll",
+        "wait"
+      ]
+    },
+    "ref": {
+      "type": "string",
+      "description": "Element to act on, instead of coordinate."
+    },
+    "coordinate": {
+      "type": "array",
+      "description": "[x, y]. For drag, where to release.",
+      "items": {
+        "type": "number"
+      }
+    },
+    "startCoordinate": {
+      "type": "array",
+      "description": "[x, y] where a drag starts.",
+      "items": {
+        "type": "number"
+      }
+    },
+    "text": {
+      "type": "string",
+      "description": "Text for type. Keys for key, such as \"Enter\", \"Control+a\", or \"Tab Tab\"."
+    },
+    "scrollDirection": {
+      "type": "string",
+      "description": "Default down.",
+      "enum": [
+        "up",
+        "down",
+        "left",
+        "right"
+      ]
+    },
+    "scrollAmount": {
+      "type": "integer",
+      "description": "Wheel steps. Default 3."
+    },
+    "modifiers": {
+      "type": "array",
+      "description": "Keys held during a click.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "alt",
+          "ctrl",
+          "meta",
+          "shift"
+        ]
+      }
+    },
+    "durationMs": {
+      "type": "integer",
+      "description": "For wait: 50 to 10000. Default 1000."
+    }
+  },
+  "required": [
+    "tabId",
+    "action"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_console`
+
+Read console messages and script errors of a tab, newest last.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "level": {
+      "type": "string",
+      "description": "Default all.",
+      "enum": [
+        "all",
+        "log",
+        "info",
+        "warn",
+        "error",
+        "debug"
+      ]
+    },
+    "contains": {
+      "type": "string",
+      "description": "Only messages with this text."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Default 100."
+    },
+    "clear": {
+      "type": "boolean",
+      "description": "Forget the messages afterwards."
+    }
+  },
+  "required": [
+    "tabId"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_find`
+
+Find elements on a page and get their refs.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "query": {
+      "type": "string"
+    },
+    "by": {
+      "type": "string",
+      "description": "Match visible text or value, accessibility role, or a CSS selector. Default text.",
+      "enum": [
+        "text",
+        "role",
+        "css"
+      ]
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Default 20, at most 100."
+    }
+  },
+  "required": [
+    "tabId",
+    "query"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_form_input`
+
+Set a form field by ref: text, an option of a list, or true/false for a checkbox. Leave passwords and payment details to the user.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "ref": {
+      "type": "string"
+    },
+    "value": {
+      "type": "string",
+      "description": "Text, option value or label, or \"true\"/\"false\"."
+    },
+    "submit": {
+      "type": "boolean",
+      "description": "Also submit the form."
+    }
+  },
+  "required": [
+    "tabId",
+    "ref",
+    "value"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_get_page_text`
+
+Read the visible text of a page, without refs. Prefer it for articles and documentation.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "maxChars": {
+      "type": "integer",
+      "description": "Longest text to return. Default 20000."
+    }
+  },
+  "required": [
+    "tabId"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_javascript`
+
+Run JavaScript in a page and get the value of the last expression as JSON. `await` works at the top level.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "code": {
+      "type": "string"
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "description": "Default 10000, at most 30000."
+    }
+  },
+  "required": [
+    "tabId",
+    "code"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_navigate`
+
+Open an address in the built-in browser, or go back, forward, or reload. Without tabId an address opens in a new tab. Sites on this computer usually open directly; for others call browser_request_access first when this tool reports NEEDS_REQUEST_ACCESS.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "description": "Complete http(s) address, or \"back\", \"forward\", or \"reload\"."
+    },
+    "tabId": {
+      "type": "string",
+      "description": "Required for back, forward, and reload."
+    },
+    "waitUntil": {
+      "type": "string",
+      "description": "Default load.",
+      "enum": [
+        "commit",
+        "domcontentloaded",
+        "load"
+      ]
+    }
+  },
+  "required": [
+    "url"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_network`
+
+List requests a tab made, newest last, with their status or failure.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "urlContains": {
+      "type": "string"
+    },
+    "method": {
+      "type": "string"
+    },
+    "status": {
+      "type": "integer"
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Default 100."
+    },
+    "clear": {
+      "type": "boolean",
+      "description": "Forget the requests afterwards."
+    }
+  },
+  "required": [
+    "tabId"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_read_page`
+
+Read a page as a list of elements with refs such as [e12] for other browser tools. Refs stay valid until the tab opens another page. Embedded frames are not included.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "filter": {
+      "type": "string",
+      "description": "Only controls and links, or also text and structure. Default interactive.",
+      "enum": [
+        "interactive",
+        "all"
+      ]
+    },
+    "depth": {
+      "type": "integer",
+      "description": "Deepest level to include. Default 15."
+    },
+    "ref": {
+      "type": "string",
+      "description": "Read only inside this element."
+    }
+  },
+  "required": [
+    "tabId"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_request_access`
+
+Ask the user to allow a site in the built-in browser. Use it after a tool reports NEEDS_REQUEST_ACCESS, for the exact site you need.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "description": "Any address of the site."
+    },
+    "reason": {
+      "type": "string",
+      "description": "One short sentence for the user: what you need the site for."
+    }
+  },
+  "required": [
+    "url"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_resize`
+
+Change the page area of a tab, for example to test a phone layout.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "width": {
+      "type": "integer"
+    },
+    "height": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tabId",
+    "width",
+    "height"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_tabs`
+
+List, create, or close tabs of the built-in browser.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": [
+        "list",
+        "create",
+        "close"
+      ]
+    },
+    "tabId": {
+      "type": "string",
+      "description": "Tab to close."
+    }
+  },
+  "required": [
+    "action"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
 
 <a id="deepseek-aidsh-experimental-browser-use-stagehand-native"></a>
 

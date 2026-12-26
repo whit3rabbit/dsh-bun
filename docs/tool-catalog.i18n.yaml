@@ -9,8 +9,8 @@
   en: 066f9812e4654a0e
   zh: 856d14e1884d4efe
 /tool-schema-catalog/tool-package-map:
-  en: 180f5118b1bb9fdb
-  zh: 92dcd753a8b8adfd
+  en: ac41cde03572f179
+  zh: 9ed78ee6e2298c86
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -66,8 +66,47 @@
   en: bf4236607199d61e
   zh: 82f4f749dcabc89f
 /tool-schema-catalog/deepseek-ai-dsh-mcp-resources/read-mcp-resource:
-  en: 5d92c07fa062734f
-  zh: 2d6f0cb8116cf567
+  en: 8617874a97e8a0e0
+  zh: 888eb1ec71233b21
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp:
+  en: b3a7e30dd80e86fc
+  zh: b3a7e30dd80e86fc
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-computer:
+  en: 0e063e520248ea72
+  zh: dab87b81128002f4
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-console:
+  en: 7d60d2a11932dc4e
+  zh: ff05cadc6f3c427d
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-find:
+  en: 5e7d2623e66180fd
+  zh: fe1b94a153772ae0
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-form-input:
+  en: 4ad05e841f57a0fe
+  zh: caca18219a8e81b6
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-get-page-text:
+  en: 34b7736b602a25a6
+  zh: 37e6de667437b13c
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-javascript:
+  en: d0b459c5dcd15b95
+  zh: 6a55a9f9144cc453
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-navigate:
+  en: f5e7f60a49e7852e
+  zh: 9828ce310fe58558
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-network:
+  en: e310420187d0c6d1
+  zh: f6d5b9a5b53a4bc0
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-read-page:
+  en: e5466499ec5b3265
+  zh: c2a9e7d4a6ecea20
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-request-access:
+  en: dfe3c895236dc076
+  zh: 30d67069fc6140f7
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-resize:
+  en: f9510a0bd201a0d6
+  zh: 51656d33ba4ad780
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-tabs:
+  en: 29ce03efd6183158
+  zh: 9e55478a6413bd80
 /tool-schema-catalog/deepseek-ai-dsh-experimental-browser-use-stagehand-native:
   en: 19e7df8d692b4375
   zh: 19e7df8d692b4375

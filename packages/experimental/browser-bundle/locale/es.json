@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Navegador",
+    "description": "Permite que el agente abra y use páginas web en un navegador Chrome, Edge o Chromium instalado en este equipo. Empieza con los sitios de tu equipo y pide permiso antes de abrir cualquier otro. Cada sesión recibe un navegador nuevo sin tus inicios de sesión."
+  }
+}

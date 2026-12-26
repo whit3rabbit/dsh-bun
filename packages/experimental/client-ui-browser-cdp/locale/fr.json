@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Autorisations du navigateur",
+    "description": "Vous demande votre accord dans la conversation avant que l'agent n'ouvre un nouveau site."
+  }
+}
