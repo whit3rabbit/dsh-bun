@@ -147,7 +147,7 @@ async function dialThrough(proxy: URL, authority: string, timeoutMs: number): Pr
   const host = proxy.hostname.replace(/^\[|\]$/gu, '')
   const port = Number(proxy.port || (secure ? 443 : 80))
   const socket = secure
-    ? await dialOne(connectTls({ host, port, servername: isIP(host) === 0 ? host : '' }), 'secureConnect', timeoutMs)
+    ? await dialOne(connectTls(port, host, { servername: isIP(host) === 0 ? host : '' }), 'secureConnect', timeoutMs)
     : await dialOne(connect({ host, port }), 'connect', timeoutMs)
   const credentials = proxy.username === ''
     ? ''
@@ -234,6 +234,8 @@ async function forwardRequest(
       answer.pipe(res)
       answer.once('error', () => { res.destroy() })
     })
+    // A tunnel through an outbound proxy arrives paused, so that nothing is lost before the client listens.
+    upstream.once('socket', () => { socket.resume() })
     upstream.once('error', () => {
       if (res.headersSent) res.destroy()
       else res.writeHead(502).end()

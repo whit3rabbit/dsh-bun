@@ -1,0 +1,72 @@
+/** Plugin configuration. @module */
+
+import type { Volatile } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+
+/** Configuration after defaults. Volatile fields change without a restart. */
+export interface ResolvedConfig {
+  /** Browser to start. The usual install locations are searched when it is absent. */
+  executablePath?: string
+  /** Run without a window. */
+  headless: boolean
+  /** Turn off Chromium's own sandbox. Only for containers that already isolate the browser. */
+  disableChromiumSandbox: boolean
+  /** Refuse every site that is not on this computer. */
+  localOnly: Volatile<boolean>
+  /** Open sites on this computer without asking. */
+  allowLoopbackWithoutPrompt: Volatile<boolean>
+  /** Origins the agent may always open. */
+  allowedOrigins: Volatile<string[]>
+  /** Origins, host names, or `*.` patterns the agent may never open. */
+  blockedOrigins: Volatile<string[]>
+  /** Host names that lead to the harness through another server. */
+  harnessHosts: string[]
+  viewportWidth: number
+  viewportHeight: number
+  maxTabs: number
+  /** Longest wait for a page before the tool returns what is there. */
+  navigationTimeoutMs: number
+  /** Deadline of one browser command, of startup, and of one connection. */
+  operationTimeoutMs: number
+  /** Time a closing browser gets before it is killed. */
+  shutdownGraceMs: number
+  /** How long a site request waits for the user. */
+  approvalTimeoutMs: number
+  /** Console messages kept per tab. */
+  maxConsoleEntries: number
+  /** Requests kept per tab. */
+  maxNetworkEntries: number
+  /** Longest text one tool call returns, in characters. */
+  maxOutputChars: number
+}
+
+const count = (fallback: number, max = 2 ** 31 - 1) => z.number().step(1).min(1).max(max).default(fallback)
+
+/** A bare host name of each entry, without scheme or port. */
+const hostName = z.transform(z.string(), (value) => {
+  const address = value.includes('://') ? value : `http://${value}`
+  if (!URL.canParse(address)) throw new Error(`browser-cdp: harnessHosts entry ${JSON.stringify(value)} is not a host name`)
+  return new URL(address).hostname
+})
+
+/** Loader validation and defaults. */
+export const Config = z.object({
+  executablePath: z.string(),
+  headless: z.boolean().default(true),
+  disableChromiumSandbox: z.boolean().default(false),
+  localOnly: z.boolean().default(true).volatile(),
+  allowLoopbackWithoutPrompt: z.boolean().default(true).volatile(),
+  allowedOrigins: z.array(z.string()).default([]).volatile(),
+  blockedOrigins: z.array(z.string()).default([]).volatile(),
+  harnessHosts: z.array(hostName).default([]),
+  viewportWidth: count(1_280, 3_840),
+  viewportHeight: count(800, 2_160),
+  maxTabs: count(8, 50),
+  navigationTimeoutMs: count(30_000),
+  operationTimeoutMs: count(30_000),
+  shutdownGraceMs: count(5_000),
+  approvalTimeoutMs: count(300_000),
+  maxConsoleEntries: count(500, 10_000),
+  maxNetworkEntries: count(500, 10_000),
+  maxOutputChars: count(30_000, 1_000_000),
+})

@@ -1,7 +1,10 @@
 import { createServer, request, type Server } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { proxyRouteFor } from '@deepseek-ai/dsh-http-proxy'
 import { startAddressProxy, type AddressProxy, type AddressProxyOptions, type RefusedRequest } from '../src/address-proxy.ts'
+
+vi.mock('@deepseek-ai/dsh-http-proxy', () => ({ proxyRouteFor: vi.fn(() => ({ proxied: false })) }))
 
 const cleanups: (() => Promise<void>)[] = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup() })
@@ -116,5 +119,35 @@ describe('address proxy', () => {
     const { port } = await proxy(() => undefined)
     await expect(raw(port, `GET http://127.0.0.1:${site.port}/ HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`)).resolves.toBe('')
     expect(site.hits).toEqual([])
+  })
+
+  it('sends public traffic, and only that, through the user\'s outbound proxy', async () => {
+    const site = await origin()
+    const asked: string[] = []
+    const outbound = createServer()
+    outbound.on('connect', (req, socket) => {
+      asked.push(`${req.url} ${req.headers['proxy-authorization']}`)
+      if (req.url?.startsWith('refused.test') === true) {
+        socket.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n')
+        return
+      }
+      const upstream = connect(site.port, '127.0.0.1', () => {
+        socket.write('HTTP/1.1 200 OK\r\n\r\n')
+        upstream.pipe(socket).pipe(upstream)
+      })
+      upstream.on('error', () => { socket.destroy() })
+      socket.on('error', () => { upstream.destroy() })
+    })
+    await new Promise<void>((resolve) => { outbound.listen(0, '127.0.0.1', resolve) })
+    cleanups.push(() => new Promise((resolve) => { outbound.close(() => { resolve() }) }))
+    const address = `http://us%40er:pw@127.0.0.1:${(outbound.address() as AddressInfo).port}`
+    vi.mocked(proxyRouteFor).mockReturnValue({ proxied: true, proxy: address } as never)
+    cleanups.push(async () => { vi.mocked(proxyRouteFor).mockReturnValue({ proxied: false } as never) })
+    const { port } = await proxy(() => undefined, async host => host === 'local.test' ? ['127.0.0.1'] : ['93.184.215.14'])
+    expect((await get(port, 'http://public.test/x')).status).toBe(201)
+    expect((await get(port, 'http://refused.test/')).status).toBe(502)
+    expect((await get(port, `http://local.test:${site.port}/`)).status).toBe(201)
+    const login = `Basic ${Buffer.from('us@er:pw').toString('base64')}`
+    expect(asked).toEqual([`public.test:80 ${login}`, `refused.test:80 ${login}`])
   })
 })

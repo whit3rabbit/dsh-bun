@@ -20,6 +20,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
  * - `CDP_FAILED` — the browser rejected an operation.
  * - `CDP_TIMEOUT` — the browser did not answer in time; the operation may still take effect.
  * - `JS_EVAL_FAILED` — the page script threw, or its result is not JSON data.
+ * - `IMAGES_UNSUPPORTED` — the Session's model does not accept screenshots; read the page instead.
  */
 export const BROWSER_ERROR_CODES = [
   'BROWSER_UNAVAILABLE',
@@ -38,6 +39,7 @@ export const BROWSER_ERROR_CODES = [
   'CDP_FAILED',
   'CDP_TIMEOUT',
   'JS_EVAL_FAILED',
+  'IMAGES_UNSUPPORTED',
 ] as const
 
 /** One code from {@link BROWSER_ERROR_CODES}. */
