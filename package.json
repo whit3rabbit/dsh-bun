@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-root",
-  "version": "0.4.0-alpha.2",
+  "version": "0.4.0-rc.1",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -271,7 +271,8 @@
     "upload:win:arm64": "pnpm --filter @deepseek-ai/dsh-desktop run upload:win:arm64",
     "upload:latest:win:arm64": "pnpm --filter @deepseek-ai/dsh-desktop run upload:latest:win:arm64",
     "verify-cordis-service-keys": "tsx scripts/verify-cordis-service-keys.ts",
-    "build:native-cua": "tsx scripts/build-native-cua.ts"
+    "build:native-cua": "tsx scripts/build-native-cua.ts",
+    "verify-cordis-context-isolation": "tsx scripts/verify-cordis-context-isolation.ts"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-hooks-claude-code": "workspace:*",
