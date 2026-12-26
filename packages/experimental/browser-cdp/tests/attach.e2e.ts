@@ -112,7 +112,7 @@ async function show() { for (const input of document.querySelectorAll('[type=fil
     await mkdir(join(workspace, 'sub'))
     await writeFile(join(workspace, 'sub', 'b.txt'), 'second')
     await symlink(join(home, 'secret.txt'), join(workspace, 'link.txt'))
-    const provider = ctx.plugin(Provider, { executablePath: executable, maxUploadBytes: 100 })
+    const provider = ctx.plugin(Provider, { executablePath: executable as string, maxUploadBytes: 100 })
     await provider
     await call(first, 'navigate', { url: `http://localhost:${site}/` })
     const page = (await call(first, 'find', { tabId: 't1', by: 'css', query: 'input,button' })).text
@@ -141,7 +141,7 @@ async function show() { for (const input of document.querySelectorAll('[type=fil
   it('runs steps in order and stops at the first failure', async () => {
     const site = await serve((_req, res) => { html(res, FORM) })
     const { ctx, first, call } = await mountTools()
-    await ctx.plugin(Provider, { executablePath: executable, maxOutputChars: 200 })
+    await ctx.plugin(Provider, { executablePath: executable as string, maxOutputChars: 200 })
     const url = `http://localhost:${site}/`
     const batch = (...steps: [string, unknown][]) => call(first, 'batch', { steps: steps.map(([tool, args]) => ({ tool: `browser_${tool}`, arguments: args })) })
     const done = await batch(['navigate', { url }], ['javascript', { tabId: 't1', code: '6 * 7' }], ['javascript', { tabId: 't1', code: '"y".repeat(500)' }])
@@ -164,7 +164,7 @@ async function show() { for (const input of document.querySelectorAll('[type=fil
 
   it('opens another browser after its settings changed', async () => {
     const { ctx, home, first, call } = await mountTools()
-    await ctx.plugin(Provider, { executablePath: executable })
+    await ctx.plugin(Provider, { executablePath: executable as string })
     await call(first, 'tabs', { action: 'create' })
     const [before] = await readdir(join(home, 'browser'))
     ctx.emit('loader/volatile-update', [['localOnly']])
