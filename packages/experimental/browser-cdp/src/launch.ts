@@ -57,7 +57,8 @@ const FIXED_FLAGS = [
   '--metrics-recording-only', '--password-store=basic', '--use-mock-keychain',
   // A restored page reports no load event.
   '--disable-back-forward-cache',
-  '--disable-features=OptimizationHints,NetworkTimeServiceQuerying,PreconnectToSearch,AimEnabled,MediaRouter,DialMediaRouteProvider,'
+  // The two Https features load https:// first, so the site policy would refuse a site the user allowed as http://.
+  '--disable-features=HttpsUpgrades,HttpsFirstBalancedMode,OptimizationHints,NetworkTimeServiceQuerying,PreconnectToSearch,AimEnabled,MediaRouter,DialMediaRouteProvider,'
   + 'Translate,InterestFeedContentSuggestions,CertificateTransparencyComponentUpdater,AutofillServerCommunication',
   '--enable-features=SkipListAccountsWithoutGaiaCookies',
 ] as const

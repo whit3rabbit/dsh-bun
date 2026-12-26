@@ -291,7 +291,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
     async mount(ctx) {
       await ctx.plugin(BrowserUseRegistry)
       await ctx.plugin(AgentRegistry)
-      await ctx.plugin(BrowserCdp)
+      // A named browser keeps the tools mounted on a computer without one; nothing connects to it.
+      await ctx.plugin(BrowserCdp, { cdpEndpoint: 'http://127.0.0.1:9' })
     },
   },
   {

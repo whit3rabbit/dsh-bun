@@ -63,6 +63,25 @@ describe('SitePolicy navigation', () => {
     expect(subject.refuseSite(new URL(url))?.code).toBe('DSH_ORIGIN_BLOCKED')
   })
 
+  it('keeps other local services open when the harness has a local public address', () => {
+    for (const own of ['localhost:3080', 'http://localhost:3080', 'http://127.0.0.1:3080/dsh']) {
+      const subject = policy({}, [own])
+      expect(navigate(subject, 'http://localhost:3000/'), own).toBeUndefined()
+      expect(navigate(subject, 'http://127.0.0.1:3080/'), own).toBe('DSH_ORIGIN_BLOCKED')
+      expect(navigate(subject, 'http://app.localhost:3080/'), own).toBe('DSH_ORIGIN_BLOCKED')
+      expect(subject.checkAddress('rebound.test', 3080, ['127.0.0.1'])?.code, own).toBe('DSH_ORIGIN_BLOCKED')
+    }
+    expect(navigate(policy({}, ['http://localhost']), 'http://localhost/')).toBe('DSH_ORIGIN_BLOCKED')
+    expect(navigate(policy({}, ['localhost']), 'https://localhost/')).toBe('DSH_ORIGIN_BLOCKED')
+    expect(navigate(policy({}, ['localhost']), 'http://localhost:3000/')).toBeUndefined()
+  })
+
+  it('refuses every port of a harness address in the network whose port is unknown', () => {
+    expect(navigate(policy({}, ['192.168.1.9']), 'http://192.168.1.9:8080/')).toBe('DSH_ORIGIN_BLOCKED')
+    expect(navigate(policy({}, ['192.168.1.9:8080']), 'http://192.168.1.9:8080/')).toBe('DSH_ORIGIN_BLOCKED')
+    expect(navigate(policy({}, ['192.168.1.9:8080']), 'http://192.168.1.9:3000/')).toBe('NEEDS_REQUEST_ACCESS')
+  })
+
   it('lets the block list win over every grant', () => {
     const subject = policy({
       allowedOrigins: ['https://a.example.com', 'https://b.test'], blockedOrigins: ['*.example.com', 'b.test', 'https://c.test'],

@@ -39,18 +39,18 @@ const GUIDANCE = 'The browser_* tools control a built-in browser that starts emp
   + 'Let the user enter passwords and payment details.'
 
 /**
- * Register the browser tools. No browser starts before the first call that needs one.
+ * Register the browser tools. No browser starts before the first call that needs one. Without an installed or
+ * configured browser the model gets no tools; a change of the settings that choose one checks again.
  * @param ctx - context providing browser registration, Agents, tools, and the system prompt.
  * @param config - resolved configuration.
  */
-export function apply(ctx: Context, config: ResolvedConfig): void {
-  ctx.effect(function* () {
+export async function apply(ctx: Context, config: ResolvedConfig): Promise<void> {
+  await ctx.effect(async function* () {
     yield ctx.browserUse.register(brandString<BrowserUseProviderName>('browser-cdp'))
     const sessions = new BrowserSessions(ctx, config, dshHomePath('browser'))
     yield () => sessions.dispose()
-    yield ctx.on('loader/volatile-update', (paths) => { if (paths.some(([field]) => ENGINE_FIELDS.has(field))) sessions.restart() })
     watchWrittenPages(ctx, sessions, config)
-    const tools = ctx.plugin({
+    const mountTools = () => ctx.plugin({
       name: 'browser-cdp-tools',
       inject: ['tools', 'systemPrompt'],
       apply(inner) {
@@ -63,7 +63,33 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
         })
       },
     })
-    yield tools.dispose
+    let tools: ReturnType<typeof mountTools> | undefined
+    let disposing = false
+    const update = async (): Promise<void> => {
+      const available = await sessions.available()
+      if (disposing || available === (tools !== undefined)) return
+      if (available) {
+        tools = mountTools()
+        await tools
+        return
+      }
+      const mounted = tools
+      tools = undefined
+      await mounted?.dispose()
+    }
+    let updated = update()
+    yield async () => {
+      disposing = true
+      await updated
+      await tools?.dispose()
+    }
+    await updated
+    if (tools === undefined) ctx.logger.warn('browser-cdp: no Chrome, Chromium, Edge, or Brave browser was found, so the agent gets no browser tools')
+    yield ctx.on('loader/volatile-update', (paths) => {
+      if (!paths.some(([field]) => ENGINE_FIELDS.has(field))) return
+      sessions.restart()
+      updated = updated.then(update).catch((error: unknown) => { ctx.logger.error('browser-cdp: the browser tools could not be updated', error) })
+    })
     // Profiles without a web server have nobody to show a page to.
     const view = ctx.plugin({ name: 'browser-cdp-view', inject: ['webServer'], apply: (inner) => { registerViewRoute(inner, sessions) } })
     yield view.dispose

@@ -1,7 +1,7 @@
 /** The browser tools through real Agent and tool services and a real browser. Skipped where none is installed. */
 
 import { execFileSync } from 'node:child_process'
-import { readdir } from 'node:fs/promises'
+import { chmod, readdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -162,9 +162,28 @@ describe.skipIf(executable === undefined)('browser tools', { retry: 0, timeout: 
   it('refuses the harness under every name it is known by', async () => {
     ctx.provide('webStartup', { trustedHosts: ['proxy.test:8443'], publicUrl: 'https://public.test/dsh' } as never)
     ctx.provide('webServer', { port: 4100 } as never)
+    ctx.provide('inspector', { port: 4101 } as never)
     await ctx.plugin(Provider, { executablePath: executable, harnessHosts: ['https://named.test'] } as never)
-    for (const url of ['http://localhost:4100/', 'http://127.0.0.1:4100/', 'https://proxy.test/', 'https://public.test/', 'http://named.test:81/']) {
+    for (const url of ['http://localhost:4100/', 'http://127.0.0.1:4100/', 'http://localhost:4101/', 'https://proxy.test/', 'https://public.test/', 'http://named.test:81/']) {
       expect((await call(first, 'navigate', { url })).code, url).toBe('DSH_ORIGIN_BLOCKED')
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('stops the address proxy when the browser\'s profile cannot be deleted', async () => {
+    const provider = mount()
+    await provider
+    await call(first, 'tabs', { action: 'create' })
+    const root = join(home, 'browser')
+    const [profile] = await readdir(root)
+    const command = execFileSync('ps', ['-axww', '-o', 'args='], { encoding: 'utf8' }).split('\n').find(line => line.includes(String(profile)) && line.includes('--proxy-server='))
+    const proxy = `${/--proxy-server=(\S+)/u.exec(command ?? '')?.[1]}/`
+    expect((await fetch(proxy)).ok).toBe(false)
+    await chmod(root, 0o500)
+    try {
+      await provider.dispose().catch(() => {})
+      await expect(fetch(proxy)).rejects.toThrow()
+    } finally {
+      await chmod(root, 0o700)
     }
   })
 

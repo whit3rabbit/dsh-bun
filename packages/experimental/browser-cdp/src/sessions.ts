@@ -48,6 +48,11 @@ interface WebAddresses {
   readonly publicUrl?: string
 }
 
+/** The field of the optional Inspector that names its unauthenticated debugging port. */
+interface InspectorPort {
+  readonly port?: number
+}
+
 /** Every Agent's browser and site policy. */
 export class BrowserSessions {
   private readonly policies = new WeakMap<Agent, SitePolicy>()
@@ -196,6 +201,16 @@ export class BrowserSessions {
     this.changed(sessionId)
   }
 
+  /**
+   * Tell whether a call can get a browser.
+   * @returns true when one is installed, and when the settings name one: a call that cannot start it reports why.
+   */
+  async available(): Promise<boolean> {
+    const { config } = this
+    if (config.cdpEndpoint.get() !== '' || config.executablePath.get() !== '') return true
+    return await this.installed().then(() => true, () => false)
+  }
+
   /** End every browser, because the settings that choose one changed. The next call of an Agent opens another. */
   restart(): void {
     const { engine } = this
@@ -215,11 +230,12 @@ export class BrowserSessions {
     for (const listener of [...this.watchers.get(sessionId) ?? []]) listener()
   }
 
-  /** Ports of this computer that control the agent: the harness, and the browser it is attached to. */
+  /** Ports of this computer that control the agent: the harness, its Inspector, and the browser it is attached to. */
   private controlPorts(): number[] {
-    const harness = this.ctx.get('webServer')?.port
+    const inspector = this.ctx.get('inspector') as InspectorPort | undefined
     const endpoint = this.config.cdpEndpoint.get()
-    return [...harness === undefined ? [] : [harness], ...endpoint === '' ? [] : [effectivePort(new URL(endpoint))]]
+    return [this.ctx.get('webServer')?.port, inspector?.port, endpoint === '' ? undefined : effectivePort(new URL(endpoint))]
+      .filter(port => port !== undefined)
   }
 
   /**
@@ -229,7 +245,13 @@ export class BrowserSessions {
   private harnessHosts(): string[] {
     const startup = this.ctx.get('webStartup') as WebAddresses | undefined
     const { trustedHosts = [], publicUrl } = startup ?? {}
-    return [...this.config.harnessHosts, ...trustedHosts, ...publicUrl === undefined ? [] : [new URL(publicUrl).host]]
+    return [...this.config.harnessHosts, ...trustedHosts, ...publicUrl === undefined ? [] : [new URL(publicUrl).origin]]
+  }
+
+  private installed(): Promise<string> {
+    return findBrowser(this.config.executablePath.get() || undefined, {
+      platform: process.platform, env: process.env, home: homedir(), usable: isExecutableFile,
+    })
   }
 
   /** Start a browser, or attach to the one the settings name. */
@@ -237,11 +259,8 @@ export class BrowserSessions {
     const { config } = this
     const endpoint = config.cdpEndpoint.get()
     if (endpoint !== '') return await attachBrowser({ endpoint, proxyPort, timeoutMs: config.operationTimeoutMs }, signal)
-    const executable = await findBrowser(config.executablePath.get() || undefined, {
-      platform: process.platform, env: process.env, home: homedir(), usable: isExecutableFile,
-    })
     return await launchBrowser({
-      executable, profileRoot: this.profileRoot, proxyPort, headless: config.headless.get(),
+      executable: await this.installed(), profileRoot: this.profileRoot, proxyPort, headless: config.headless.get(),
       disableChromiumSandbox: config.disableChromiumSandbox, timeoutMs: config.operationTimeoutMs,
       shutdownGraceMs: config.shutdownGraceMs,
     }, signal)
@@ -268,8 +287,12 @@ export class BrowserSessions {
       })
       const close = async (): Promise<void> => {
         forget()
-        await browser.close()
-        await Promise.all([proxy.close(), uploads.dispose()])
+        // A profile that cannot be deleted must not keep the proxy listening.
+        try {
+          await browser.close()
+        } finally {
+          await Promise.all([proxy.close(), uploads.dispose()])
+        }
       }
       try {
         const viewport = { width: config.viewportWidth, height: config.viewportHeight }

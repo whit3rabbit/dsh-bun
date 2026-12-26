@@ -74,10 +74,10 @@ export async function browser({ settings, ownPort, open = false, maxTabs = 5, on
   const refused: RefusedRequest[] = []
   const proxy = await startAddressProxy({
     policy: effective, onRefused: (entry) => { refused.push(entry) }, connectTimeoutMs: 3_000,
-    // No test name reaches a real resolver.
+    // No test name reaches a real resolver. Chromium treats names under .test as private, so one test needs another.
     resolve: async (host) => {
       onLookup?.(host)
-      if (!host.endsWith('.test')) throw new Error(`unexpected lookup of ${host}`)
+      if (!host.endsWith('.test') && host !== 'site.example.com') throw new Error(`unexpected lookup of ${host}`)
       return ['127.0.0.1']
     },
   })

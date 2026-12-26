@@ -21,7 +21,7 @@ export interface SitePolicySettings {
 export interface OwnListener {
   /** Listening ports on this computer. */
   readonly ports: readonly number[]
-  /** Host names that lead to the harness through another server. */
+  /** Hosts, `host:port` pairs, or addresses that lead to the harness through another server. */
   readonly hosts: readonly string[]
 }
 
@@ -245,8 +245,7 @@ export class SitePolicy {
     const name = bareHost(host)
     const always = this.refuseAlways(name, port, undefined)
     if (always !== undefined) return always
-    const here = (address: string): boolean => isLoopbackAddress(address) || this.isInterface(address)
-    if (this.own().ports.includes(port) && addresses.some(here)) return OWN_REFUSAL
+    if (addresses.some(address => this.isOwn(address, port))) return OWN_REFUSAL
     const settings = this.settings()
     const endpoint = endpointKey(name, port)
     if (settings.localOnly && (addresses.length === 0 || !addresses.every(isLoopbackAddress))) return LOCAL_ONLY_REFUSAL
@@ -274,10 +273,14 @@ export class SitePolicy {
     return own.check(address, family === 4 ? 'ipv4' : 'ipv6')
   }
 
-  private refuseAlways(host: string, port: number, origin: string | undefined): Refusal | undefined {
+  private isOwn(host: string, port: number): boolean {
     const own = this.own()
-    const local = own.ports.includes(port) && (isLoopbackHost(host) || this.isInterface(host))
-    if (local || own.hosts.some(entry => entryHost(entry) === host)) return OWN_REFUSAL
+    return (own.ports.includes(port) && (isLoopbackHost(host) || this.isInterface(host)))
+      || own.hosts.some(entry => leadsToHarness(entry, host, port))
+  }
+
+  private refuseAlways(host: string, port: number, origin: string | undefined): Refusal | undefined {
+    if (this.isOwn(host, port)) return OWN_REFUSAL
     const settings = this.settings()
     if (settings.blockedOrigins.some(pattern => matchesBlocked(pattern, host, port, origin))) {
       return { code: 'ORIGIN_BLOCKED', message: `${origin ?? host} is on the user's block list.` }
@@ -331,6 +334,21 @@ function matchesBlocked(pattern: string, host: string, port: number, origin: str
   if (name !== host || origin === undefined) return name === host
   const opened = new URL(origin)
   return blocked.protocol === opened.protocol && effectivePort(blocked) === effectivePort(opened)
+}
+
+/**
+ * Whether a configured harness address covers a host and port. Other ports of a local address are different programs,
+ * such as the user's own development server. A public name is refused on every port.
+ */
+function leadsToHarness(entry: string, host: string, port: number): boolean {
+  const withScheme = entry.includes('://')
+  const address = withScheme ? entry : `http://${entry}`
+  const url = URL.canParse(address) ? new URL(address) : undefined
+  const name = bareHost(url?.hostname ?? entry)
+  if (url === undefined || !isLocalLiteral(name)) return name === host
+  if (withScheme || url.port !== '' || /:80$/u.test(entry)) return endpointKey(name, effectivePort(url)) === endpointKey(host, port)
+  // No port was given. The harness's own port on this computer is known; another server in front of it uses a default one.
+  return isLoopbackHost(name) ? isLoopbackHost(host) && (port === 80 || port === 443) : name === host
 }
 
 /** Host of a configured `host`, `host:port`, or address. The port is dropped, which refuses more rather than less. */

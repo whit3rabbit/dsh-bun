@@ -32,14 +32,14 @@ kind: "package-reference"
 - name: '@deepseek-ai/dsh-browser-cdp'
 ```
 
-必须已安装 Chrome、Edge、Brave 或 Chromium。找不到浏览器时，请设置 `executablePath`。
+必须已安装 Chrome、Edge、Brave 或 Chromium。找不到浏览器且设置中也没有指定时，智能体不会获得浏览器工具，日志会说明这一点。请设置 `executablePath`，或在安装浏览器后重新启动。
 
 ### 可以打开哪些网站
 
 | 地址 | 默认行为 |
 |---|---|
 | harness 自身的地址 | 无论使用哪个名称，始终拒绝 |
-| [正在运行的浏览器](#use-a-running-browser)的调试端口 | 始终拒绝 |
+| [正在运行的浏览器](#use-a-running-browser)或 [Inspector](../inspector/README.zh.md) 的调试端口 | 始终拒绝 |
 | 此电脑上的其他服务 | 对智能体和此电脑上的页面直接打开，不询问 |
 | 公共网站 | `localOnly` 开启时拒绝；关闭后每个网站都需要批准 |
 | 私有网络地址 | `localOnly` 开启时拒绝；关闭后每个主机和端口都需要批准，询问时会说明这是本地地址 |
@@ -56,6 +56,8 @@ kind: "package-reference"
 将 `cdpEndpoint` 设为此电脑上某个 Chromium 浏览器的调试地址，例如 `http://127.0.0.1:9222`。启动该浏览器时需使用 `--remote-debugging-port` 和独立的 `--user-data-dir`。智能体在其中使用单独的浏览器上下文：它看不到运行该浏览器的人的登录状态和标签页，并适用相同的网站和地址规则。同一时间只有一个会话可以使用它，直到该会话关闭。提供方只关闭自己的标签页，从不关闭浏览器。
 
 **此类浏览器中的 WebRTC 可以绕过地址规则发送 UDP。** 在其命令行中添加 `--webrtc-ip-handling-policy=disable_non_proxied_udp` 可以防止这种情况。提供方自行启动的浏览器已带有此参数。
+
+智能体打开 `http://` 地址时，此类浏览器还可能先加载 `https://`，智能体便需要为 `https://` 网站再次请求访问。添加 `--disable-features=HttpsUpgrades,HttpsFirstBalancedMode` 可以防止这种情况。
 
 ### 文件
 
@@ -76,7 +78,7 @@ kind: "package-reference"
 | `allowedOrigins` | `[]` | 不经询问即可打开的源；其他文本会使插件无法加载 |
 | `blockedOrigins` | `[]` | 永不打开的源、主机名或 `*.example.com` 模式；其他文本会使插件无法加载 |
 | `openWrittenPages` | `false` | 智能体写入页面和文档时在侧边栏中显示 |
-| `harnessHosts` | `[]` | 指向 harness 的其他名称，例如经由反向代理；已自动包含 `--trusted-host` 和 `--public-url` |
+| `harnessHosts` | `[]` | 指向 harness 的其他名称，例如经由反向代理；已自动包含 `--trusted-host` 和 `--public-url`。条目写明端口时，该本地地址的其他端口仍可打开 |
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-browser-cdp)列出其余限制和超时。四个网站字段和 `openWrittenPages` 立即生效。更改 `executablePath`、`headless` 或 `cdpEndpoint` 会关闭已打开的浏览器，下一次调用使用新值。其他更改会重启提供方。
 
@@ -179,6 +181,8 @@ The browser_* tools control a built-in browser that starts empty, with no sign-i
 - **不读取框架** — 元素列表和页面文本不包含嵌入的框架。截图和坐标包含它们。
 - **由出站代理解析名称** — harness 使用 HTTP 代理时，由该代理解析公共名称，因此 harness 无法检查它们指向的地址。只有该代理才能解析的名称视为公共名称，除非名称不含点号，或以 `.lan`、`.internal` 等私有名称后缀结尾。
 - **Chromium 自身的请求** — 浏览器会自行向 Google 发出少量请求。在批准公共网站之前，地址代理会拒绝它们，并且不解析其名称。
+- **公共地址在会话内保持开放** — 从 `allowedOrigins` 中移除网站会阻止再次导航到它，但它已打开的页面仍可从公共地址加载内容。请将该网站加入 `blockedOrigins`，或关闭会话。
+- **地址代理没有密码** — 浏览器运行期间，此电脑上的任何程序都可以通过其端口发送请求，并适用相同的地址规则。
 - **部分本地网站会询问两次** — harness 只在用户允许后才解析网站名称。如果普通名称随后指向本地地址，它会再次询问并说明该地址。
 - **部分本地请求会被拒绝** — 当其他网站的页面可能处于打开状态时，如果 `localhost` 上的页面用 `no-referrer` 隐藏自己的地址，它就无法读取 `127.0.0.1`，反之亦然。
 - **已连接的浏览器会一直被占用** — 会话在关闭之前一直占用正在运行的浏览器，即使不再使用它。
