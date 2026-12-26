@@ -346,6 +346,11 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
       - name: Merge master into privacy PR branch
         shell: bash
         env:
@@ -373,6 +378,12 @@ jobs:
 
           git checkout -B "$SYNC_BRANCH" origin/privacy
           if git merge --no-edit origin/master; then
+            # The merge brings a new version only to packages that master has. bun.lock records the versions too.
+            bun scripts/sync-deepseek-release.ts --align-versions
+            if ! git diff --quiet; then
+              bun install --lockfile-only
+              git commit -am "chore: set privacy-only packages to $(jq -r '.version' package.json)"
+            fi
             git push --force-with-lease origin "$SYNC_BRANCH"
 
             PR_TITLE="chore(sync): merge master into privacy (${BEHIND_COUNT} commits)"
