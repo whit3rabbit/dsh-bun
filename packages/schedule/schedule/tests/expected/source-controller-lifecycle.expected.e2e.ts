@@ -132,11 +132,10 @@ it.each(['src', 'lib'] as const)('selects %s launch and package resolution for t
     srcBin: options.binScript, libBin: options.libBinScript, configArgs: options.binArgs,
     ...(options.mode === undefined ? {} : { mode: options.mode }), tsconfigPath: options.tsconfigPath,
   })
-  expect(launch.command).toBe(process.execPath)
+  expect(launch.command).toBe(mode === 'src' ? 'bun' : process.execPath)
   expect(launch.args).toEqual(mode === 'src'
-    ? ['--import', expect.any(String), driver, ...options.binArgs]
+    ? ['--no-env-file', driver, ...options.binArgs]
     : [driver, ...options.binArgs])
-  expect(launch.env.TSX_TSCONFIG_PATH).toBe(mode === 'src' ? options.tsconfigPath : undefined)
   const cwd = await mkdtemp(join(tmpdir(), 'dsh-source-controller-launch-'))
   try {
     await options.prepare?.(cwd)
