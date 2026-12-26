@@ -299,6 +299,20 @@ function guardUpstreamWorkflow(file: string): boolean {
   return changed
 }
 
+/**
+ * Warn about jobs that call a reusable workflow in another repository.
+ *
+ * GitHub loads the called file before it evaluates any `if`. When this repository cannot read that file, GitHub
+ * rejects the whole workflow and the run fails, so the upstream-only guard does not help.
+ */
+function warnExternalWorkflowCalls(): void {
+  for (const file of globSync('.github/workflows/*.{yml,yaml}').sort()) {
+    for (const match of readFileSync(file, 'utf8').matchAll(/^ {4}uses:\s*(?!['"]?\.\/)(\S+)/gmu)) {
+      console.log(`::warning::${file} calls ${match[1] ?? ''}. If this repository cannot read it, disable the workflow in the Actions settings and list it in AGENTS.md.`)
+    }
+  }
+}
+
 function listUnmergedWithStatus(): Array<{ status: string; file: string }> {
   const out = git(['status', '--porcelain'], true)
   if (!out) return []
@@ -381,6 +395,7 @@ function main(): void {
       console.log(`Limited ${file} to the upstream repository`)
     }
   }
+  warnExternalWorkflowCalls()
   if (removeFiles.length > 0) {
     git(['rm', '-f', '--', ...removeFiles])
   }
