@@ -3171,6 +3171,11 @@ export interface Config {
 export interface PiAiProviderProfile {
   /** Credential reference (environment-variable name) resolved per request through `ctx.credentials`. */
   apiKeyEnv?: string
+  /**
+   * Send no API key, for a server that needs none. Unlike a profile that only omits `apiKeyEnv`, this one never
+   * uses a stored sign-in or a key from the environment. Excludes `apiKeyEnv`.
+   */
+  keyless?: boolean
   /** Name shown by configuration surfaces; defaults to the route key. */
   displayName?: string
   /**
