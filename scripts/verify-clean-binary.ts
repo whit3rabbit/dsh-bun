@@ -248,7 +248,15 @@ export function apply(ctx) {
     'old session': async () => (await ctx.sessionPersistence.open(${JSON.stringify(id)}, 'write')).header.id === ${JSON.stringify(id)},
     'plugin index': async () => (await ctx.pluginMarket.search(${JSON.stringify(url)}, { sort: { kind: 'index' }, offset: 0, limit: 1 })).total === 0,
   }
-  const search = async () => (await ctx.sessionSearch.search({ query: 'lantern' })).items.some(hit => hit.sessionId === ${JSON.stringify(id)})
+  // A search returns what is indexed so far after a short wait, so a slow machine needs more than one.
+  const search = async () => {
+    for (const deadline = Date.now() + 30_000; ;) {
+      const { items } = await ctx.sessionSearch.search({ query: 'lantern' })
+      const found = items.some(hit => hit.sessionId === ${JSON.stringify(id)})
+      if (found || Date.now() > deadline) return found
+      await new Promise(done => setTimeout(done, 250))
+    }
+  }
   // The skill providers register while the profile is still loading.
   setTimeout(async () => {
     const results = await Promise.all(Object.entries(checks).map(async ([name, check]) => {
