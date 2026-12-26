@@ -161,6 +161,22 @@ export class SitePolicy {
   }
 
   /**
+   * Decide whether a request's host name may be looked up. A lookup by itself can carry data to whoever runs the
+   * name's domain, so a name that could not be admitted anyway is refused before it.
+   * @param host - requested host name or address, brackets allowed.
+   * @param port - requested port.
+   * @returns the refusal, or undefined when {@link checkAddress} decides.
+   */
+  checkName(host: string, port: number): Refusal | undefined {
+    const name = bareHost(host)
+    const always = this.refuseAlways(name, port, undefined)
+    if (always !== undefined) return always
+    if (isIP(name) !== 0 || isLoopbackHost(name)) return undefined
+    if (this.settings().localOnly) return LOCAL_ONLY_REFUSAL
+    return this.publicOpen || this.endpoints.has(endpointKey(name, port)) ? undefined : NO_PUBLIC_SITE
+  }
+
+  /**
    * Decide whether any request of a page may connect. Called with every address the name resolved to, because the
    * caller connects to one of them.
    * @param host - requested host name or address, brackets allowed.
@@ -176,7 +192,7 @@ export class SitePolicy {
     const settings = this.settings()
     if (settings.localOnly && !addresses.every(isLoopbackAddress)) return LOCAL_ONLY_REFUSAL
     if (addresses.every(isPublicAddress)) {
-      return this.publicOpen ? undefined : { code: 'NEEDS_REQUEST_ACCESS', message: 'No public site has been allowed yet.' }
+      return this.publicOpen ? undefined : NO_PUBLIC_SITE
     }
     // An always-allowed name is not enough here: the saved entry does not say that the user accepted a local address.
     if (this.endpoints.has(endpointKey(name, port))) return undefined
@@ -210,6 +226,8 @@ export class SitePolicy {
 }
 
 const OWN_REFUSAL: Refusal = { code: 'DSH_ORIGIN_BLOCKED', message: 'This address belongs to the application running the agent and cannot be opened.' }
+
+const NO_PUBLIC_SITE: Refusal = { code: 'NEEDS_REQUEST_ACCESS', message: 'No public site has been allowed yet.' }
 
 const LOCAL_ONLY_REFUSAL: Refusal = {
   code: 'LOCAL_ONLY_BLOCKED',

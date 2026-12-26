@@ -25,10 +25,11 @@ async function origin(): Promise<{ port: number; hits: string[] }> {
   return { port: (server.address() as AddressInfo).port, hits }
 }
 
-async function proxy(checkAddress: AddressProxyOptions['policy']['checkAddress'], resolve?: AddressProxyOptions['resolve']) {
+async function proxy(checkAddress: AddressProxyOptions['policy']['checkAddress'], resolve?: AddressProxyOptions['resolve'],
+  checkName: AddressProxyOptions['policy']['checkName'] = () => undefined) {
   const refused: RefusedRequest[] = []
   const running: AddressProxy = await startAddressProxy({
-    policy: { checkAddress }, onRefused: (entry) => { refused.push(entry) }, connectTimeoutMs: 2_000, resolve,
+    policy: { checkName, checkAddress }, onRefused: (entry) => { refused.push(entry) }, connectTimeoutMs: 2_000, resolve,
   })
   cleanups.push(() => running.close())
   return { ...running, refused }
@@ -101,6 +102,17 @@ describe('address proxy', () => {
     await get(port, 'http://app.localhost:1/')
     expect(check).toHaveBeenCalledWith('app.localhost', 1, ['127.0.0.1', '::1'])
     expect(resolve).not.toHaveBeenCalled()
+  })
+
+  it('refuses a name without looking it up', async () => {
+    const check = vi.fn(() => undefined)
+    const resolve = vi.fn(async () => ['127.0.0.1'])
+    const { port, refused } = await proxy(check, resolve, () => refusal)
+    await expect(get(port, 'http://data.site.test/')).resolves.toEqual({ status: 403, body: 'not allowed' })
+    await expect(raw(port, 'CONNECT data.site.test:443 HTTP/1.1\r\n\r\n')).resolves.toMatch(/^HTTP\/1\.1 403 /u)
+    expect(resolve).not.toHaveBeenCalled()
+    expect(check).not.toHaveBeenCalled()
+    expect(refused.map(({ authority }) => authority)).toEqual(['data.site.test:80', 'data.site.test:443'])
   })
 
   it('answers 502 when a name or server cannot be reached', async () => {

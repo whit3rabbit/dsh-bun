@@ -109,7 +109,7 @@ bunx vitest run --config vitest.e2e.config.ts packages/experimental/browser-cdp
 | [`src/uploads.ts`](src/uploads.ts)、[`src/written-pages.ts`](src/written-pages.ts) | 上传文件的私有副本，以及已写入页面的通知 |
 | [`src/tools.ts`](src/tools.ts) | 工具 schema 和结果 |
 
-**两道关卡。** DevTools 的 `Fetch` 域会暂停每个主页面文档请求；页面提交时还会再检查一次，因为 Chromium 可以不发请求就显示预取的页面。`Fetch` 看不到 WebSocket 或按地址建立的连接，所以由 harness 内的代理判断每个连接。代理解析名称、检查每个地址，并连接到已检查的地址，从而阻止名称在检查和连接之间改变解析结果。
+**两道关卡。** DevTools 的 `Fetch` 域会暂停每个主页面文档请求；页面提交时还会再检查一次，因为 Chromium 可以不发请求就显示预取的页面。`Fetch` 看不到 WebSocket 或按地址建立的连接，所以由 harness 内的代理判断每个连接。对于无论如何都不会被放行的名称，代理不经解析就直接拒绝，因为解析本身也可能携带数据。否则，代理解析名称、检查每个地址，并连接到已检查的地址，从而阻止名称在检查和连接之间改变解析结果。
 
 **使用管道而非端口。** 任何本地进程都可以控制监听调试端口的浏览器。使用管道时，harness 被强制结束后 Chromium 也会退出。
 
@@ -175,7 +175,8 @@ The browser_* tools control a built-in browser that starts empty, with no sign-i
 
 - **不读取框架** — 元素列表和页面文本不包含嵌入的框架。截图和坐标包含它们。
 - **由出站代理解析名称** — harness 使用 HTTP 代理时，由该代理解析公共名称，因此 harness 无法检查它们指向的地址。
-- **Chromium 自身的请求** — 浏览器会自行向 Google 发出少量请求。在批准公共网站之前，地址代理会拒绝它们。
+- **Chromium 自身的请求** — 浏览器会自行向 Google 发出少量请求。在批准公共网站之前，地址代理会拒绝它们，并且不解析其名称。
+- **访问请求会解析其网站名称** — 在询问用户之前，harness 会解析该名称，以便在它指向本地地址时在问题中说明。`localOnly` 和阻止列表会在此之前拒绝该网站。
 - **已连接的浏览器会一直被占用** — 会话在关闭之前一直占用正在运行的浏览器，即使不再使用它。
 - **批处理是一次调用** — `tools/pre-execute` 监听器只能看到 `browser_batch`，看不到其中的步骤。网站策略仍会检查每个步骤。
 - **不保存登录状态** — 每个浏览器都从空白状态开始，会话关闭后即丢弃。回放只恢复对话，不恢复标签页。

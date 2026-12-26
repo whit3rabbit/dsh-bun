@@ -95,6 +95,23 @@ describe('SitePolicy addresses', () => {
     expect(check(subject, 'cdn.test', 443, PUBLIC)).toBeUndefined()
   })
 
+  it('permits lookups only for names that could be admitted', () => {
+    const name = (subject: SitePolicy, host: string, port = 443) => subject.checkName(host, port)?.code
+    const subject = policy({ blockedOrigins: ['ads.test'] })
+    expect(name(subject, 'cdn.test')).toBe('NEEDS_REQUEST_ACCESS')
+    expect(name(subject, 'localhost', 3000)).toBeUndefined()
+    expect(name(subject, '[::1]', 3000)).toBeUndefined()
+    // Approved as a local site: this name and port only.
+    subject.grantSession('http://nas.test:8080', true)
+    expect(name(subject, 'nas.test', 8080)).toBeUndefined()
+    expect(name(subject, 'nas.test', 8081)).toBe('NEEDS_REQUEST_ACCESS')
+    subject.grantSession('https://example.com', false)
+    navigate(subject, 'https://example.com/')
+    expect(name(subject, 'cdn.test')).toBeUndefined()
+    expect(name(subject, 'ads.test')).toBe('ORIGIN_BLOCKED')
+    expect(name(policy({ localOnly: true }), 'cdn.test')).toBe('LOCAL_ONLY_BLOCKED')
+  })
+
   it('keeps public addresses closed under localOnly', () => {
     expect(check(policy({ localOnly: true }), 'cdn.test', 443, PUBLIC)).toBe('LOCAL_ONLY_BLOCKED')
   })

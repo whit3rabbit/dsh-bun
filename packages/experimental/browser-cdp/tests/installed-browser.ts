@@ -59,21 +59,24 @@ export interface Setup {
   /** Permit everything, to show that a test's requests would otherwise arrive. */
   open?: boolean
   maxTabs?: number
+  /** Told about each name before it is resolved. */
+  onLookup?: (host: string) => void
 }
 
-export async function browser({ settings, ownPort, open = false, maxTabs = 5 }: Setup = {}) {
+export async function browser({ settings, ownPort, open = false, maxTabs = 5, onLookup }: Setup = {}) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-browser-e2e-'))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const policy = new SitePolicy(
     () => ({ localOnly: false, allowLoopbackWithoutPrompt: true, allowedOrigins: [], blockedOrigins: [], ...settings }),
     () => ({ port: ownPort, hosts: [] }),
   )
-  const effective = open ? { checkAddress: () => undefined, admitNavigation: () => undefined } : policy
+  const effective = open ? { checkName: () => undefined, checkAddress: () => undefined, admitNavigation: () => undefined } : policy
   const refused: RefusedRequest[] = []
   const proxy = await startAddressProxy({
     policy: effective, onRefused: (entry) => { refused.push(entry) }, connectTimeoutMs: 3_000,
     // No test name reaches a real resolver.
     resolve: async (host) => {
+      onLookup?.(host)
       if (!host.endsWith('.test')) throw new Error(`unexpected lookup of ${host}`)
       return ['127.0.0.1']
     },

@@ -109,7 +109,7 @@ The second command needs an installed browser and skips its tests without one.
 | [`src/uploads.ts`](src/uploads.ts), [`src/written-pages.ts`](src/written-pages.ts) | Private copies of uploaded files, and notices of written pages |
 | [`src/tools.ts`](src/tools.ts) | Tool schemas and results |
 
-**Two gates.** The DevTools `Fetch` domain pauses every main-page document request, and the page is checked again when it commits, because Chromium can show a prefetched page without a request. `Fetch` does not see WebSockets or connections by address, so a proxy inside the harness judges every connection. It resolves the name, checks every address, and connects to one it checked, which stops a name that changes its answer between the check and the connection.
+**Two gates.** The DevTools `Fetch` domain pauses every main-page document request, and the page is checked again when it commits, because Chromium can show a prefetched page without a request. `Fetch` does not see WebSockets or connections by address, so a proxy inside the harness judges every connection. It refuses a name that could not be admitted anyway without looking it up, because a lookup can itself carry data. Otherwise it resolves the name, checks every address, and connects to one it checked, which stops a name that changes its answer between the check and the connection.
 
 **A pipe, not a port.** Any local process can drive a browser that listens on a debugging port. The pipe also makes Chromium exit when the harness is killed.
 
@@ -175,7 +175,8 @@ Append-only; results follow the reusable prefix.
 
 - **Frames are not read** — the element list and page text leave out embedded frames. Screenshots and coordinates include them.
 - **An outbound proxy resolves names** — when the harness uses an HTTP proxy, that proxy resolves public names, so the harness cannot check the address they lead to.
-- **Chromium's own requests** — the browser makes a few requests of its own to Google. The address proxy refuses them until a public site is approved.
+- **Chromium's own requests** — the browser makes a few requests of its own to Google. The address proxy refuses them, without looking up their names, until a public site is approved.
+- **An access request looks up its site** — before asking the user, the harness resolves the name, so that the question can say when it leads to a local address. `localOnly` and the block list refuse the site before that.
 - **Attached browsers stay reserved** — a Session holds a running browser until it closes, even when it no longer uses it.
 - **A batch is one call** — `tools/pre-execute` listeners see `browser_batch`, not its steps. The site policy still checks each step.
 - **No saved sign-ins** — every browser starts empty, and closing the Session discards it. Replay restores the conversation, not tabs.

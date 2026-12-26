@@ -24,7 +24,7 @@ export interface RefusedRequest extends Refusal {
 
 /** How the proxy decides and reports. */
 export interface AddressProxyOptions {
-  readonly policy: Pick<SitePolicy, 'checkAddress'>
+  readonly policy: Pick<SitePolicy, 'checkName' | 'checkAddress'>
   /** Told about each refused request. */
   readonly onRefused?: ((request: RefusedRequest) => void) | undefined
   /** Deadline for resolving a name and for connecting, each. */
@@ -89,6 +89,12 @@ export async function startAddressProxy(options: AddressProxyOptions): Promise<A
 
 /** Resolve and judge one destination. The returned addresses are the only ones the caller may connect to. */
 async function admit(host: string, port: number, options: AddressProxyOptions): Promise<readonly string[]> {
+  const pass = (refusal: Refusal | undefined): void => {
+    if (refusal === undefined) return
+    options.onRefused?.({ ...refusal, authority: `${host}:${port}` })
+    throw new RefusedError(refusal)
+  }
+  pass(options.policy.checkName(host, port))
   const name = host.replace(/^\[|\]$/gu, '')
   let addresses: readonly string[] = [name]
   if (isIP(name) === 0) {
@@ -98,11 +104,7 @@ async function admit(host: string, port: number, options: AddressProxyOptions): 
       : await withDeadline((options.resolve ?? systemResolver)(name), options.connectTimeoutMs)
   }
   if (addresses.length === 0) throw new ConnectFailure(`${name} has no address`)
-  const refusal = options.policy.checkAddress(host, port, addresses)
-  if (refusal !== undefined) {
-    options.onRefused?.({ ...refusal, authority: `${host}:${port}` })
-    throw new RefusedError(refusal)
-  }
+  pass(options.policy.checkAddress(host, port, addresses))
   return addresses
 }
 
