@@ -7,7 +7,7 @@ import { types } from 'node:util'
 import type { ImportAttributes, ResolveFnOutput } from 'node:module'
 import * as nodeModule from 'node:module'
 const registerHooks = (nodeModule as { registerHooks?: (hooks: unknown) => { deregister(): void } }).registerHooks
-import type { ProgramImportHandler } from '../evaluators/types.ts'
+import type { ProgramImportHandler } from '../evaluator/types.ts'
 import { disabledImportError } from '../node-api-policy.ts'
 import { ImportEvaluationEndedError } from './evaluation-ended.ts'
 

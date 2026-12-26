@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-root",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -270,7 +270,8 @@
     "package:desktop:win:arm64:dir": "pnpm --filter @deepseek-ai/dsh-desktop run package:win:arm64:dir",
     "upload:win:arm64": "pnpm --filter @deepseek-ai/dsh-desktop run upload:win:arm64",
     "upload:latest:win:arm64": "pnpm --filter @deepseek-ai/dsh-desktop run upload:latest:win:arm64",
-    "verify-cordis-service-keys": "tsx scripts/verify-cordis-service-keys.ts"
+    "verify-cordis-service-keys": "tsx scripts/verify-cordis-service-keys.ts",
+    "build:native-cua": "tsx scripts/build-native-cua.ts"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-hooks-claude-code": "workspace:*",
@@ -368,8 +369,8 @@
     "diff": "^9.0.0",
     "pnpm": "11.28.5",
     "tsc-compat": "link:./scripts/tsc-compat",
-    "tsrs": "7.1.0-beta.tsrs5",
-    "typescript7": "npm:typescript@7.1.0-beta",
+    "tsrs": "7.1.0",
+    "typescript7": "npm:typescript@7.1.2",
     "@deepseek-ai/dsh-cua-windows": "workspace:*",
     "@deepseek-ai/dsh-timeline": "workspace:*",
     "ws": "^8.18.3",
@@ -382,7 +383,8 @@
     "@deepseek-ai/dsh-exec-host-local": "workspace:*",
     "@deepseek-ai/dsh-exec-host-ssh-config": "workspace:*",
     "@deepseek-ai/dsh-exec-host-ssh": "workspace:*",
-    "@deepseek-ai/dsh-exec-host-policy": "workspace:*"
+    "@deepseek-ai/dsh-exec-host-policy": "workspace:*",
+    "@deepseek-ai/dsh-typert-api-extractor": "workspace:*"
   },
   "patchedDependencies": {
     "@botiverse/oar@0.67.0": "patches/@botiverse__oar@0.67.0.patch",

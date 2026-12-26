@@ -19,8 +19,8 @@ export interface CompactionPolicyConfig {
   /** Largest pressure threshold in tokens, whatever the context window. Positive integer; defaults to `400000`. */
   maxThresholdTokens?: number
   /**
-   * Pressure headroom kept free in the context window. A configured value is kept in addition to the routed output
-   * reservation. Non-negative integer; defaults to `65536`, or to an eighth of the context window when lower.
+   * Tokens of the context window the pressure trigger keeps free. Non-negative integer; defaults to `32768`, or to an
+   * eighth of the context window when lower.
    */
   headroomTokens?: number
   /**
@@ -53,13 +53,18 @@ export interface CompactionPolicyConfig {
   summarizationProvider?: string
   /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */
   summarizationModel?: string
-  /** Provider generation cap for summarization. Defaults to configured `headroomTokens`, or `65536`; an explicit cap must be positive. */
+  /**
+   * Provider generation cap for summarization. Defaults to a configured `headroomTokens`,
+   * otherwise `65536`; an explicit cap must be positive.
+   */
   maxTokens?: number
   /**
    * Smallest output cap a summary request is sent with; an input that leaves less in the summary model's context
    * window is made smaller first. Defaults to `16384`, or `maxTokens` when lower; without a configured
    * `headroomTokens`, also at most a sixteenth of the context window. An explicit value must be positive and at most
-   * `maxTokens`.
+   * `maxTokens`. Unless a summarization model is configured, a routed model whose pressure trigger leaves less is a
+   * configuration error: steps after its first request warn once and skip automatic compaction, and a model switch to
+   * it is rejected.
    */
   minSummaryTokens?: number
   /** Most times one compaction drops its oldest messages from a summary request that did not fit; `0` never drops. Defaults to `3`. */
@@ -154,7 +159,7 @@ export type ResolvedCompactSpec = Omit<
 > & {
   /** Adapter-declared full window. */
   readonly contextWindow: number
-  /** Pressure threshold; excludes headroom and, when headroom is configured, reserved output tokens. */
+  /** Pressure threshold; excludes headroom but not reserved output tokens. */
   readonly thresholdTokens: number
   /** Newest messages kept after the checkpoint; `0` without `retainTail`. */
   readonly retainTokens: number
