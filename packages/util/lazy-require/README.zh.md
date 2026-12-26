@@ -45,6 +45,8 @@ const skill = embeddedFile('packages/skill/skill-office/assets/office/SKILL.md')
   ?? new URL('../assets/office/SKILL.md', import.meta.url)
 ```
 
+对于 `scripts/package-native-system.ts` 安装在这类可执行文件旁、并用 `import()` 而非 `require` 加载的 package，`installedModule(specifier)` 返回其入口。在其他环境中同样返回 `undefined`。
+
 -----
 
 <a id="understand-the-implementation"></a>

@@ -27,6 +27,18 @@ export function createLazyRequire<T>(specifier: string, parentURL: string | URL)
 }
 
 /**
+ * Locate a package that `scripts/package-native-system.ts` installs beside a standalone Bun executable. Resolution from
+ * a module inside the executable does not search the directories beside it.
+ * @param specifier - package or package subpath with an entry that `require` can resolve.
+ * @returns the entry's location on disk, or `undefined` when packages resolve from their own files.
+ * @throws an error with code `MODULE_NOT_FOUND` when the executable has no such package beside it.
+ */
+export function installedModule(specifier: string): URL | undefined {
+  const { Bun: bun } = globalThis as { Bun?: { isStandaloneExecutable?: boolean } }
+  return bun?.isStandaloneExecutable === true ? pathToFileURL(createRequire(process.execPath).resolve(specifier)) : undefined
+}
+
+/**
  * Locate a package file inside a standalone Bun executable. All packages share one module URL there, so a path relative
  * to `import.meta.url` finds nothing. `scripts/compile-binary.ts` lists the embedded files.
  * @param path - file or directory path from the repository root.

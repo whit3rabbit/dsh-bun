@@ -58,6 +58,7 @@
     "@deepseek-ai/dsh-llm": "workspace:*"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-lazy-require": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "zod": "4.6.6",
     "@deepseek-ai/dsh-cua": "workspace:*"

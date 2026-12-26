@@ -4538,6 +4538,7 @@
       "dependencies": {
         "@deepseek-ai/dsh-atomic-write": "workspace:*",
         "@deepseek-ai/dsh-brand": "workspace:*",
+        "@deepseek-ai/dsh-lazy-require": "workspace:*",
         "@deepseek-ai/dsh-llm": "workspace:*",
         "@deepseek-ai/dsh-storage-domain": "workspace:*",
         "@deepseek-ai/dsh-typert-protocol": "workspace:*",
@@ -4657,6 +4658,7 @@
       "version": "0.4.0-alpha.1",
       "dependencies": {
         "@deepseek-ai/dsh-cua": "workspace:*",
+        "@deepseek-ai/dsh-lazy-require": "workspace:*",
         "@deepseek-ai/schemastery": "workspace:~",
         "zod": "4.6.6",
       },
