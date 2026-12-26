@@ -222,7 +222,7 @@ async function runProbe(executable: string, home: string, name: string, rows = '
 
 /**
  * Use the package files and Worker entries that only exist inside the executable: bundled skills, the Worker that
- * verifies a migrated session, and the Worker that parses a plugin index.
+ * verifies a migrated session, the Worker that parses a plugin index, and the session search SQL.
  */
 async function verifyEmbeddedFiles(executable: string): Promise<string> {
   const home = join(tempHome, 'embedded-files')
@@ -231,13 +231,14 @@ async function verifyEmbeddedFiles(executable: string): Promise<string> {
   mkdirSync(session, { recursive: true })
   writeFileSync(join(session, 'session.v3.jsonl.zstd'), Buffer.concat([
     { type: 'session', version: 3, id, createdAt: 1788240617068, cwd: '/ws', isSeeded: false, delegationDepth: 0, agentPreset: 'standard' },
-    { type: 'permission/preset', data: { preset: 'workspace-write' } },
+    { seq: 0, time: 1788240617068, type: 'permission/preset', data: { preset: 'workspace-write' } },
+    { seq: 1, time: 1788240617069, type: 'session/title', data: { title: 'embedded lantern', messageSeqs: [], source: { kind: 'user' } } },
   ].map(line => zstdCompressSync(`${JSON.stringify(line)}\n`))))
   const index = createServer((_request, response) => { response.end(JSON.stringify({ format: 1, title: 'fixture index', plugins: [] })) })
   await new Promise<void>((done) => { index.listen(0, '127.0.0.1', done) })
   const url = `http://127.0.0.1:${String((index.address() as AddressInfo).port)}/index.json`
   installProbe(home, 'embedded-files-probe', `
-export const inject = ['skills', 'sessionPersistence', 'pluginMarket']
+export const inject = ['skills', 'sessionPersistence', 'pluginMarket', 'sessionSearch']
 export function apply(ctx) {
   const skill = name => async () => (await ctx.skills.get(name)).content.length > 0
   const checks = {
@@ -247,11 +248,14 @@ export function apply(ctx) {
     'old session': async () => (await ctx.sessionPersistence.open(${JSON.stringify(id)}, 'write')).header.id === ${JSON.stringify(id)},
     'plugin index': async () => (await ctx.pluginMarket.search(${JSON.stringify(url)}, { sort: { kind: 'index' }, offset: 0, limit: 1 })).total === 0,
   }
+  const search = async () => (await ctx.sessionSearch.search({ query: 'lantern' })).items.some(hit => hit.sessionId === ${JSON.stringify(id)})
   // The skill providers register while the profile is still loading.
   setTimeout(async () => {
     const results = await Promise.all(Object.entries(checks).map(async ([name, check]) => {
       try { return [name, await check()] } catch (error) { return [name, String(error)] }
     }))
+    // Opening the old session above migrates it, so search only then.
+    results.push(['session search', await search().catch(String)])
     console.log('embedded-files-probe:' + JSON.stringify(results))
   }, 2000)
 }

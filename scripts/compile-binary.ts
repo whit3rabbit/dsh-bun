@@ -72,6 +72,7 @@ const EMBEDDED_FILES = [
   'packages/extensions/creation-recommendations/skills',
   'packages/extensions/plugin-recommendations/skills',
   'packages/sandbox/sandbox-windows-acl/assets',
+  'packages/session-search/session-search-sqlite/resources',
   'packages/skill/skill-office/assets',
 ]
 

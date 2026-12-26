@@ -51,7 +51,7 @@ export const EMBEDDED_OPTIONAL_BUNDLES: Record<string, {
     "patches": [
       {
         "file": "@deepseek-ai/dsh-experimental-session-search/cordis.patch.yml",
-        "content": "- insert:\n    - id: optional-session-search\n      name: cordis:group\n      group: true\n      isolate:\n        sessionQuery: true\n      config:\n        - id: optional-session-query-sqlite\n          name: '@deepseek-ai/dsh-session-query-sqlite'\n          config:\n            path: ':memory:'\n            openAt: first-search\n        - id: optional-tool-session-query\n          name: '@deepseek-ai/dsh-tool-session-query'\n"
+        "content": "- insert:\n    - id: optional-session-search\n      name: cordis:group\n      group: true\n      config:\n        - id: optional-tool-session-query\n          name: '@deepseek-ai/dsh-tool-session-query'\n"
       }
     ],
     "meta": {
