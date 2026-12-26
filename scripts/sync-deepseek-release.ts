@@ -3,8 +3,12 @@
  *
  * Usage:
  *   bun scripts/sync-deepseek-release.ts --tag dsh-v0.3.0-rc.5 [--dry-run]
+ *   bun scripts/sync-deepseek-release.ts --align-versions
  *
- * Performs a `--no-commit --no-ff` merge of the requested upstream tag, resolves
+ * `--align-versions` only sets the DSH packages to the root version, without a merge. The `sync-privacy` job runs it
+ * for the packages that only the `privacy` branch has.
+ *
+ * `--tag` performs a `--no-commit --no-ff` merge of the requested upstream tag, resolves
  * fork-owned files, merges root/CLI/desktop and workspace `package.json` manifests
  * while preserving `"bun"` export conditions, adds missing `"bun"` conditions on
  * new packages/subpaths, sets the packages that only this fork has to the new version,
@@ -265,6 +269,13 @@ export function alignPackageVersions(version: string, root = '.'): string[] {
   return changed
 }
 
+/** Set the DSH packages to the version of the root manifest and print each manifest changed. */
+function alignToRootVersion(): void {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as PackageJson
+  if (!version) return
+  for (const file of alignPackageVersions(version)) console.log(`Set ${file} to ${version}`)
+}
+
 const UPSTREAM_GUARD = "github.repository == 'deepseek-ai/deepseek-harness'"
 
 /** Restrict one job's `if` value to the upstream repository, keeping a YAML anchor, quotes and `${{ }}`. */
@@ -349,6 +360,11 @@ function listUnmergedWithStatus(): Array<{ status: string; file: string }> {
 }
 
 function main(): void {
+  if (process.argv.includes('--align-versions')) {
+    alignToRootVersion()
+    return
+  }
+
   const { tag, dryRun } = parseArgs(process.argv.slice(2))
   const currentPkg = JSON.parse(readFileSync('package.json', 'utf8')) as PackageJson
   console.log(`Current version: ${currentPkg.version ?? 'unknown'}`)
@@ -460,9 +476,7 @@ function main(): void {
   }
 
   // After the conflict check: aborting the merge would leave edits to files that it did not touch.
-  if (nextPkg.version) {
-    for (const file of alignPackageVersions(nextPkg.version)) console.log(`Set ${file} to ${nextPkg.version}`)
-  }
+  alignToRootVersion()
 
   for (const readme of ['apps/cli/README.md', 'packages/boot/app-boot/README.md']) {
     const i18nFile = readme.replace(/\.md$/u, '.i18n.yaml')
