@@ -50,7 +50,7 @@ We are converting a direct clone/fork of `https://github.com/deepseek-ai/deepsee
   - `sync-evinelias`: merges new `evinelias/dsh-bun` `master` commits into PR branch `sync/evinelias-master` → `master` (or opens `[Upstream Sync Conflict] evinelias/dsh-bun`).
   - `watch-bun-releases`: checks `oven-sh/bun` latest release (forward-only), bumps `package.json` (`engines.bun`, `@types/bun`), the `bun-version:` pins in a fixed list of workflows (add a workflow to that list when you pin Bun in it), and `README.md`, runs the full Ubuntu verification suite, and opens PR `sync/bun-latest` → `master` only when green (otherwise opens `[Bun Upgrade Failed] Bun v<ver>`).
   - `watch-deepseek-releases`: checks `deepseek-ai/deepseek-harness` latest release (including prereleases), runs `bun scripts/sync-deepseek-release.ts --tag <tag>` and the full Ubuntu verification suite on `sync/deepseek-release`, and opens PR → `master` when clean and green (otherwise opens `[Upstream Release] deepseek-ai/deepseek-harness <tag>`).
-  - `sync-privacy`: merges `master` into PR branch `sync/privacy-from-master` → `privacy` (or opens `[Privacy Sync Conflict] master -> privacy`).
+  - `sync-privacy`: merges `master` into PR branch `sync/privacy-from-master` → `privacy`, and sets the packages that only `privacy` has to the merged version (or opens `[Privacy Sync Conflict] master -> privacy`).
   - Optional repo secret `UPSTREAM_SYNC_TOKEN` (PAT with `contents: write`, `pull_requests: write`, `issues: write`) enables bot-created PRs to auto-trigger `pull_request` CI; without it, workflows fall back to `GITHUB_TOKEN`, and the PR's runs stay `action_required` until someone approves them on GitHub.
 
 ### Tagging & Release Pipeline
