@@ -93,15 +93,16 @@ export function trustedPath(path: string, directories: readonly string[], option
  * Copy an environment and apply {@link trustedPath} to its PATH, for a child that looks programs up itself.
  * @param env - environment to copy. On Windows its PATH key may have any case.
  * @param directories - directories whose contents are untrusted.
+ * @param writable - directories that a confined command can write; see {@link TrustedPathOptions.writable}.
  * @returns the copy, with every other variable unchanged.
  */
 export function trustedPathEnvironment<Env extends Readonly<Record<string, string | undefined>>>(
-  env: Env, directories: readonly string[],
+  env: Env, directories: readonly string[], writable: readonly string[] = [],
 ): Env & { PATH: string } {
   const key = pathKey(env)
   const copy: Record<string, string | undefined> = { ...env }
   Reflect.deleteProperty(copy, key)
-  copy.PATH = trustedPath(env[key] ?? '', directories)
+  copy.PATH = trustedPath(env[key] ?? '', directories, { writable })
   return copy as Env & { PATH: string }
 }
 
