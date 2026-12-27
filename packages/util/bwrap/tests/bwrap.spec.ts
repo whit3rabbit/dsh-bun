@@ -98,8 +98,8 @@ describe('bwrapProfileArgs', () => {
 })
 
 describe('bwrapRunnerArgv', () => {
-  it.each([RO, WW])('prefixes the $mode profile with the bwrap program', (policy) => {
-    expect(bwrapRunnerArgv(policy)).toEqual(['bwrap', ...bwrapProfileArgs(policy)])
+  it.each([RO, WW])('prefixes the $mode profile with the program', (policy) => {
+    expect(bwrapRunnerArgv('/usr/bin/bwrap', policy)).toEqual(['/usr/bin/bwrap', ...bwrapProfileArgs(policy)])
   })
 })
 

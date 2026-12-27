@@ -2,6 +2,7 @@
 import { execa } from 'execa'
 import hostedGitInfo from 'hosted-git-info'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import { trustedPathEnvironment } from '@deepseek-ai/dsh-trusted-path'
 import type { ParsedInstallSpec } from './install-spec.ts'
 
 /** Deadline and cancellation for each read-only access probe. */
@@ -45,7 +46,7 @@ async function readable(repository: string, dir: string, options: GitTransportOp
   const result = await execa('git', ['-c', 'core.askPass=', 'ls-remote', '--exit-code', '--', repository, 'HEAD'], {
     cwd: dir,
     env: {
-      ...scrubbedParentEnv(), ...options.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never',
+      ...trustedPathEnvironment({ ...scrubbedParentEnv(), ...options.env }, [process.cwd()]), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never',
       GIT_ASKPASS: '', SSH_ASKPASS: '', SSH_ASKPASS_REQUIRE: 'never',
     },
     extendEnv: false, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', reject: false,

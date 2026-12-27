@@ -8,9 +8,18 @@
 import { statSync } from 'node:fs'
 import { deniedReadPaths, workspaceWritableRoots } from '@deepseek-ai/dsh-sandbox'
 import type { RunnerFailureRule, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
+import { trustedExecutable } from '@deepseek-ai/dsh-trusted-path'
 
-/** The Bubblewrap executable, resolved through `PATH`. */
-const BWRAP_PROGRAM = 'bwrap'
+/**
+ * Find the Bubblewrap executable without the `PATH` entries that the contents of an untrusted directory can fill. A
+ * planted `bwrap` could run every command without confinement.
+ * @param directories - directories whose contents are untrusted: the working directory of this process, the workspace,
+ *   and every root a confined command can write.
+ * @returns its absolute path, or `undefined` when no trusted entry has one.
+ */
+export function bwrapProgram(directories: readonly string[]): string | undefined {
+  return trustedExecutable('bwrap', directories)
+}
 
 /**
  * Case-insensitive stderr substrings produced by a file effect that the
@@ -58,12 +67,13 @@ export function bwrapProfileArgs(policy: SandboxPolicy): string[] {
 
 /**
  * Build the Bubblewrap runner invocation for one file-effect policy.
+ * @param program - absolute path of the Bubblewrap executable, from {@link bwrapProgram}.
  * @param policy - file-effect policy to express as Bubblewrap mounts.
- * @returns the `bwrap` program and {@link bwrapProfileArgs}, before the
+ * @returns the program and {@link bwrapProfileArgs}, before the
  *   trailing `--` separator and command argv.
  * @throws {SandboxInvalidRootError} A `workspace-write` extra root cannot be
  *   inspected, is not a directory, or uses a symlink.
  */
-export function bwrapRunnerArgv(policy: SandboxPolicy): string[] {
-  return [BWRAP_PROGRAM, ...bwrapProfileArgs(policy)]
+export function bwrapRunnerArgv(program: string, policy: SandboxPolicy): string[] {
+  return [program, ...bwrapProfileArgs(policy)]
 }

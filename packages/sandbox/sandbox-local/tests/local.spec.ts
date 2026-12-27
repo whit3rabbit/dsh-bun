@@ -24,6 +24,8 @@ import { bwrapProfileArgs } from '@deepseek-ai/dsh-util-bwrap'
 import { landlockProfileArgs, seatbeltProfileArgs } from '../src/profiles.ts'
 
 const RO: SandboxPolicy = { mode: 'read-only', workspaceRoot: '/ws' }
+/** Stands in for the installed bwrap, which the test host may lack. */
+const BWRAP = '/usr/bin/bwrap'
 const WW: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: '/ws' }
 
 /** Every temp dir created by this file (fake launchers and runner entries), removed after each test. */
@@ -36,7 +38,7 @@ async function setup(config: Config = {}, internals: LocalSandboxProvider['inter
   const ctx = new Context()
   await ctx.plugin(LocalSandboxProvider, config)
   const sandbox = ctx.sandbox as LocalSandboxProvider
-  sandbox.internals = internals
+  sandbox.internals = { bwrapExec: BWRAP, ...internals }
   return { ctx, sandbox }
 }
 
@@ -211,7 +213,7 @@ describe('the platform chains', () => {
     const { sandbox } = await setup({}, { platform: 'linux', probeBwrap, probeLandlock })
     const confined = await sandbox.confine(['true'], RO)
     expect(confined).toEqual({
-      argv: ['bwrap', ...bwrapProfileArgs(RO), '--', 'true'],
+      argv: [BWRAP, ...bwrapProfileArgs(RO), '--', 'true'],
       enforcement: 'full',
       denialSignatures: ['read-only file system'],
       runnerFailureRules: [{ fatalSignatures: ['bwrap: '] }],
@@ -246,7 +248,7 @@ describe('the platform chains', () => {
     const { sandbox } = await setup({}, { platform: 'darwin', probeSeatbelt })
     const confined = await sandbox.confine(['bash', '-c', 'echo hi'], RO)
     expect(confined).toEqual({
-      argv: ['sandbox-exec', ...seatbeltProfileArgs(RO), '--', 'bash', '-c', 'echo hi'],
+      argv: ['/usr/bin/sandbox-exec', ...seatbeltProfileArgs(RO), '--', 'bash', '-c', 'echo hi'],
       enforcement: 'full',
       denialSignatures: ['operation not permitted'],
       runnerFailureRules: [{ fatalSignatures: ['sandbox-exec: '] }],
@@ -468,7 +470,7 @@ describe('the windows-acl probe (runner invocation contract)', () => {
     const probeWindowsAcl = vi.fn(() => false)
     const { sandbox } = await setup({}, { chain: ['windows-acl', 'bwrap'], probeWindowsAcl, probeBwrap: () => true })
     const confined = await sandbox.confine(['true'], RO)
-    expect(confined.argv[0]).toBe('bwrap')
+    expect(confined.argv[0]).toBe(BWRAP)
     expect(probeWindowsAcl).toHaveBeenCalledTimes(1)
   })
 
@@ -481,7 +483,7 @@ describe('the windows-acl probe (runner invocation contract)', () => {
     // unusable and the walk falls through to the injected bwrap verdict.
     const { sandbox } = await setup({}, { chain: ['windows-acl', 'bwrap'], probeBwrap: () => true })
     const confined = await sandbox.confine(['true'], RO)
-    expect(confined.argv[0]).toBe('bwrap')
+    expect(confined.argv[0]).toBe(BWRAP)
   }, 30_000)
 
   it('falls back to the runner source through tsx when the built entry is absent', async () => {
@@ -528,7 +530,7 @@ describe('the windows-acl probe (runner invocation contract)', () => {
     // override returning [] exercises the default probe's empty-argv guard.
     const { sandbox } = await setup({}, { chain: ['windows-acl', 'bwrap'], probeBwrap: () => true, windowsAclRunnerArgs: [] })
     const confined = await sandbox.confine(['true'], RO)
-    expect(confined.argv[0]).toBe('bwrap')
+    expect(confined.argv[0]).toBe(BWRAP)
   })
 
   it('re-runs a standalone Bun executable with the argument its entry reserves for the runner', async () => {

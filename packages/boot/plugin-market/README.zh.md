@@ -43,7 +43,7 @@ kind: "package-reference"
 
 索引源可以是直接返回 JSON 的地址，例如 `https://example.com/index.json`，也可以是 Git 仓库，例如 `git+https://github.com/acme/plugins.git` 或 `git+ssh://git@git.example.com/platform/plugins.git`。直接返回 JSON 的地址使用 HTTP 或 HTTPS，且不含凭据或片段。Git 源读取默认分支上仓库根目录的 `index.json`。添加 `?path=market%2Findex.json&ref=main` 可指定相对于仓库根目录的其他路径或引用。引用可以是分支名或完整的小写 SHA-1 提交 ID。
 
-通过 HTTPS 读取时，Git 使用运行 DSH Host 的用户配置的 Git 凭据助手。通过 SSH 读取时，Git 使用该用户的 SSH 配置和密钥。添加私有索引前，请先在运行 Host 的机器上配置访问权限。Git 的 `url.<base>.insteadOf` 规则可将仓库地址改写为另一个 HTTPS 或 SSH 地址。如果所选地址连接失败，Host 会报告错误，你可以修正索引源或 Host 的 Git 访问设置。
+通过 HTTPS 读取时，Git 使用运行 DSH Host 的用户配置的 Git 凭据助手。通过 SSH 读取时，Git 使用该用户的 SSH 配置和密钥。添加私有索引前，请先在运行 Host 的机器上配置访问权限。Host 会[忽略](../../util/trusted-path/README.zh.md) `PATH` 在其启动目录内找到的 `git`。Git 的 `url.<base>.insteadOf` 规则可将仓库地址改写为另一个 HTTPS 或 SSH 地址。如果所选地址连接失败，Host 会报告错误，你可以修正索引源或 Host 的 Git 访问设置。
 
 服务在列出或读取索引源时校验地址。`listIndexes` 报告不可用的 URL 及其拒绝原因，`search` 和 `entry` 拒绝访问该 URL。重复的 URL 只列出一次。
 

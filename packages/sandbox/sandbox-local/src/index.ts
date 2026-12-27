@@ -20,11 +20,11 @@ import {
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath, deniedReadPaths, workspaceRootPath } from '@deepseek-ai/dsh-sandbox'
-import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxBackendDescription, SandboxEnforcement, SandboxPolicy, SandboxRunner } from '@deepseek-ai/dsh-sandbox'
+import type { ConfinedArgv, RunnerFailureRule, SandboxBackendDescription, SandboxEnforcement, SandboxPolicy, SandboxRunner } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-skill'
 import { AclWriteGrant, isKoffiAvailable, isTempRootInsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@deepseek-ai/dsh-sandbox-windows-acl'
-import { BWRAP_DENIAL_SIGNATURES, BWRAP_RUNNER_FAILURE_RULES, bwrapProfileArgs, bwrapRunnerArgv } from '@deepseek-ai/dsh-util-bwrap'
+import { BWRAP_DENIAL_SIGNATURES, BWRAP_RUNNER_FAILURE_RULES, bwrapProfileArgs, bwrapProgram, bwrapRunnerArgv } from '@deepseek-ai/dsh-util-bwrap'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { landlockProfileArgs, seatbeltProfileArgs } from './profiles.ts'
 
@@ -71,8 +71,8 @@ export interface Config {
 }
 
 /** Probe whether `bwrap` can create the profile; the provider caches the bounded result. */
-function defaultProbeBwrap(timeoutMs: number): boolean {
-  const probe = spawnSync('bwrap', [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', 'true'], {
+function defaultProbeBwrap(program: string, timeoutMs: number): boolean {
+  const probe = spawnSync(program, [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', 'true'], {
     timeout: timeoutMs,
     stdio: 'ignore',
   })
@@ -131,6 +131,8 @@ export interface SandboxInternals {
   platform?: string
   /** Replaces the platform's chain wholesale (walk mechanics — e.g. probing a rung the product chains only reach unprobed). */
   chain?: readonly SelectedRunner['runner'][]
+  /** Replaces the resolved `bwrap` executable the probe and wraps invoke. */
+  bwrapExec?: string
   /** Replaces the functional `bwrap` probe (the Linux chain's first rung). */
   probeBwrap?: () => boolean
   /** Replaces the functional Landlock launcher probe (the Linux chain's second rung). */
@@ -337,7 +339,7 @@ export class LocalSandboxProvider extends SandboxProvider {
         runnerFailureRules: [{ fatalSignatures: this.configuredRunnerFailureSignatures }],
       })
     }
-    const selected = this.selectRunner(policy.mode)
+    const selected = this.selectRunner(policy)
     if (selected.runner === 'windows-acl') {
       if (!isKoffiAvailable()) {
         throw new SandboxUnavailableError(policy.mode, 'the koffi native module is not installed beside this executable')
@@ -385,7 +387,13 @@ export class LocalSandboxProvider extends SandboxProvider {
   /** The selected rung's runner invocation (program + profile arguments) for one policy. */
   private runnerArgv(runner: SelectedRunner['runner'], policy: SandboxPolicy): string[] {
     switch (runner) {
-      case 'bwrap': return bwrapRunnerArgv(policy)
+      case 'bwrap': {
+        const program = this.bwrapExec(policy)
+        if (program === undefined) {
+          throw new SandboxUnavailableError(policy.mode, 'bwrap is only on PATH entries inside the workspace or the start directory, which are not trusted')
+        }
+        return bwrapRunnerArgv(program, policy)
+      }
       case 'landlock': return [this.landlockLauncher(), ...landlockProfileArgs(policy)]
       case 'seatbelt': return [this.seatbeltExec(), ...seatbeltProfileArgs(policy)]
       case 'windows-acl': return this.windowsAclRunnerArgv(policy)
@@ -550,14 +558,14 @@ export class LocalSandboxProvider extends SandboxProvider {
    * functional probes in chain order. Fail closed when the platform has no
    * chain or no candidate passes — the command never runs.
    */
-  private selectRunner(mode: ConfinedSandboxMode): SelectedRunner {
-    this.selectedRunner ??= this.chainVerdict()
-    if (this.selectedRunner === 'unavailable') throw new SandboxUnavailableError(mode)
+  private selectRunner(policy: SandboxPolicy): SelectedRunner {
+    this.selectedRunner ??= this.chainVerdict(policy)
+    if (this.selectedRunner === 'unavailable') throw new SandboxUnavailableError(policy.mode)
     return this.selectedRunner
   }
 
   /** Walk this platform's chain: sole candidate unprobed, several probed in order, none usable → unavailable. */
-  private chainVerdict(): SelectedRunner | 'unavailable' {
+  private chainVerdict(policy: SandboxPolicy): SelectedRunner | 'unavailable' {
     const chain = this.internals.chain ?? PLATFORM_CHAINS[this.internals.platform ?? process.platform] ?? []
     const [first, ...rest] = chain
     if (first === undefined) return 'unavailable'
@@ -566,14 +574,14 @@ export class LocalSandboxProvider extends SandboxProvider {
       return { runner: first, enforcement: STATIC_ENFORCEMENT[first] }
     }
     for (const runner of chain) {
-      const enforcement = this.probeRunner(runner)
+      const enforcement = this.probeRunner(runner, policy)
       if (enforcement !== 'unusable') return { runner, enforcement }
     }
     return 'unavailable'
   }
 
   /** One rung's functional probe (each at most once, via the chain walk). */
-  private probeRunner(runner: SelectedRunner['runner']): SandboxEnforcement | 'unusable' {
+  private probeRunner(runner: SelectedRunner['runner'], policy: SandboxPolicy): SandboxEnforcement | 'unusable' {
     // bwrap's mount profile and Seatbelt's deny-file-write* profile govern
     // every promised file effect by construction, so their passing probes
     // are always full enforcement; the Landlock launcher's probe report
@@ -582,7 +590,10 @@ export class LocalSandboxProvider extends SandboxProvider {
     // AppContainer-ACL boundaries.
     switch (runner) {
       case 'bwrap': {
-        const probe = this.internals.probeBwrap ?? (() => defaultProbeBwrap(this.probeTimeoutMs))
+        const probe = this.internals.probeBwrap ?? (() => {
+          const program = this.bwrapExec(policy)
+          return program !== undefined && defaultProbeBwrap(program, this.probeTimeoutMs)
+        })
         return probe() ? 'full' : 'unusable'
       }
       case 'landlock': {
@@ -607,9 +618,21 @@ export class LocalSandboxProvider extends SandboxProvider {
     return this.internals.landlockLauncher ?? landlockLauncherPath()
   }
 
-  /** The `sandbox-exec` executable to probe and exec (test hook over the system one). */
+  /**
+   * The `bwrap` executable to probe and exec (test hook over the installed one). Looked up for every policy, because a
+   * workspace opened later can hold a PATH entry that was outside all earlier ones.
+   */
+  private bwrapExec(policy: SandboxPolicy): string | undefined {
+    return this.internals.bwrapExec
+      ?? bwrapProgram([process.cwd(), policy.workspaceRoot, ...policy.additionalWritableRoots ?? []])
+  }
+
+  /**
+   * The `sandbox-exec` executable to probe and exec (test hook over the system one). macOS ships it at this path on its
+   * read-only system volume, so a PATH lookup could only find a replacement.
+   */
   private seatbeltExec(): string {
-    return this.internals.seatbeltExec ?? 'sandbox-exec'
+    return this.internals.seatbeltExec ?? '/usr/bin/sandbox-exec'
   }
 
   /**

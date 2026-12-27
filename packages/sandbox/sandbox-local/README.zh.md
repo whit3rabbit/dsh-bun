@@ -74,13 +74,15 @@ Seatbelt、bwrap 和 Landlock 在 `workspace-write` 下包含策略显式指定�
 
 选择按平台优先、探测其次：每个平台都有 runner 链（`linux`：`bwrap` 再 Landlock；`darwin`：Seatbelt；`win32`：ACL 受限令牌 runner）。唯一候选直接选择、不探测；竞争候选按链序各执行一次功能探测，首个可用结论在提供方生命周期内缓存。没有链的平台、或链上所有探测都失败时，平台不可用，`confine()` 会拒绝执行。
 
+runner 本身在沙箱之外运行，因此工作区不得提供它。每条命令都会在[去除了](../../util/trusted-path/README.zh.md)宿主进程 cwd、工作区和额外可写根目录内条目的 `PATH` 上查找 `bwrap`，并以绝对路径启动。如果只有这类条目中存在它，`confine()` 会以 `SANDBOX_UNAVAILABLE` 拒绝。Seatbelt 始终运行 `/usr/bin/sandbox-exec`。
+
 ### 平台 profile
 
 bwrap profile 来自 [`dsh-util-bwrap`](../../util/bwrap/README.zh.md)：只读宿主根目录、全新 `/dev` 与私有 PID 命名空间中的 `/proc`，在 `workspace-write` 下另加临时的 `/tmp` 与工作区及每个显式额外根目录的可写绑定挂载。
 
 `@deepseek-ai/node-addon-system/landlock-run` API 提供平台 launcher、功能探测与授权词汇；此提供方只做模式到授权的映射，把路径解析与探测解析保留在带版本的 binary 中。
 
-Seatbelt profile 默认允许，带 `(deny file-write*)` 与来自共享 `writableRoots` 辅助函数的写入 allow-list，因此恰好管辖模式承诺的文件操作；每个根目录都经过规范化，因为 Seatbelt 匹配解析后的路径（`/tmp` 就是 `/private/tmp`）。
+Seatbelt profile 默认允许，带 `(deny file-write*)` 与来自共享 `writableRoots` 辅助函数的写入 allow-list，因此恰好管辖模式承诺的文件操作；每个根目录都经过规范化，因为 Seatbelt 匹配解析后的路径（`/tmp` 就是 `/private/tmp`）。请求 `network: 'none'` 时，它会添加 `(deny network*) (allow network* (local unix))`，因此出站网络访问会被拒绝，而本地 Unix 域套接字仍可使用。`denyReadPaths` 非空时，它会为每个经过规范化与校验的路径添加 `(deny file-read* (subpath ...))`。Landlock 与 Windows ACL 也会校验 `denyReadPaths`，但由于无法强制执行这些限制，只要设置了 `network: 'none'` 或 `denyReadPaths`，就会报告 `enforcement: 'partial'`。关于在 Docker 容器内运行 `bwrap` 与 Landlock 回退的对比，请参阅 `docker/README.md`。
 
 每条命令都会重新解析工作区与临时根目录，因此把根目录替换为链接会改变下一条命令的写入范围。最后一条 `(deny file-write-unlink file-write-create …)` 规则因此覆盖这些根目录解析时经过的每个目录项：根目录本身、其各级父目录，以及路径写法中的链接。命令仍可修改根目录内的所有内容，但不能重命名、删除或重新创建根目录本身。额外根目录不在此规则内，因为变成链接的额外根目录会以 `SANDBOX_INVALID_ROOT` 拒绝。工作区根目录以同样方式拒绝，这也能阻止由根目录范围更大的命令植入的链接，例如工作区包含本工作区的 Session。bwrap 和 Landlock 没有这样的拒绝规则，依赖的就是这项拒绝。
 
