@@ -35,7 +35,7 @@ const bwrap = trustedExecutable('bwrap', untrusted) // '/usr/bin/bwrap', or unde
 const env = trustedPathEnvironment(process.env, untrusted) // for a child such as git, which looks up its helpers
 ```
 
-请用 `trustedExecutable` 返回的路径启动程序。裸名称会在启动时再次查找，此时相对条目会从子进程的工作目录中选择程序。对于必须由系统提供的程序，请将 `homeDirectories()` 作为 `writable` 传入，使主目录绝不会提供它。对于还会启动其他程序的子进程，请传入 `trustedPathEnvironment`。拥有 `ctx.subprocess` 服务的代码请改为调用 [`trustedPathEnv()`](../../subprocess/subprocess/README.zh.md)，它也覆盖远端执行。
+请用 `trustedExecutable` 返回的路径启动程序。裸名称会在启动时再次查找，此时相对条目会从子进程的工作目录中选择程序。对于必须由系统提供的程序，请将 `homeDirectories()` 作为 `writable` 传入，使主目录绝不会提供它；`trustedPathEnvironment` 接受同样的参数。对于还会启动其他程序的子进程，请传入 `trustedPathEnvironment`。拥有 `ctx.subprocess` 服务的代码请改为调用 [`trustedPathEnv()`](../../subprocess/subprocess/README.zh.md)，它也覆盖远端执行。
 
 -----
 
