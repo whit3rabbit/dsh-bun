@@ -152,7 +152,7 @@ macOS 和 Windows 可能会提示安装包未签名。打开前请确认发行�
 { "command": ["/path/to/program", "argument"], "env": { "PATH": "/usr/bin:/bin" }, "title": "My product" }
 ```
 
-窗口会依次附加这些参数和 `--no-open --port 0`，在当前目录中运行该程序，并打开其输出中 `dsh web: ` 之后的地址。只有 `command` 是必填项。标准输入关闭时，该程序必须结束。
+窗口会依次附加这些参数和 `--no-open --port <number>`，在当前目录中运行该程序，并打开其输出中 `dsh web: ` 之后的地址。端口号由标题决定，使页面能保留其存储的数据；该端口被占用时为 0。只有 `command` 是必填项。标准输入关闭时，该程序必须结束。
 
 <a id="run-from-source"></a>
 
