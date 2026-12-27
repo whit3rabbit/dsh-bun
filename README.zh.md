@@ -176,6 +176,14 @@ Tauri v2 在原生窗口中打开 Web 界面，并管理本地 Bun 服务器。�
 
 macOS 和 Windows 可能会提示安装包未签名。打开前请确认发行来源和版本。
 
+其他产品可以将此窗口与自己的引擎和设置一起使用。每个发行版都单独提供该窗口，文件名为 `dsh-desktop-<target>`。使用 `--launch <file> [arguments...]` 启动它，或将该文件放入 macOS 应用，路径为 `Contents/Resources/launch.json`：
+
+```json
+{ "command": ["/path/to/program", "argument"], "env": { "PATH": "/usr/bin:/bin" }, "title": "My product" }
+```
+
+窗口会依次附加这些参数和 `--no-open --port 0`，在当前目录中运行该程序，并打开其输出中 `dsh web: ` 之后的地址。只有 `command` 是必填项。标准输入关闭时，该程序必须结束。
+
 <a id="run-from-source"></a>
 
 <details>

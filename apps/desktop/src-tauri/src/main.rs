@@ -1,8 +1,11 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use tauri::webview::NewWindowResponse;
@@ -80,12 +83,90 @@ fn find_sidecar_path() -> Result<PathBuf, String> {
     ))
 }
 
+/// A launch file: what to run instead of the bundled engine, for a product that brings its own engine and settings.
+#[derive(Debug, PartialEq, serde::Deserialize)]
+struct Launch {
+    /// The program and its first arguments. It must accept the sidecar's arguments and print the same address line.
+    command: Vec<String>,
+    /// Variables to add, because an app that is not started from a terminal gets few.
+    #[serde(default)]
+    env: HashMap<String, String>,
+    /// The window's title.
+    title: Option<String>,
+}
+
+fn read_launch_file(file: &Path) -> Result<Launch, String> {
+    let text = std::fs::read_to_string(file).map_err(|err| format!("Could not read {}: {}", file.display(), err))?;
+    let launch: Launch = serde_json::from_str(&text).map_err(|err| format!("{} is not a launch file: {}", file.display(), err))?;
+    if launch.command.is_empty() {
+        return Err(format!("{} names no command", file.display()));
+    }
+    Ok(launch)
+}
+
+/// The launch file and the arguments to add to its command, from `--launch <file> [arguments...]`. Only a macOS app may
+/// have one inside instead, because Finder passes no arguments. Elsewhere, a file beside the program is not trusted.
+fn launch_file(mut args: impl Iterator<Item = OsString>, inside: Option<PathBuf>) -> Option<(PathBuf, Vec<OsString>)> {
+    match args.next() {
+        Some(flag) if flag == "--launch" => Some((PathBuf::from(args.next().unwrap_or_default()), args.collect())),
+        _ => inside.filter(|file| file.is_file()).map(|file| (file, Vec::new())),
+    }
+}
+
+fn launch_file_inside_app() -> Option<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let contents = std::env::current_exe().ok()?.parent()?.parent()?.to_path_buf();
+    Some(contents.join("Resources").join("launch.json"))
+}
+
+fn launch_command(launch: &Launch, args: &[OsString], home: Option<PathBuf>) -> Command {
+    let mut cmd = Command::new(&launch.command[0]);
+    cmd.args(&launch.command[1..]).args(args).envs(&launch.env);
+    // The command may give the current directory a meaning, so keep it. Finder starts apps in the root of the disk, though.
+    let at_root = std::env::current_dir().map_or(true, |dir| dir.parent().is_none());
+    if let (true, Some(home)) = (at_root, home) {
+        cmd.current_dir(home);
+    }
+    cmd
+}
+
+/// The engine that is bundled with this app.
+fn bundled_command(app_handle: &tauri::AppHandle) -> Result<Command, String> {
+    let sidecar_path = find_sidecar_path()?;
+    let mut cmd = Command::new(&sidecar_path);
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let repo_root = manifest_dir.join("..").join("..");
+    if repo_root.exists() {
+        cmd.current_dir(&repo_root);
+    } else if let Some(parent) = sidecar_path.parent() {
+        cmd.current_dir(parent);
+    }
+    // Linux packages install the sidecar in /usr/bin and its files in /usr/lib, where it cannot find them by
+    // itself: it reads ripgrep from DSH_RG_PATH and native modules through NODE_PATH.
+    if cfg!(target_os = "linux") {
+        if let Ok(files) = app_handle.path().resource_dir().map(|dir| dir.join("binaries")) {
+            if files.is_dir() {
+                cmd.env("NODE_PATH", files.join("node_modules"));
+                cmd.env("DSH_RG_PATH", files.join("rg"));
+                cmd.current_dir(&files);
+            }
+        }
+    }
+    cmd.arg("web");
+    Ok(cmd)
+}
+
 /// Whether a link may leave the app. Other schemes can start local programs or open local files.
 fn opens_outside(url: &tauri::Url) -> bool {
     matches!(url.scheme(), "http" | "https" | "mailto")
 }
 
 fn main() {
+    // A launch file that cannot be used must not start the bundled engine instead, which has other settings.
+    let launch = launch_file(std::env::args_os().skip(1), launch_file_inside_app())
+        .map(|(file, args)| read_launch_file(&file).map(|launch| (launch, args)));
     let sidecar_child: Arc<Mutex<Option<std::process::Child>>> = Arc::new(Mutex::new(None));
     let sidecar_child_exit = sidecar_child.clone();
     let sidecar_child_window = sidecar_child.clone();
@@ -112,7 +193,11 @@ fn main() {
             // The config sets `create: false`, because only a window built here can handle new-window requests. Without a
             // handler, links do nothing on macOS. Do not register tauri-plugin-shell: its page script cancels clicks on
             // `target="_blank"` links and then calls a command that the page has no permission for.
-            WebviewWindowBuilder::from_config(&app_handle, &app.config().app.windows[0])?
+            let mut window = app.config().app.windows[0].clone();
+            if let Some(Ok((Launch { title: Some(title), .. }, _))) = &launch {
+                window.title = title.clone();
+            }
+            WebviewWindowBuilder::from_config(&app_handle, &window)?
                 .on_new_window(move |url, _features| {
                     if opens_outside(&url) {
                         // The replacement, tauri-plugin-opener, would be another dependency for this one call.
@@ -143,40 +228,26 @@ fn main() {
 
             // Spawn sidecar in a background thread
             thread::spawn(move || {
-                let sidecar_path = match find_sidecar_path() {
-                    Ok(path) => path,
+                let command = match launch {
+                    Some(Ok((launch, args))) => Ok(launch_command(&launch, &args, app_handle.path().home_dir().ok())),
+                    Some(Err(err)) => Err(err),
+                    None => bundled_command(&app_handle),
+                };
+                let mut cmd = match command {
+                    Ok(cmd) => cmd,
                     Err(err) => {
                         eprintln!("[Tauri Desktop Error] {}", err);
                         show_error(&app_handle, err);
                         return;
                     }
                 };
+                let program = PathBuf::from(cmd.get_program());
+                println!("[Tauri Desktop] Spawning sidecar: {:?}", program);
 
-                println!("[Tauri Desktop] Spawning sidecar: {:?}", sidecar_path);
-
-                let mut cmd = std::process::Command::new(&sidecar_path);
-                let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-                let repo_root = manifest_dir.join("..").join("..");
-                if repo_root.exists() {
-                    cmd.current_dir(&repo_root);
-                } else if let Some(parent) = sidecar_path.parent() {
-                    cmd.current_dir(parent);
-                }
-                // Linux packages install the sidecar in /usr/bin and its files in /usr/lib, where it cannot find them by
-                // itself: it reads ripgrep from DSH_RG_PATH and native modules through NODE_PATH.
-                if cfg!(target_os = "linux") {
-                    if let Ok(files) = app_handle.path().resource_dir().map(|dir| dir.join("binaries")) {
-                        if files.is_dir() {
-                            cmd.env("NODE_PATH", files.join("node_modules"));
-                            cmd.env("DSH_RG_PATH", files.join("rg"));
-                            cmd.current_dir(&files);
-                        }
-                    }
-                }
                 cmd.env("DSH_DESKTOP", "1");
                 cmd.env("MIMALLOC_PURGE_DELAY", "0");
-                // Start web profile in headless mode (no external browser spawn, port 0 for OS-assigned port)
-                cmd.args(["web", "--no-open", "--port", "0"]);
+                // No external browser, and a port that the system chooses.
+                cmd.args(["--no-open", "--port", "0"]);
                 // The engine stops when this pipe closes, which also happens when the shell crashes or is killed.
                 cmd.env("DSH_EXIT_WITH_STDIN", "1");
                 cmd.stdin(std::process::Stdio::piped());
@@ -241,7 +312,7 @@ fn main() {
                     }
                     Err(err) => {
                         eprintln!("[Tauri Desktop] Failed to spawn sidecar child: {}", err);
-                        show_error(&app_handle, format!("Failed to spawn engine: {}", err));
+                        show_error(&app_handle, format!("Failed to start {}: {}", program.display(), err));
                     }
                 }
             });
@@ -270,7 +341,51 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::opens_outside;
+    use super::{launch_command, launch_file, opens_outside, read_launch_file, Launch};
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    fn args(list: &[&str]) -> std::vec::IntoIter<OsString> {
+        list.iter().map(OsString::from).collect::<Vec<_>>().into_iter()
+    }
+
+    #[test]
+    fn the_argument_wins_over_the_file_inside_the_app() {
+        let inside = std::env::temp_dir().join(format!("dsh-inside-{}.json", std::process::id()));
+        assert_eq!(launch_file(args(&[]), Some(inside.clone())), None, "no file");
+        std::fs::write(&inside, "{}").unwrap();
+        assert_eq!(launch_file(args(&[]), Some(inside.clone())), Some((inside.clone(), vec![])));
+        // Older versions of macOS add an argument of their own.
+        assert_eq!(launch_file(args(&["-psn_0_1"]), Some(inside.clone())), Some((inside.clone(), vec![])));
+        let given = launch_file(args(&["--launch", "/a b.json", "--patch", "x"]), Some(inside.clone()));
+        assert_eq!(given, Some((PathBuf::from("/a b.json"), args(&["--patch", "x"]).collect())));
+        assert_eq!(launch_file(args(&[]), None), None);
+        std::fs::remove_file(inside).unwrap();
+    }
+
+    #[test]
+    fn a_launch_file_that_cannot_be_used_names_itself() {
+        let file = std::env::temp_dir().join(format!("dsh-launch-{}.json", std::process::id()));
+        for text in ["", "{}", r#"{"command":[]}"#, r#"{"command":"dsh"}"#] {
+            std::fs::write(&file, text).unwrap();
+            assert!(read_launch_file(&file).unwrap_err().contains(file.to_str().unwrap()), "{text}");
+        }
+        std::fs::write(&file, r#"{"command":["dsh"],"later":1}"#).unwrap();
+        assert_eq!(read_launch_file(&file), Ok(Launch { command: vec!["dsh".into()], env: Default::default(), title: None }));
+        std::fs::remove_file(&file).unwrap();
+        assert!(read_launch_file(&file).unwrap_err().contains(file.to_str().unwrap()), "missing");
+    }
+
+    #[test]
+    fn the_command_keeps_its_order_and_the_current_directory() {
+        let launch = Launch { command: vec!["dsh".into(), "a".into()], env: [("K".into(), "v".into())].into(), title: None };
+        let cmd = launch_command(&launch, &[OsString::from("b c")], Some(PathBuf::from("/home/me")));
+        assert_eq!(cmd.get_program(), "dsh");
+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["a", "b c"]);
+        assert_eq!(cmd.get_envs().collect::<Vec<_>>(), [("K".as_ref(), Some("v".as_ref()))]);
+        // Tests run in the crate, not in the root of the disk.
+        assert_eq!(cmd.get_current_dir(), None);
+    }
 
     #[test]
     fn only_web_and_mail_links_leave_the_app() {
