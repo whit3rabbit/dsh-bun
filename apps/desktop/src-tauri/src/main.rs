@@ -1,6 +1,9 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod page_dialogs;
+
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
@@ -158,6 +161,16 @@ fn bundled_command(app_handle: &tauri::AppHandle) -> Result<Command, String> {
     Ok(cmd)
 }
 
+/// The port to ask the engine for. The page's storage belongs to its address with the port, so a new port at every start
+/// would lose the layout and unsaved drafts. Each product gets its own, below the range that systems give out by themselves.
+/// 0, which is any free port, when it is taken: by a second window, for example.
+fn page_port(title: &str) -> u16 {
+    // FNV-1a, because the standard library's hash may change between releases.
+    let hash = title.bytes().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193));
+    let port = 20_000 + (hash % 10_000) as u16;
+    std::net::TcpListener::bind(("127.0.0.1", port)).map_or(0, |_| port)
+}
+
 /// Whether a link may leave the app. Other schemes can start local programs or open local files.
 fn opens_outside(url: &tauri::Url) -> bool {
     matches!(url.scheme(), "http" | "https" | "mailto")
@@ -197,7 +210,10 @@ fn main() {
             if let Some(Ok((Launch { title: Some(title), .. }, _))) = &launch {
                 window.title = title.clone();
             }
-            WebviewWindowBuilder::from_config(&app_handle, &window)?
+            let title = window.title.clone();
+            let webview = WebviewWindowBuilder::from_config(&app_handle, &window)?
+                // The page receives dropped files. One that it does not want would open in place of the page.
+                .on_navigation(|url| url.scheme() != "file")
                 .on_new_window(move |url, _features| {
                     if opens_outside(&url) {
                         // The replacement, tauri-plugin-opener, would be another dependency for this one call.
@@ -209,6 +225,10 @@ fn main() {
                     NewWindowResponse::Deny
                 })
                 .build()?;
+            #[cfg(target_os = "macos")]
+            webview.with_webview(|webview| page_dialogs::install(&webview))?;
+            #[cfg(not(target_os = "macos"))]
+            let _ = webview;
 
             let sidecar_child_setup = sidecar_child.clone();
 
@@ -246,8 +266,7 @@ fn main() {
 
                 cmd.env("DSH_DESKTOP", "1");
                 cmd.env("MIMALLOC_PURGE_DELAY", "0");
-                // No external browser, and a port that the system chooses.
-                cmd.args(["--no-open", "--port", "0"]);
+                cmd.args(["--no-open", "--port", &page_port(&title).to_string()]);
                 // The engine stops when this pipe closes, which also happens when the shell crashes or is killed.
                 cmd.env("DSH_EXIT_WITH_STDIN", "1");
                 cmd.stdin(std::process::Stdio::piped());
@@ -341,7 +360,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{launch_command, launch_file, opens_outside, read_launch_file, Launch};
+    use super::{launch_command, launch_file, opens_outside, page_port, read_launch_file, Launch};
     use std::ffi::OsString;
     use std::path::PathBuf;
 
@@ -385,6 +404,16 @@ mod tests {
         assert_eq!(cmd.get_envs().collect::<Vec<_>>(), [("K".as_ref(), Some("v".as_ref()))]);
         // Tests run in the crate, not in the root of the disk.
         assert_eq!(cmd.get_current_dir(), None);
+    }
+
+    #[test]
+    fn the_page_keeps_its_port_unless_it_is_taken() {
+        let port = page_port("A test of the page's port");
+        assert!((20_000..30_000).contains(&port));
+        assert_eq!(page_port("A test of the page's port"), port);
+        assert_ne!(page_port("Another product"), port);
+        let _taken = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        assert_eq!(page_port("A test of the page's port"), 0);
     }
 
     #[test]
