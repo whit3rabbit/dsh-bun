@@ -149,6 +149,16 @@ jobs:
             gh release upload "${RELEASE_TAG}" ./rg-${{ matrix.rust_target }}${{ matrix.ext }} --clobber
           fi
 
+      # The window without the engine, for a product that brings its own. See the launch file in README.md.
+      - name: Upload the bare desktop window to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag_name || github.ref_name }}
+        run: |
+          cp ./apps/desktop/src-tauri/target/${{ matrix.rust_target }}/release/dsh-desktop${{ matrix.ext }} ./dsh-desktop-${{ matrix.rust_target }}${{ matrix.ext }}
+          gh release upload "${RELEASE_TAG}" ./dsh-desktop-${{ matrix.rust_target }}${{ matrix.ext }} --clobber
+
       # The executable above has no terminals or images: those need modules beside it. The linux-runtime job packages Linux.
       - name: Build the runtime archive
         if: matrix.os != 'ubuntu-22.04'
