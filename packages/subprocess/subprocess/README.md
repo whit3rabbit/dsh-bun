@@ -52,6 +52,8 @@ const { exitCode, signal } = await handle.done
 const output = handle.collected.stdout?.readFrom(0)
 ```
 
+To start a program such as Git in a directory with untrusted contents, call `trustedPathEnv([directory])` first and pass its result both to `resolveExecutable()` and in the spawn request's `env`. Otherwise a PATH entry inside a repository lets that repository supply the program, or a helper that the program starts.
+
 ### Choosing how output is delivered
 
 - `'pipe'` hands you the raw stream for your own protocol framing — JSON-RPC for the LSP host, ndjson for the ACP backend.

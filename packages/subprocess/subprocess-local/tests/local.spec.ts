@@ -2,15 +2,19 @@ import { PassThrough } from 'node:stream'
 import os from 'node:os'
 import { syncBuiltinESMExports } from 'node:module'
 import { describe, expect, it, vi } from 'vitest'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, delimiter, dirname, join, relative, resolve } from 'node:path'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
 import type { IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
+import { SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
 import type { SubprocessSpawnSpec, SubprocessTerminalHandle, SubprocessTerminalSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { childEnv } from '../src/spawn.ts'
 import { LinuxScopeNotStartedError, signalLinuxDirectProcess } from '../src/linux-scope.ts'
+
+/** Resolved systemd programs, which the test host may lack. */
+const SCOPE_PROGRAMS = { systemdRun: '/usr/bin/systemd-run', systemctl: '/usr/bin/systemctl' }
 
 function mockWin32ForIsolatedRuntime(): void {
   vi.doMock('@deepseek-ai/dsh-win32-process', () => ({
@@ -244,9 +248,9 @@ describe('LocalSubprocessRuntime', () => {
     expect(await ctx.subprocess.resolveExecutable(basename(process.execPath), {
       PATH: dirname(process.execPath),
     })).toBe(process.execPath)
-    expect(await ctx.subprocess.resolveExecutable(basename(process.execPath), {
-      PATH: relative(process.cwd(), dirname(process.execPath)) || '.',
-    })).toBe(process.execPath)
+    await expect(ctx.subprocess.resolveExecutable(basename(process.execPath), {
+      PATH: relative(process.cwd(), dirname(process.execPath)),
+    })).rejects.toBeInstanceOf(SubprocessExecutableNotFoundError)
     await expect(ctx.subprocess.resolveExecutable('')).rejects.toThrow('must be non-empty')
     await expect(ctx.subprocess.resolveExecutable('./bin/tsserver'))
       .rejects.toThrow('is a relative path')
@@ -279,7 +283,8 @@ describe('LocalSubprocessRuntime', () => {
       expect(candidates('tool', explicit)).toEqual([resolve('/bin', 'tool.EXE'), resolve('/bin', 'tool.CMD')])
       expect(candidates('tool', { Path: '/ambient', PATH: '/explicit', PATHEXT: '.EXE' }))
         .toEqual([resolve('/explicit', 'tool.EXE')])
-      expect(candidates('tool.exe', {})).toEqual([resolve(process.cwd(), 'tool.exe')])
+      expect(candidates('tool.exe', {})).toEqual([])
+      expect(candidates('tool.exe', { PATH: ['.', '', 'bin', '/bin'].join(delimiter) })).toEqual([resolve('/bin', 'tool.exe')])
       expect(candidates('tool', { PATH: '/bin' })).toHaveLength(4)
       await expect(ctx.subprocess.resolveExecutable(String.raw`bin\server.exe`))
         .rejects.toThrow('is a relative path')
@@ -645,6 +650,7 @@ describe('LocalSubprocessRuntime', () => {
       LinuxScopeNotStartedError,
       linuxManagerListener: vi.fn(() => undefined),
       systemdRunIdentity: vi.fn(() => 'launcher'),
+      linuxScopePrograms: vi.fn(() => SCOPE_PROGRAMS),
       signalLinuxDirectProcess,
       launchLinuxScope: vi.fn(),
       prepareLinuxTerminalScope,
@@ -675,6 +681,7 @@ describe('LocalSubprocessRuntime', () => {
         expect.objectContaining({ argv: ['shell', '--literal'] }),
         expect.objectContaining({ PWD: targetCwd, TERM: 'dumb', TARGET_VALUE: 'preserved' }),
         ['--expand-environment=no'],
+        SCOPE_PROGRAMS,
       )
       expect(nodePtySpawn).toHaveBeenCalledWith(
         '/usr/bin/systemd-run',
@@ -750,6 +757,7 @@ describe('LocalSubprocessRuntime', () => {
       linuxManagerListener: vi.fn(() => undefined),
       signalLinuxDirectProcess,
       systemdRunIdentity: vi.fn(() => 'launcher'),
+      linuxScopePrograms: vi.fn(() => SCOPE_PROGRAMS),
       launchLinuxScope: vi.fn(),
       prepareLinuxTerminalScope,
       probeLinuxNative,
@@ -826,6 +834,7 @@ describe('LocalSubprocessRuntime', () => {
       LinuxScopeNotStartedError,
       linuxManagerListener: vi.fn(() => undefined),
       systemdRunIdentity: vi.fn(() => 'launcher'),
+      linuxScopePrograms: vi.fn(() => SCOPE_PROGRAMS),
       signalLinuxDirectProcess,
       launchLinuxScope: vi.fn(),
       prepareLinuxTerminalScope,
@@ -1040,6 +1049,7 @@ describe('LocalSubprocessRuntime', () => {
       LinuxScopeNotStartedError,
       linuxManagerListener: vi.fn(() => undefined),
       systemdRunIdentity: vi.fn(() => 'launcher'),
+      linuxScopePrograms: vi.fn(() => SCOPE_PROGRAMS),
       signalLinuxDirectProcess,
       launchLinuxScope,
       prepareLinuxTerminalScope: vi.fn(),
@@ -1074,7 +1084,7 @@ describe('LocalSubprocessRuntime', () => {
       expect(probeLinuxNative).toHaveBeenCalledOnce()
       expect(confirmLinuxManager).toHaveBeenCalledTimes(2)
       expect(launchLinuxScope).toHaveBeenCalledTimes(2)
-      expect(launchLinuxScope).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), [])
+      expect(launchLinuxScope).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), [], SCOPE_PROGRAMS)
       await linuxRuntime.spawn(spec('true')).done
       expect(confirmLinuxManager).toHaveBeenCalledTimes(3)
       expect(spawnSubprocess).toHaveBeenCalledOnce()
@@ -1138,6 +1148,7 @@ describe('LocalSubprocessRuntime', () => {
       linuxManagerListener: vi.fn(() => undefined),
       signalLinuxDirectProcess,
       systemdRunIdentity: vi.fn(() => 'launcher'),
+      linuxScopePrograms: vi.fn(() => SCOPE_PROGRAMS),
       launchLinuxScope,
       prepareLinuxTerminalScope: vi.fn(),
       probeLinuxNative,
@@ -1213,6 +1224,7 @@ describe('LocalSubprocessRuntime', () => {
       linuxManagerListener,
       signalLinuxDirectProcess,
       systemdRunIdentity: vi.fn(() => 'launcher'),
+      linuxScopePrograms: vi.fn(() => SCOPE_PROGRAMS),
       launchLinuxScope: vi.fn(),
       prepareLinuxTerminalScope: vi.fn(),
       probeLinuxNative,

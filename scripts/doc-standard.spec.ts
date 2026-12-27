@@ -98,6 +98,7 @@ const PACKAGE_LIBRARIES: Readonly<Record<string, string>> = {
   'packages/util/error': 'Zero-dependency HarnessError base class.',
   'packages/util/text-search': 'In-memory search filtering library.',
   'packages/util/public-address': 'Stateless IP address classifier.',
+  'packages/util/trusted-path': 'Stateless program lookup on a filtered PATH.',
   'packages/util/deque': 'Zero-dependency circular deque utility.',
   'packages/util/chunked-list': 'Persistent collection operations and checkpoint validation without a plugin surface.',
   'packages/util/code-language': 'Zero-dependency file-extension to syntax-highlighting language table.',

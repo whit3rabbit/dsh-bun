@@ -4,6 +4,7 @@ import { controlPipe } from './control-spawn.ts'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
+import { devNull } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleepMs } from 'node:timers/promises'
 import type {
@@ -11,6 +12,7 @@ import type {
   SubprocessSpawnSpec,
   SubprocessTerminalSpawnSpec,
 } from '@deepseek-ai/dsh-subprocess'
+import { homeDirectories, trustedExecutable } from '@deepseek-ai/dsh-trusted-path'
 import { loadLinuxExecve } from './linux-execve.ts'
 import type { BoundProcessOwner, ManagedProcessLaunch } from './managed-owner.ts'
 import {
@@ -29,7 +31,26 @@ import {
 import type { RunnerInvocation } from './runner-launch.ts'
 import { childEnv } from './spawn.ts'
 
-/** Test seams for systemd command execution. */
+/** Absolute paths of the systemd programs that start and control a scope. They run outside every sandbox. */
+export interface LinuxScopePrograms {
+  readonly systemdRun: string
+  readonly systemctl: string
+}
+
+/**
+ * Find the systemd programs without the PATH entries that the contents of an untrusted directory can fill. The home
+ * directory never supplies them: they come with the system, and a command confined to a workspace there could have
+ * written one that then runs outside the sandbox.
+ * @param directories - directories whose contents are untrusted.
+ * @returns their paths. A program that is not installed gets a path that cannot exist, so its probe fails and the
+ *   provider falls back to weaker containment.
+ */
+export function linuxScopePrograms(directories: readonly string[]): LinuxScopePrograms {
+  const find = (name: string): string => trustedExecutable(name, directories, homeDirectories()) ?? join(devNull, name)
+  return { systemdRun: find('systemd-run'), systemctl: find('systemctl') }
+}
+
+/** Programs of the scope launch, and test seams for systemd command execution. */
 export interface LinuxScopeInternals {
   spawn?: typeof spawn
   spawnSync?: typeof spawnSync

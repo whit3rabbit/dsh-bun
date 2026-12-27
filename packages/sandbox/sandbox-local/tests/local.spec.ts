@@ -24,6 +24,8 @@ import { bwrapProfileArgs } from '@deepseek-ai/dsh-util-bwrap'
 import { landlockProfileArgs, seatbeltProfileArgs } from '../src/profiles.ts'
 
 const RO: SandboxPolicy = { mode: 'read-only', workspaceRoot: '/ws' }
+/** Stands in for the installed bwrap, which the test host may lack. */
+const BWRAP = '/usr/bin/bwrap'
 const WW: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: '/ws' }
 
 /** Every temp dir created by this file (fake launchers and runner entries), removed after each test. */
@@ -36,7 +38,7 @@ async function setup(config: Config = {}, internals: LocalSandboxProvider['inter
   const ctx = new Context()
   await ctx.plugin(LocalSandboxProvider, config)
   const sandbox = ctx.sandbox as LocalSandboxProvider
-  sandbox.internals = internals
+  sandbox.internals = { bwrapExec: BWRAP, ...internals }
   return { ctx, sandbox }
 }
 
@@ -158,12 +160,12 @@ describe('runnerCommand config', () => {
     const probeLandlock = vi.fn(() => 'unusable' as const)
     const probeSeatbelt = vi.fn(() => false)
     const { sandbox } = await setup({
-      runnerCommand: ['fake-runner', '--flag'],
+      runnerCommand: ['/fake-runner', '--flag'],
       runnerFailureSignatures: ['fake-runner: profile rejected'],
     }, { probeBwrap, probeLandlock, probeSeatbelt })
     const confined = await sandbox.confine(['bash', '-c', 'echo hi'], WW)
     expect(confined).toEqual({
-      argv: ['fake-runner', '--flag', ...bwrapProfileArgs(WW), '--', 'bash', '-c', 'echo hi'],
+      argv: ['/fake-runner', '--flag', ...bwrapProfileArgs(WW), '--', 'bash', '-c', 'echo hi'],
       enforcement: 'full',
       // An operator runner's kernel mechanism is unknown: both Linux
       // file-denial dialects, never bare EPERM.
@@ -183,8 +185,14 @@ describe('runnerCommand config', () => {
   })
 
   it('requires an operator-owned failure dialect for every configured runner', async () => {
-    await expect(setup({ runnerCommand: ['fake-runner'] })).rejects.toThrow(
+    await expect(setup({ runnerCommand: ['/fake-runner'] })).rejects.toThrow(
       'runnerCommand requires at least one runnerFailureSignatures entry',
+    )
+  })
+
+  it.each(['bwrap', './bwrap', 'bin/bwrap', ''])('rejects the runner %j, which a planted program could answer', async (program) => {
+    await expect(setup({ runnerCommand: [program, '--flag'], runnerFailureSignatures: ['bwrap: '] })).rejects.toThrow(
+      'runnerCommand must start with an absolute path',
     )
   })
 
@@ -197,7 +205,7 @@ describe('runnerCommand config', () => {
   it.each(['  ', 'fatal\ncontinued', 'fatal\rcontinued'])(
     'rejects an unusable configured-runner failure signature %j',
     async (signature) => {
-      await expect(setup({ runnerCommand: ['fake-runner'], runnerFailureSignatures: [signature] })).rejects.toThrow(
+      await expect(setup({ runnerCommand: ['/fake-runner'], runnerFailureSignatures: [signature] })).rejects.toThrow(
         'runnerFailureSignatures entries must be non-empty single-line strings',
       )
     },
@@ -211,7 +219,7 @@ describe('the platform chains', () => {
     const { sandbox } = await setup({}, { platform: 'linux', probeBwrap, probeLandlock })
     const confined = await sandbox.confine(['true'], RO)
     expect(confined).toEqual({
-      argv: ['bwrap', ...bwrapProfileArgs(RO), '--', 'true'],
+      argv: [BWRAP, ...bwrapProfileArgs(RO), '--', 'true'],
       enforcement: 'full',
       denialSignatures: ['read-only file system'],
       runnerFailureRules: [{ fatalSignatures: ['bwrap: '] }],
@@ -246,7 +254,7 @@ describe('the platform chains', () => {
     const { sandbox } = await setup({}, { platform: 'darwin', probeSeatbelt })
     const confined = await sandbox.confine(['bash', '-c', 'echo hi'], RO)
     expect(confined).toEqual({
-      argv: ['sandbox-exec', ...seatbeltProfileArgs(RO), '--', 'bash', '-c', 'echo hi'],
+      argv: ['/usr/bin/sandbox-exec', ...seatbeltProfileArgs(RO), '--', 'bash', '-c', 'echo hi'],
       enforcement: 'full',
       denialSignatures: ['operation not permitted'],
       runnerFailureRules: [{ fatalSignatures: ['sandbox-exec: '] }],
@@ -468,7 +476,7 @@ describe('the windows-acl probe (runner invocation contract)', () => {
     const probeWindowsAcl = vi.fn(() => false)
     const { sandbox } = await setup({}, { chain: ['windows-acl', 'bwrap'], probeWindowsAcl, probeBwrap: () => true })
     const confined = await sandbox.confine(['true'], RO)
-    expect(confined.argv[0]).toBe('bwrap')
+    expect(confined.argv[0]).toBe(BWRAP)
     expect(probeWindowsAcl).toHaveBeenCalledTimes(1)
   })
 
@@ -481,7 +489,7 @@ describe('the windows-acl probe (runner invocation contract)', () => {
     // unusable and the walk falls through to the injected bwrap verdict.
     const { sandbox } = await setup({}, { chain: ['windows-acl', 'bwrap'], probeBwrap: () => true })
     const confined = await sandbox.confine(['true'], RO)
-    expect(confined.argv[0]).toBe('bwrap')
+    expect(confined.argv[0]).toBe(BWRAP)
   }, 30_000)
 
   it('falls back to the runner source through tsx when the built entry is absent', async () => {
@@ -528,7 +536,7 @@ describe('the windows-acl probe (runner invocation contract)', () => {
     // override returning [] exercises the default probe's empty-argv guard.
     const { sandbox } = await setup({}, { chain: ['windows-acl', 'bwrap'], probeBwrap: () => true, windowsAclRunnerArgs: [] })
     const confined = await sandbox.confine(['true'], RO)
-    expect(confined.argv[0]).toBe('bwrap')
+    expect(confined.argv[0]).toBe(BWRAP)
   })
 
   it('re-runs a standalone Bun executable with the argument its entry reserves for the runner', async () => {
@@ -592,7 +600,7 @@ describe('backend description', () => {
   })
 
   it('reports no runner for an operator-supplied runnerCommand', async () => {
-    const { sandbox } = await setup({ runnerCommand: ['fake-runner'], runnerFailureSignatures: ['fake-runner failed'] }, { platform: 'linux', probeBwrap: () => true })
+    const { sandbox } = await setup({ runnerCommand: ['/fake-runner'], runnerFailureSignatures: ['fake-runner failed'] }, { platform: 'linux', probeBwrap: () => true })
     expect(await sandbox.describe()).toBeUndefined()
   })
 

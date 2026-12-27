@@ -142,6 +142,19 @@ describe.skipIf(process.platform === 'win32')('SSH connection startup', () => {
     expect(transport.spawn).not.toHaveBeenCalled()
   })
 
+  it('looks up ssh outside the directory the host started in', async () => {
+    vi.spyOn(process, 'cwd').mockReturnValue('/work/repo')
+    vi.stubEnv('PATH', '.:/work/repo/bin:/usr/bin')
+    try {
+      const test = setup()
+      await test.service[Service.init]()
+      await test.service.dispose()
+      const launches = [...transport.spawn.mock.calls, ...transport.exec.mock.calls] as [string, string[], { env: NodeJS.ProcessEnv }][]
+      expect(launches.map(([program, , options]) => [program, options.env.PATH])).toEqual(launches.map(() => ['ssh', '/usr/bin']))
+      expect(launches[0]?.[2].env.HOME).toBe(process.env.HOME)
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('rejects a non-POSIX client before starting SSH', () => {
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
     try { expect(() => setup()).toThrow('POSIX client') }

@@ -363,6 +363,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      */
     'conversation.composer.dock': { kind: 'list'; scope: 'session' }
     /**
+     * Context meter at the end of the row below the composer card. The built-in ring renders while no
+     * entry is registered, so an entry that renders nothing removes the ring; hidden while an
+     * activity control is expanded. Fixed overlays must portal to the document body because the
+     * docked composer contains them.
+     */
+    'conversation.composer.meter': { kind: 'single'; scope: 'session' }
+    /**
      * Compact controls at the left of the composer tool row; fixed overlays must portal to the
      * document body because the docked composer contains them.
      */
@@ -753,6 +760,7 @@ const baseComposerChildren = {
 /** Child slots owned by the built-in input bar. */
 export const inputBarChildren = {
   ...baseComposerChildren,
+  'conversation.composer.meter': { kind: 'single', scope: 'session' },
   'conversation.input.reference.icon': { kind: 'keyed', scope: 'session', inline: true },
   'conversation.input.placeholder': { kind: 'chain', scope: 'session', inline: true },
 } as const satisfies ChildrenDecl

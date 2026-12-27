@@ -250,6 +250,8 @@ The terminal spec fully specifies argv, cwd, environment overrides, terminal typ
 
 `terminalEnvironment(signal?)` returns `SubprocessTerminalEnvironment`: the execution environment platform (`posix` or `windows`) and optional `defaultShell`. These facts come from the provider rather than the Web server or browser. `resolveExecutable` verifies shell candidates; `SubprocessExecutableNotFoundError` identifies a missing executable, while provider and transport failures remain errors.
 
+`trustedPathEnv(directories)` returns the PATH for a program that the harness starts in a directory with untrusted contents. Pass it to both `resolveExecutable` and the spawn spec. [subprocess-local](../../packages/subprocess/subprocess-local/README.md#resolving-executables) defines which entries it omits; a provider that does not filter PATH returns no entries.
+
 ## Service behavior
 
 The abstract [`SubprocessRuntime`](../../packages/subprocess/subprocess/src/index.ts) Service Definition specifies execution-world coordinates, executable lookup, ordinary `spawn`, and `spawnTerminal`. [`LocalSubprocessRuntime`](../../packages/subprocess/subprocess-local/src/index.ts) provides them with platform-selected managed ranges, per-disposition wiring, credential scrubbing, `node-pty`, platform process inspection, and terminate-and-join disposal. See [`dsh-subprocess`](../../packages/subprocess/subprocess/README.md) for the Service Definition contract and [`dsh-subprocess-local`](../../packages/subprocess/subprocess-local/README.md) for local mechanics.
@@ -283,13 +285,25 @@ Implementations must honor these semantics:
  * Absolute paths are verified; bare names use the provider's scrubbed PATH
  * plus explicit environment overrides. Relative paths containing separators
  * are rejected: the resolution base is undefined, so providers fail loud
- * instead of guessing.
+ * instead of guessing. Relative PATH entries are ignored for the same reason.
  * @param command - absolute executable path or bare PATH name.
  * @param env - explicit environment entries used for lookup.
  * @param signal - aborts remote or local lookup.
  * @returns a canonical executable path.
  */
 abstract resolveExecutable( command: string, env?: Readonly<Record<string, string>>, signal?: AbortSignal, ): Promise<string>
+
+/**
+ * Environment for a program that the harness itself starts in a directory
+ * with untrusted contents, such as Git in a Session's repository. Its PATH
+ * omits relative entries and entries inside the host's start directory,
+ * `directories`, or a repository that encloses one of them. Pass the result
+ * to {@link resolveExecutable} and in the spawn spec's `env`: a trusted
+ * program finds its own helpers through the PATH it receives.
+ * @param _directories - absolute directories with untrusted contents.
+ * @returns the PATH entry, or no entries from a provider that does not filter PATH.
+ */
+trustedPathEnv(_directories: readonly string[]): Promise<Readonly<Record<string, string>>>
 
 /**
  * Inspect shell-selection facts in the provider's execution environment.

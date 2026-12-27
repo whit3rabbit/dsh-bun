@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
-import { access, mkdir, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
-import { basename, join, sep } from 'node:path'
+import { access, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { basename, delimiter, join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -25,6 +25,30 @@ async function repo(): Promise<string> {
   roots.push(root)
   return root
 }
+
+// The planted program is a shell script.
+describe.skipIf(process.platform === 'win32')('a git planted in the repository', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
+
+  it.each([
+    ['a relative PATH entry', (_root: string) => '.'],
+    ['an absolute PATH entry inside the repository', (root: string) => join(root, 'bin')],
+  ])('is never run through %s', async (_name, entry) => {
+    const root = await repo()
+    const log = join(await repo(), 'ran')
+    await mkdir(join(root, 'bin'))
+    for (const directory of [root, join(root, 'bin')]) {
+      await writeFile(join(directory, 'git'), `#!/bin/sh\necho "$0 $*" >> '${log}'\nexit 1\n`, { mode: 0o755 })
+    }
+    ctx = await harness(root)
+    const agent = await testAgent(ctx, root)
+    vi.spyOn(process, 'cwd').mockReturnValue(root)
+    vi.stubEnv('PATH', [entry(root), process.env.PATH].join(delimiter))
+    const created = await ctx.worktrees.create(agent, { name: 'topic' }).catch((error: unknown) => error)
+    expect(await readFile(log, 'utf8').catch(() => '')).toBe('')
+    expect(created).toMatchObject({ branch: 'topic' })
+  })
+})
 
 describe('creating and entering retained worktrees', () => {
   it('pins HEAD, preserves source edits and index, enters the new branch, and ignores its new pool', async () => {

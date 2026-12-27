@@ -4,16 +4,17 @@
  * runs the profile under a real `bwrap`.
  */
 
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { delimiter, join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SandboxInvalidRootError } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import {
   BWRAP_DENIAL_SIGNATURES,
   BWRAP_RUNNER_FAILURE_RULES,
   bwrapProfileArgs,
+  bwrapProgram,
   bwrapRunnerArgv,
 } from '@deepseek-ai/dsh-util-bwrap'
 
@@ -25,6 +26,7 @@ const BASE = ['--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc',
 
 const tempDirs: string[] = []
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
@@ -98,8 +100,8 @@ describe('bwrapProfileArgs', () => {
 })
 
 describe('bwrapRunnerArgv', () => {
-  it.each([RO, WW])('prefixes the $mode profile with the bwrap program', (policy) => {
-    expect(bwrapRunnerArgv(policy)).toEqual(['bwrap', ...bwrapProfileArgs(policy)])
+  it.each([RO, WW])('prefixes the $mode profile with the program', (policy) => {
+    expect(bwrapRunnerArgv('/usr/bin/bwrap', policy)).toEqual(['/usr/bin/bwrap', ...bwrapProfileArgs(policy)])
   })
 })
 
@@ -110,5 +112,43 @@ describe('diagnostic constants', () => {
 
   it('identifies a bwrap failure by its fatal prefix on any nonzero exit', () => {
     expect(BWRAP_RUNNER_FAILURE_RULES).toEqual([{ fatalSignatures: ['bwrap: '] }])
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('bwrapProgram', () => {
+  function installed(): { root: string; home: string; personal: string; system: string } {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-bwrap-program-')))
+    tempDirs.push(root)
+    const home = join(root, 'home')
+    for (const directory of [join(home, 'bin'), join(root, 'tools')]) {
+      mkdirSync(directory, { recursive: true })
+      writeFileSync(join(directory, 'bwrap'), '', { mode: 0o755 })
+    }
+    return { root, home, personal: join(home, 'bin'), system: join(root, 'tools') }
+  }
+
+  it('never takes the runner from the home directory, directly or through a link', () => {
+    const { root, home, personal, system } = installed()
+    mkdirSync(join(root, 'links'))
+    symlinkSync(join(personal, 'bwrap'), join(root, 'links', 'bwrap'))
+    vi.stubEnv('HOME', home)
+    vi.stubEnv('PATH', [personal, join(root, 'links'), system].join(delimiter))
+    expect(bwrapProgram([])).toBe(join(system, 'bwrap'))
+    vi.stubEnv('PATH', [personal, join(root, 'links')].join(delimiter))
+    expect(bwrapProgram([])).toBeUndefined()
+  })
+
+  it('still finds a runner when the home directory is the file system root', () => {
+    const { system } = installed()
+    vi.stubEnv('HOME', '/')
+    vi.stubEnv('PATH', system)
+    expect(bwrapProgram([])).toBe(join(system, 'bwrap'))
+    expect(bwrapProgram([], ['/'])).toBe(join(system, 'bwrap'))
+  })
+
+  it.runIf(existsSync('/usr/bin/bwrap')).each(['/usr', '/usr/bin'])('still finds the system runner when the home directory is %s', (home) => {
+    vi.stubEnv('HOME', home)
+    vi.stubEnv('PATH', '/usr/bin')
+    expect(bwrapProgram([])).toBe('/usr/bin/bwrap')
   })
 })

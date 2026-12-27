@@ -1,8 +1,10 @@
 /** Native browser helper handoff keeps Harness credentials out of the child environment. */
 import { EventEmitter } from 'node:events'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { delimiter } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, expect, it, vi } from 'vitest'
+import { trustedPath } from '@deepseek-ai/dsh-trusted-path'
 import { internals } from '../src/index.ts'
 
 vi.mock('node:child_process', async importOriginal => ({
@@ -28,7 +30,7 @@ it('scrubs the helper environment and reports spawn or exit failures', async () 
   expect(args?.[2]).toContain('launcher.ref()')
   expect(options?.env).not.toHaveProperty('DEEPSEEK_API_KEY')
   expect(options?.env).not.toHaveProperty('DSH_HOME')
-  expect(options?.env?.PATH).toBe(process.env.PATH)
+  expect(options?.env?.PATH).toBe(trustedPath(process.env.PATH ?? '', [process.cwd()]))
   expect(options?.stdio).toEqual(['ignore', 'inherit', 'pipe'])
   completed.emit('close', 0)
   await expect(completion).resolves.toBeUndefined()
@@ -62,6 +64,37 @@ it('scrubs the helper environment and reports spawn or exit failures', async () 
   errored.emit('error', new Error('spawn failed'))
   await error
   expect(errored.listenerCount('close')).toBe(0)
+})
+
+it.each([
+  { platform: 'darwin', command: '/usr/bin/open', args: ['http://127.0.0.1:4567'] },
+  { platform: 'win32', command: 'S:\\Windows\\System32\\cmd.exe', args: ['/c', 'start', '', 'http://127.0.0.1:4567'] },
+] as const)('starts the $platform opener by absolute path under Bun, without Harness credentials', async ({ platform, command, args }) => {
+  vi.stubEnv('DEEPSEEK_API_KEY', 'must-not-reach-browser')
+  vi.stubEnv('SystemRoot', 'S:\\Windows')
+  vi.stubEnv('PATH', ['.', process.cwd(), '/usr/bin'].join(delimiter))
+  vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
+  const child = Object.assign(launcher(), { unref: vi.fn() })
+  vi.mocked(spawn).mockReturnValueOnce(child)
+  Object.assign(process, { isBun: true })
+  try {
+    await internals.openBrowser('http://127.0.0.1:4567')
+  } finally { Reflect.deleteProperty(process, 'isBun') }
+  const call = vi.mocked(spawn).mock.calls[0]!
+  expect(call.slice(0, 2)).toEqual([command, args])
+  expect(call[2]?.env).not.toHaveProperty('DEEPSEEK_API_KEY')
+  expect(call[2]?.env?.PATH).toBe('/usr/bin')
+  expect(child.unref).toHaveBeenCalledOnce()
+})
+
+it('reports a missing xdg-open under Bun instead of starting a planted one', async () => {
+  vi.stubEnv('PATH', '.')
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
+  Object.assign(process, { isBun: true })
+  try {
+    await expect(internals.openBrowser('http://127.0.0.1:4567')).rejects.toThrow('xdg-open is not installed')
+  } finally { Reflect.deleteProperty(process, 'isBun') }
+  expect(spawn).not.toHaveBeenCalled()
 })
 
 it('stops a helper when cancellation occurs during spawn and retains its non-Error reason', async () => {

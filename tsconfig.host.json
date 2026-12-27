@@ -193,6 +193,7 @@
     { "path": "./packages/util/text-secrets" },
     { "path": "./packages/util/deque" },
     { "path": "./packages/util/public-address" },
+    { "path": "./packages/util/trusted-path" },
     { "path": "./packages/util/chunked-list" },
     { "path": "./packages/util/values" },
     { "path": "./packages/util/workspace-path" },

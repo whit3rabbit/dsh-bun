@@ -4,10 +4,10 @@
  * they hold on every host; only the functional probe depends on the host's bubblewrap.
  */
 
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { delimiter, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SandboxInvalidRootError, canonicalPath } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedSandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { bwrapProfileArgs } from '@deepseek-ai/dsh-util-bwrap'
@@ -19,7 +19,11 @@ import type { ConfinedRun, RunSandbox } from '../src/sandbox.ts'
 
 /** A workspace that exists, so the policy's roots resolve to it. */
 const roots: string[] = []
+/** Stands in for the installed bwrap, which the test host may lack. */
+let bwrap: string
+beforeEach(() => { bwrap = installBwrap(workspace()) })
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
@@ -27,6 +31,14 @@ function workspace(): string {
   const created = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-exec-host-sandbox-')))
   roots.push(created)
   return created
+}
+
+/** Write a bwrap that fails and records that it ran, and put its directory first on PATH. */
+function installBwrap(directory: string, entry = directory): string {
+  const file = join(directory, 'bwrap')
+  writeFileSync(file, `#!/bin/sh\necho ran > '${file}-ran'\nexit 1\n`, { mode: 0o755 })
+  vi.stubEnv('PATH', [entry, process.env.PATH].join(delimiter))
+  return file
 }
 
 const full = { runners: ['bwrap'], enforcement: 'full' } as const
@@ -105,7 +117,7 @@ describe('run policy resolution', () => {
     expect(run).toMatchObject({ mode: 'workspace-write', enforcement: 'none', runner: undefined, workspaceRoot: root })
     expect(run.writableRoots).toContain(root)
     const refusal = `sandbox mode "workspace-write" is requested on a ${process.platform} daemon, which has no usable sandbox runner; `
-      + 'refusing to run the command unconfined. Install bubblewrap on that host, or switch the caller to danger-full-access.'
+      + 'refusing to run the command unconfined. Install bubblewrap on that host outside the home directory, or switch the caller to danger-full-access.'
     expect(() => confinedExec(['bash', '-c', 'true'], run)).toThrow(refusal)
     expect(() => confinedExec(['bash', '-c', 'true'], run)).toThrow(expect.objectContaining({ code: SANDBOX_UNAVAILABLE }))
   })
@@ -115,6 +127,50 @@ describe('run policy resolution', () => {
       .toThrow(SandboxInvalidRootError)
   })
 
+})
+
+describe.skipIf(process.platform === 'win32')('a bwrap planted on PATH', () => {
+  const start = process.cwd()
+  afterEach(() => { process.chdir(start) })
+
+  it.each(['relative', 'absolute'])('is not probed through a %s entry of the daemon directory', (entry) => {
+    const root = workspace()
+    const planted = installBwrap(root, entry === 'relative' ? '.' : root)
+    process.chdir(root)
+    probeRunner('bwrap')
+    expect(existsSync(`${planted}-ran`)).toBe(false)
+  })
+
+  it('is not judged by a planted `true`', () => {
+    const root = workspace()
+    writeFileSync(bwrap, '#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n')
+    writeFileSync(join(root, 'true'), `#!/bin/sh\necho ran > '${join(root, 'true-ran')}'\nexit 1\n`, { mode: 0o755 })
+    vi.stubEnv('PATH', [root, process.env.PATH].join(delimiter))
+    expect(probeRunner('bwrap')).toBe(true)
+    expect(existsSync(join(root, 'true-ran'))).toBe(false)
+  })
+
+  it('is neither probed nor used from the home directory', () => {
+    const home = workspace()
+    const planted = installBwrap(home)
+    vi.stubEnv('HOME', home)
+    probeRunner('bwrap')
+    expect(existsSync(`${planted}-ran`)).toBe(false)
+    for (const workspaceRoot of [home, workspace()]) {
+      expect(confinedExec(['true'], runSandbox({ mode: 'workspace-write', workspaceRoot }, full, '/work'))?.wrap.argv[0]).toBe(bwrap)
+    }
+  })
+
+  it('wraps no command from the workspace or a writable root of the run', () => {
+    const root = workspace()
+    const extra = workspace()
+    installBwrap(root)
+    installBwrap(extra)
+    const run = runSandbox({ mode: 'workspace-write', workspaceRoot: root, additionalWritableRoots: [extra] }, full, '/work')
+    expect(confinedExec(['true'], run)?.wrap.argv[0]).toBe(bwrap)
+    vi.stubEnv('PATH', [root, extra].join(delimiter))
+    expect(() => confinedExec(['true'], run)).toThrow(expect.objectContaining({ code: SANDBOX_UNAVAILABLE }))
+  })
 })
 
 describe('one run command', () => {
@@ -132,7 +188,7 @@ describe('one run command', () => {
     const command = confinedExec(['bash', '-c', 'true'], run)
     expect(command?.run).toMatchObject({ mode: 'workspace-write', enforcement: 'full', runner: 'bwrap' })
     expect(command?.wrap).toEqual({
-      argv: ['bwrap', ...bwrapProfileArgs({ mode: 'workspace-write', workspaceRoot: run.workspaceRoot }), '--', 'bash', '-c', 'true'],
+      argv: [bwrap, ...bwrapProfileArgs({ mode: 'workspace-write', workspaceRoot: run.workspaceRoot }), '--', 'bash', '-c', 'true'],
       enforcement: 'full',
       denialSignatures: ['read-only file system'],
       runnerFailureRules: [{ fatalSignatures: ['bwrap: '] }],

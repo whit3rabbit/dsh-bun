@@ -43,6 +43,7 @@ Each package provides one primitive or one data set; open a package page for how
 | [`atomic-write/`](atomic-write/README.md) | Atomic file replacement and cross-process writer locking |
 | [`lazy-require/`](lazy-require/README.md) | Loads CommonJS-compatible Host dependencies on first use with caller-relative resolution |
 | [`native-command/`](native-command/README.md) | Runs host-native commands directly, never through a shell string |
+| [`trusted-path/`](trusted-path/README.md) | Finds programs on `PATH` without the entries that an opened repository can fill |
 | [`bwrap/`](bwrap/README.md) | Builds the Bubblewrap arguments and diagnostics that confine a Linux command's file writes to a sandbox policy |
 | [`file-operations/`](file-operations/README.md) | Applies the `FileSystem` file rules — version guards, staged publication, line endings and text checks — through one self-contained function over a machine's `node:fs` |
 | [`file-drag/`](file-drag/README.md) | Shared export filename helpers and native file drag transfer requests for Web and Desktop |

@@ -172,15 +172,16 @@ export class SessionPanel {
 
   /**
    * Republish the worktree facts when they changed, such as after the worktree service announced a change or
-   * appeared or left. A worktree that is no longer gone is a checkout the last inspection could not read, so the
-   * panel inspects again.
+   * appeared or left. A worktree that is no longer gone is a checkout the last inspection could not read, and local
+   * changes are measured from where the created worktree started, so after either change the panel inspects again.
    */
   updateWorktree(): void {
     const worktree = this.worktree()
     if (sameWorktree(worktree, this.current.worktree)) return
     const restored = this.current.worktree.missing !== null && worktree.missing === null
+    const started = !isDeepStrictEqual(worktree.created, this.current.worktree.created)
     this.publish({ ...this.current, worktree })
-    if (restored) void this.inspect()
+    if (restored || started) void this.inspect()
   }
 
   /** Inspect the checkout again after something outside the Session's events may have changed it. */
@@ -283,6 +284,7 @@ export class SessionPanel {
 
   private async inspectOnce(): Promise<void> {
     const directory = this.current.directory
+    const { created } = this.worktree()
     let checkout: ForgeCheckoutState
     let repository: ForgeRepository | null = null
     let local: ForgeLocalChanges | null = null
@@ -295,7 +297,7 @@ export class SessionPanel {
         checkout = { state: 'ready', checkout: inspection.checkout }
         repository = this.recognize(inspection)
         upstream = this.upstreamOf(inspection)
-        local = await this.localOf(inspection)
+        local = await this.localOf(inspection, created)
       }
     } catch (error) {
       checkout = { state: 'failed', message: error instanceof Error ? error.message : String(error) }
@@ -308,7 +310,10 @@ export class SessionPanel {
     if (this.lifetime.signal.aborted || this.current.directory !== directory) return
     const sameHost = repository !== null && this.current.repository !== null && hostOf(repository) === hostOf(this.current.repository)
     const readiness = sameHost ? this.current.readiness : null
-    this.publish({ ...this.current, checkout, repository, readiness, worktree: this.worktree(), local })
+    const worktree = this.worktree()
+    this.publish({ ...this.current, checkout, repository, readiness, worktree, local })
+    // The Session moves before the worktree service records where its worktree started, so `local` can miss that start.
+    if (!isDeepStrictEqual(worktree.created, created)) void this.inspect()
     if (repository !== null && (!sameHost || this.unconfirmed)) void this.probe(repository)
     this.unconfirmed = false
     if (upstream !== null) this.discover(upstream)
@@ -330,9 +335,9 @@ export class SessionPanel {
   }
 
   /** Measure the `branch` scope; a failed measurement only hides the local changes row. */
-  private async localOf(inspection: Inspection): Promise<ForgeLocalChanges | null> {
+  private async localOf(inspection: Inspection, created: ForgePanelState['worktree']['created']): Promise<ForgeLocalChanges | null> {
     try {
-      return await localChanges(this.ctx, this.config, this.session, inspection, this.worktree().created, this.lifetime.signal)
+      return await localChanges(this.ctx, this.config, this.session, inspection, created, this.lifetime.signal)
     } catch (_error) {
       // The changes view reads and reports the same changes itself.
       return null
