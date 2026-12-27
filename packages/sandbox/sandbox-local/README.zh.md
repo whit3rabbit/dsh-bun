@@ -42,7 +42,7 @@ kind: "package-reference"
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `runnerCommand` | `[]` | 自定义 runner argv；会追加 bwrap 兼容的 profile 参数，断言完全强制执行，并跳过内置选择与探测 |
+| `runnerCommand` | `[]` | 自定义 runner argv，以绝对路径开头；会追加 bwrap 兼容的 profile 参数，断言完全强制执行，并跳过内置选择与探测 |
 | `runnerFailureSignatures` | `[]` | 识别自定义 runner 自身失败方言的不区分大小写 stderr 子串；与 `runnerCommand` 搭配必需 |
 | `probeTimeoutMs` | `5,000` | 每次竞争 runner 候选功能探测的超时时间 |
 
@@ -68,7 +68,7 @@ kind: "package-reference"
     runnerFailureSignatures: ['bwrap: ']
 ```
 
-请始终写绝对路径：`runnerCommand` 会按原样运行，因此裸名称或相对名称会在未过滤的 `PATH` 上或命令的工作目录中查找，而那里植入的 `bwrap` 可能排在前面。该设置信任的是路径，而不是文件内容。如果工作区是主目录或包含该文件的其他目录，命令可以替换该文件，替换后的文件随后会在沙箱之外运行。
+路径必须是绝对路径；提供方在加载时会拒绝其他名称，因为 `PATH` 上或命令工作目录中植入的 `bwrap` 可能响应它。该设置信任的是路径，而不是文件内容。如果工作区是主目录或包含该文件的其他目录，命令可以替换该文件，替换后的文件随后会在沙箱之外运行。
 
 Seatbelt、bwrap 和 Landlock 在 `workspace-write` 下包含策略显式指定的 `additionalWritableRoots`。只读模式忽略这些授权。不存在的路径、非目录、符号链接目录和其他检查失败会在命令启动前触发 `SANDBOX_INVALID_ROOT`。在所有后端上，解析到其他目录的工作区根目录同样如此：请恢复该目录，或将物理目录作为工作区打开。Windows ACL 后端不检查这些额外根目录，仅保留工作区与私有临时目录访问权限。其按 session 的准备阶段会在命令启动前以 `SandboxPreparationError` 拒绝：主机临时根目录位于工作区内时为 `SANDBOX_INVALID_TEMP_ROOT`；无法创建 SID、ACL 授权或私有临时目录时为 `SANDBOX_PREPARATION_FAILED`，以 `Win32Error` 或 Node 错误作为 `cause`，并回滚已创建的部分授权。
 

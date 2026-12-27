@@ -160,12 +160,12 @@ describe('runnerCommand config', () => {
     const probeLandlock = vi.fn(() => 'unusable' as const)
     const probeSeatbelt = vi.fn(() => false)
     const { sandbox } = await setup({
-      runnerCommand: ['fake-runner', '--flag'],
+      runnerCommand: ['/fake-runner', '--flag'],
       runnerFailureSignatures: ['fake-runner: profile rejected'],
     }, { probeBwrap, probeLandlock, probeSeatbelt })
     const confined = await sandbox.confine(['bash', '-c', 'echo hi'], WW)
     expect(confined).toEqual({
-      argv: ['fake-runner', '--flag', ...bwrapProfileArgs(WW), '--', 'bash', '-c', 'echo hi'],
+      argv: ['/fake-runner', '--flag', ...bwrapProfileArgs(WW), '--', 'bash', '-c', 'echo hi'],
       enforcement: 'full',
       // An operator runner's kernel mechanism is unknown: both Linux
       // file-denial dialects, never bare EPERM.
@@ -185,8 +185,14 @@ describe('runnerCommand config', () => {
   })
 
   it('requires an operator-owned failure dialect for every configured runner', async () => {
-    await expect(setup({ runnerCommand: ['fake-runner'] })).rejects.toThrow(
+    await expect(setup({ runnerCommand: ['/fake-runner'] })).rejects.toThrow(
       'runnerCommand requires at least one runnerFailureSignatures entry',
+    )
+  })
+
+  it.each(['bwrap', './bwrap', 'bin/bwrap', ''])('rejects the runner %j, which a planted program could answer', async (program) => {
+    await expect(setup({ runnerCommand: [program, '--flag'], runnerFailureSignatures: ['bwrap: '] })).rejects.toThrow(
+      'runnerCommand must start with an absolute path',
     )
   })
 
@@ -199,7 +205,7 @@ describe('runnerCommand config', () => {
   it.each(['  ', 'fatal\ncontinued', 'fatal\rcontinued'])(
     'rejects an unusable configured-runner failure signature %j',
     async (signature) => {
-      await expect(setup({ runnerCommand: ['fake-runner'], runnerFailureSignatures: [signature] })).rejects.toThrow(
+      await expect(setup({ runnerCommand: ['/fake-runner'], runnerFailureSignatures: [signature] })).rejects.toThrow(
         'runnerFailureSignatures entries must be non-empty single-line strings',
       )
     },
@@ -594,7 +600,7 @@ describe('backend description', () => {
   })
 
   it('reports no runner for an operator-supplied runnerCommand', async () => {
-    const { sandbox } = await setup({ runnerCommand: ['fake-runner'], runnerFailureSignatures: ['fake-runner failed'] }, { platform: 'linux', probeBwrap: () => true })
+    const { sandbox } = await setup({ runnerCommand: ['/fake-runner'], runnerFailureSignatures: ['fake-runner failed'] }, { platform: 'linux', probeBwrap: () => true })
     expect(await sandbox.describe()).toBeUndefined()
   })
 

@@ -6,13 +6,9 @@
  */
 
 import { statSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { deniedReadPaths, workspaceWritableRoots } from '@deepseek-ai/dsh-sandbox'
 import type { RunnerFailureRule, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
-import { trustedExecutable, trustedPath } from '@deepseek-ai/dsh-trusted-path'
-
-/** Where Linux distributions install programs. */
-const SYSTEM_PROGRAMS = '/usr/bin'
+import { homeDirectories, trustedExecutable } from '@deepseek-ai/dsh-trusted-path'
 
 /**
  * Find the Bubblewrap executable without the `PATH` entries that the contents of an untrusted directory can fill. A
@@ -24,10 +20,7 @@ const SYSTEM_PROGRAMS = '/usr/bin'
  * @returns its absolute path, or `undefined` when no trusted entry has one.
  */
 export function bwrapProgram(directories: readonly string[], writable: readonly string[] = []): string | undefined {
-  const home = homedir()
-  // Some system accounts have a home directory that holds the installed programs, such as `/` or `/usr/sbin`.
-  const holdsSystem = trustedPath(SYSTEM_PROGRAMS, [], { writable: [home] }) !== SYSTEM_PROGRAMS
-  return trustedExecutable('bwrap', directories, holdsSystem ? writable : [home, ...writable])
+  return trustedExecutable('bwrap', directories, [...homeDirectories(), ...writable])
 }
 
 /**

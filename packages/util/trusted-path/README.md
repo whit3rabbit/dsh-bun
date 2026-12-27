@@ -35,7 +35,7 @@ const bwrap = trustedExecutable('bwrap', untrusted) // '/usr/bin/bwrap', or unde
 const env = trustedPathEnvironment(process.env, untrusted) // for a child such as git, which looks up its helpers
 ```
 
-Start a program by the path that `trustedExecutable` returns. A bare name is looked up again at launch, and a relative entry then selects from the child's working directory. Pass `trustedPathEnvironment` to a child that starts further programs. Code with a `ctx.subprocess` service calls [`trustedPathEnv()`](../../subprocess/subprocess/README.md) instead, which also covers remote execution.
+Start a program by the path that `trustedExecutable` returns. A bare name is looked up again at launch, and a relative entry then selects from the child's working directory. For a program that must come with the system, pass `homeDirectories()` as `writable`, so that the home directory never supplies it. Pass `trustedPathEnvironment` to a child that starts further programs. Code with a `ctx.subprocess` service calls [`trustedPathEnv()`](../../subprocess/subprocess/README.md) instead, which also covers remote execution.
 
 -----
 

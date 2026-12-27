@@ -9,7 +9,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   LAUNCHER_BIN,
@@ -52,7 +52,9 @@ function aclPreparationFailure(step: string, error: unknown, cleanupFailures: re
 /** Plugin config. All optional — `static Config` supplies the defaults. */
 export interface Config {
   /**
-   * Override the runner argv; bwrap-compatible profile arguments are appended. A
+   * Override the runner argv; bwrap-compatible profile arguments are appended. The
+   * first entry must be an absolute path, because a planted program could answer another
+   * name, and the runner starts outside the sandbox. A
    * non-empty override asserts full enforcement and skips built-in selection and
    * probing. A runner that starts but refuses its profile must be identifiable by
    * {@link runnerFailureSignatures}. Consumers classify a spawn rejection only after
@@ -294,6 +296,10 @@ export class LocalSandboxProvider extends SandboxProvider {
     const runnerFailureSignatures = config.runnerFailureSignatures as string[]
     if (runner.length === 0 && runnerFailureSignatures.length > 0) {
       throw new Error('sandbox-local: runnerFailureSignatures requires runnerCommand')
+    }
+    if (runner[0] !== undefined && !isAbsolute(runner[0])) {
+      throw new Error('sandbox-local: runnerCommand must start with an absolute path, because the runner starts outside the sandbox '
+        + `and a planted program on PATH or in the workspace could answer ${JSON.stringify(runner[0])}`)
     }
     if (runner.length > 0 && runnerFailureSignatures.length === 0) {
       throw new Error('sandbox-local: runnerCommand requires at least one runnerFailureSignatures entry')
@@ -667,8 +673,7 @@ export class LocalSandboxProvider extends SandboxProvider {
 /** Failure detail for a `bwrap` that the lookup refuses. It allows only one that the user knows, since others may be planted. */
 const UNTRUSTED_BWRAP = 'bwrap is only inside the home directory, the start directory, the workspace or another writable root, '
   + 'where a command could have put it. Install it with the system\'s package manager. If you installed it in the home directory '
-  + 'yourself, you can allow it by its absolute path in the sandbox-local option runnerCommand, with runnerFailureSignatures. '
-  + 'A bare name would be looked up on the unfiltered PATH, where a planted bwrap could come first.'
+  + 'yourself, you can allow it by its absolute path in the sandbox-local option runnerCommand, with runnerFailureSignatures.'
 
 /** The untrusted directories and the writable roots of one policy, for the `bwrap` lookup. */
 function bwrapLookup(policy: SandboxPolicy): [directories: string[], writable: string[]] {

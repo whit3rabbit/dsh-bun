@@ -24,6 +24,20 @@ function canonical(path: string): string {
   }
 }
 
+/** Where systems install programs. */
+const SYSTEM_PROGRAMS = '/usr/bin'
+
+/**
+ * The home directory as a `writable` directory, for a lookup of a program that must come with the system. A command
+ * confined to a workspace that holds the home directory could have written a program there, also in an earlier session.
+ * @returns no directory when the home directory holds the installed programs, as `/` or `/usr/sbin` of some system
+ *   accounts does.
+ */
+export function homeDirectories(): string[] {
+  const home = homedir()
+  return trustedPath(SYSTEM_PROGRAMS, [], { writable: [home] }) === SYSTEM_PROGRAMS ? [home] : []
+}
+
 /** What {@link trustedPath} knows beyond the untrusted directories. */
 export interface TrustedPathOptions {
   /**

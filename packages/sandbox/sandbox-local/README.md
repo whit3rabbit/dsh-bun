@@ -42,7 +42,7 @@ Load the sandbox service and mount the provider; the defaults below are the sele
 
 | Field | Default | Meaning |
 |---|---|---|
-| `runnerCommand` | `[]` | Custom runner argv; bwrap-compatible profile arguments are appended, full enforcement is asserted, and built-in selection and probes are skipped |
+| `runnerCommand` | `[]` | Custom runner argv, starting with an absolute path; bwrap-compatible profile arguments are appended, full enforcement is asserted, and built-in selection and probes are skipped |
 | `runnerFailureSignatures` | `[]` | Case-insensitive stderr substrings identifying the custom runner's own failure dialect; required with `runnerCommand` |
 | `probeTimeoutMs` | `5,000` | Timeout for each functional probe of a competing runner candidate |
 
@@ -68,7 +68,7 @@ A `bwrap` in the home directory is ignored, because an earlier command could hav
     runnerFailureSignatures: ['bwrap: ']
 ```
 
-Always write an absolute path: `runnerCommand` runs as written, so a bare or relative name is looked up on the unfiltered `PATH` or in the command's working directory, where a planted `bwrap` could come first. The setting trusts the path, not the file's contents. If the home directory, or another directory that contains the file, is the workspace, a command can replace the file, and the replacement then runs outside the sandbox.
+The path must be absolute; the provider rejects any other name when it loads, because a planted `bwrap` on `PATH` or in the command's working directory could answer it. The setting trusts the path, not the file's contents. If the home directory, or another directory that contains the file, is the workspace, a command can replace the file, and the replacement then runs outside the sandbox.
 
 Seatbelt, bwrap, and Landlock include the policy's explicit `additionalWritableRoots` under `workspace-write`. Read-only ignores those grants. Missing paths, non-directories, symlinked directories, and other inspection failures raise `SANDBOX_INVALID_ROOT` before the command starts. So does a workspace root that resolves to another directory, on every backend: restore the directory, or open the physical directory as the workspace. The Windows ACL backend does not inspect these extra roots and keeps workspace and private-temp access only. Its per-session preparation rejects with `SandboxPreparationError` before the command starts: `SANDBOX_INVALID_TEMP_ROOT` when the host temp root lies inside the workspace, and `SANDBOX_PREPARATION_FAILED` when a SID, ACL grant, or private temp directory cannot be created, with the `Win32Error` or Node error as `cause` and partial grants rolled back.
 

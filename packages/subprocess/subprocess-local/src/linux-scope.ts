@@ -12,7 +12,7 @@ import type {
   SubprocessSpawnSpec,
   SubprocessTerminalSpawnSpec,
 } from '@deepseek-ai/dsh-subprocess'
-import { trustedExecutable } from '@deepseek-ai/dsh-trusted-path'
+import { homeDirectories, trustedExecutable } from '@deepseek-ai/dsh-trusted-path'
 import { loadLinuxExecve } from './linux-execve.ts'
 import type { BoundProcessOwner, ManagedProcessLaunch } from './managed-owner.ts'
 import {
@@ -38,13 +38,15 @@ export interface LinuxScopePrograms {
 }
 
 /**
- * Find the systemd programs without the PATH entries that the contents of an untrusted directory can fill.
+ * Find the systemd programs without the PATH entries that the contents of an untrusted directory can fill. The home
+ * directory never supplies them: they come with the system, and a command confined to a workspace there could have
+ * written one that then runs outside the sandbox.
  * @param directories - directories whose contents are untrusted.
  * @returns their paths. A program that is not installed gets a path that cannot exist, so its probe fails and the
  *   provider falls back to weaker containment.
  */
 export function linuxScopePrograms(directories: readonly string[]): LinuxScopePrograms {
-  const find = (name: string): string => trustedExecutable(name, directories) ?? join(devNull, name)
+  const find = (name: string): string => trustedExecutable(name, directories, homeDirectories()) ?? join(devNull, name)
   return { systemdRun: find('systemd-run'), systemctl: find('systemctl') }
 }
 

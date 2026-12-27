@@ -7,7 +7,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -38,6 +38,7 @@ const contexts: Context[] = []
 const tempDirs: string[] = []
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
   await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
@@ -129,12 +130,16 @@ describe('partial Landlock runner-failure classification', () => {
   it.each(['bare-name', 'relative'] as const)(
     'classifies a %s runner whose shebang interpreter is missing',
     async (form) => {
+      // sandbox-local accepts only absolute runners, but another provider can return such an argv.
       const dir = await mkdtemp(join(tmpdir(), 'dsh-argv-form-sandbox-runner-'))
       tempDirs.push(dir)
       const filename = 'missing-interpreter-runner'
       const runner = form === 'bare-name' ? filename : `./${filename}`
       await writeFile(join(dir, filename), '#!/dsh-definitely-missing-sandbox-interpreter\nexit 0\n', { mode: 0o755 })
-      const bash = await setupConfiguredRunner(runner)
+      const bash = await setupConfiguredRunner(join(dir, filename))
+      vi.spyOn(LocalSandboxProvider.prototype, 'confine').mockImplementation(argv => Promise.resolve({
+        argv: [runner, ...argv], enforcement: 'full', denialSignatures: [], runnerFailureRules: [{ fatalSignatures: ['configured-runner: fatal'] }],
+      }))
       const request = form === 'bare-name'
         ? { command: 'true', env: { PATH: dir } }
         : { command: 'true', workdir: dir }

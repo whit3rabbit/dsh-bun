@@ -47,6 +47,23 @@ it.skipIf(process.platform === 'win32')('finds the systemd programs outside the 
   })
 })
 
+it.skipIf(process.platform === 'win32')('takes no systemd program from the home directory, where a confined command may have written it', async () => {
+  const home = join(root, 'home')
+  for (const directory of [join(home, 'bin'), join(root, 'tools')]) {
+    await mkdir(directory, { recursive: true })
+    await writeFile(join(directory, 'systemd-run'), '')
+    await chmod(join(directory, 'systemd-run'), 0o755)
+  }
+  vi.stubEnv('HOME', home)
+  vi.stubEnv('PATH', entries(join(home, 'bin'), join(root, 'tools')))
+  for (const cwd of [home, join(home, 'project')]) {
+    expect(linuxScopePrograms([cwd]).systemdRun).toBe(join(root, 'tools', 'systemd-run'))
+  }
+  // An account whose home directory holds the installed programs keeps them.
+  vi.stubEnv('HOME', '/')
+  expect(linuxScopePrograms([repo]).systemdRun).toBe(join(home, 'bin', 'systemd-run'))
+})
+
 it.runIf(process.platform === 'linux').each(['.', 'bin'])('starts no systemd-run that the repository planted, with %s on PATH', async (entry) => {
   const marker = join(root, 'ran')
   for (const directory of [repo, join(repo, 'bin')]) {
