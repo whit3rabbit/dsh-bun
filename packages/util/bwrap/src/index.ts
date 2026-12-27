@@ -6,20 +6,38 @@
  */
 
 import { statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { deniedReadPaths, workspaceWritableRoots } from '@deepseek-ai/dsh-sandbox'
 import type { RunnerFailureRule, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
-import { trustedExecutable } from '@deepseek-ai/dsh-trusted-path'
+import { trustedExecutable, trustedPath } from '@deepseek-ai/dsh-trusted-path'
+
+/** Where Linux distributions install programs. */
+const SYSTEM_PROGRAMS = '/usr/bin'
 
 /**
  * Find the Bubblewrap executable without the `PATH` entries that the contents of an untrusted directory can fill. A
- * planted `bwrap` could run every command without confinement.
+ * planted `bwrap` could run every command without confinement. The home directory never supplies it either, because an
+ * earlier command confined to a workspace there could have written it.
  * @param directories - directories whose contents are untrusted, such as the working directory of this process.
  * @param writable - the workspace and every other root that a confined command can write in some mode. They never supply
- *   the runner, not even from the home directory.
+ *   the runner.
  * @returns its absolute path, or `undefined` when no trusted entry has one.
  */
 export function bwrapProgram(directories: readonly string[], writable: readonly string[] = []): string | undefined {
-  return trustedExecutable('bwrap', directories, writable)
+  const home = homedir()
+  // Some system accounts have a home directory that holds the installed programs, such as `/` or `/usr/sbin`.
+  const holdsSystem = trustedPath(SYSTEM_PROGRAMS, [], { writable: [home] }) !== SYSTEM_PROGRAMS
+  return trustedExecutable('bwrap', directories, holdsSystem ? writable : [home, ...writable])
+}
+
+/**
+ * Whether PATH has a `bwrap` but {@link bwrapProgram} refuses each one, so that a failure can name the way out.
+ * @param directories - as for {@link bwrapProgram}.
+ * @param writable - as for {@link bwrapProgram}.
+ * @returns `false` too when no absolute PATH entry has a `bwrap`.
+ */
+export function onlyUntrustedBwrap(directories: readonly string[], writable: readonly string[] = []): boolean {
+  return bwrapProgram(directories, writable) === undefined && trustedExecutable('bwrap', []) !== undefined
 }
 
 /**

@@ -28,8 +28,8 @@ function canonical(path: string): string {
 export interface TrustedPathOptions {
   /**
    * Directories that a confined command can write. They exclude their entries even when they contain the home directory,
-   * because the command may have put a program there. The file system root excludes only the home directory, because
-   * otherwise no installed program would remain.
+   * because the command may have put a program there. The file system root excludes only the home directory, or nothing
+   * when it is the home directory, because otherwise no installed program would remain.
    */
   readonly writable?: readonly string[]
   /**
@@ -57,7 +57,8 @@ export function trustedPath(path: string, directories: readonly string[], option
   }
   for (const directory of writable) {
     const root = resolve(directory)
-    for (const spelling of dirname(root) === root ? homes : [root, canonical(root)]) untrusted.add(spelling)
+    const isTop = (directory: string): boolean => dirname(directory) === directory
+    for (const spelling of isTop(root) ? homes.filter(home => !isTop(home)) : [root, canonical(root)]) untrusted.add(spelling)
   }
   for (const directory of [...directories, ...writable]) {
     for (const spelling of new Set([resolve(directory), canonical(resolve(directory))])) {
@@ -101,7 +102,8 @@ function pathKey(env: Readonly<Record<string, string | undefined>>): string {
  * @param name - program name without a directory.
  * @param directories - directories whose contents are untrusted.
  * @param writable - directories that a confined command can write; see {@link TrustedPathOptions.writable}.
- * @returns the absolute path of the first executable file, or `undefined` when no remaining entry has one.
+ * @returns the absolute path of the first executable file, or `undefined` when no remaining entry has one. A link to a
+ *   program in an excluded directory does not count.
  */
 export function trustedExecutable(
   name: string, directories: readonly string[], writable: readonly string[] = [],
@@ -111,7 +113,8 @@ export function trustedExecutable(
     .find((candidate) => {
       try {
         accessSync(candidate, constants.X_OK)
-        return statSync(candidate).isFile()
+        const target = dirname(realpathSync.native(candidate))
+        return statSync(candidate).isFile() && trustedPath(target, directories, { writable }) === target
       } catch (_missingOrNotExecutable) {
         return false
       }

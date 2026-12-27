@@ -67,6 +67,11 @@ describe('trustedPath', () => {
     expect(trustedPath(path, [], { home, writable: [parse(root).root] })).toBe(join(root, 'tools'))
   })
 
+  it('excludes nothing for a file system root that is the home directory too', () => {
+    const top = parse(root).root
+    expect(trustedPath(join(root, 'tools'), [], { home: top, writable: [top] })).toBe(join(root, 'tools'))
+  })
+
   it('never returns an empty PATH, which would name the current directory', () => {
     expect(trustedPath('', [repo], { home })).toBe(devNull)
     expect(trustedPath(entries('.', join(repo, 'bin')), [repo], { home })).toBe(devNull)
@@ -109,6 +114,17 @@ describe.skipIf(process.platform === 'win32')('trustedExecutable', () => {
     vi.spyOn(process, 'cwd').mockReturnValue(repo)
     vi.stubEnv('PATH', entries('.', join(repo, 'bin'), join(home, 'bin'), join(root, 'plain'), join(root, 'tools')))
     expect(trustedExecutable('tool', [repo])).toBe(installed)
+  })
+
+  it('skips a link to a program that an untrusted directory holds', async () => {
+    const planted = await program(join(repo, 'bin'))
+    await mkdir(join(root, 'links'))
+    await symlink(planted, join(root, 'links', 'tool'))
+    const installed = await program(join(root, 'tools'))
+    vi.stubEnv('PATH', entries(join(root, 'links'), join(root, 'tools')))
+    expect(trustedExecutable('tool', [repo])).toBe(installed)
+    expect(trustedExecutable('tool', [], [repo])).toBe(installed)
+    expect(trustedExecutable('tool', [])).toBe(join(root, 'links', 'tool'))
   })
 
   it('finds nothing when only the repository has the program, or PATH is unset', async () => {

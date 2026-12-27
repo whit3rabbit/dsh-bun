@@ -196,7 +196,7 @@ export function runSandbox(
 function sandboxUnavailable(mode: ConfinedSandboxMode, platform: string): SandboxError {
   return new SandboxError(
     `sandbox mode "${mode}" is requested on a ${platform} daemon, which has no usable sandbox runner; `
-    + 'refusing to run the command unconfined. Install bubblewrap on that host, or switch the caller to danger-full-access.',
+    + 'refusing to run the command unconfined. Install bubblewrap on that host outside the home directory, or switch the caller to danger-full-access.',
     SANDBOX_UNAVAILABLE,
   )
 }

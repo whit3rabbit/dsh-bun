@@ -26,6 +26,7 @@ import type {} from '@deepseek-ai/dsh-skill'
 import { AclWriteGrant, isKoffiAvailable, isTempRootInsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@deepseek-ai/dsh-sandbox-windows-acl'
 import {
   BWRAP_DENIAL_SIGNATURES, BWRAP_RUNNER_FAILURE_RULES, RUNNER_PROBE_COMMAND, bwrapProfileArgs, bwrapProgram, bwrapRunnerArgv,
+  onlyUntrustedBwrap,
 } from '@deepseek-ai/dsh-util-bwrap'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { landlockProfileArgs, seatbeltProfileArgs } from './profiles.ts'
@@ -392,7 +393,7 @@ export class LocalSandboxProvider extends SandboxProvider {
       case 'bwrap': {
         const program = this.bwrapExec(policy)
         if (program === undefined) {
-          throw new SandboxUnavailableError(policy.mode, 'bwrap is only on PATH entries inside the start directory, the workspace or another writable root, which are not trusted')
+          throw new SandboxUnavailableError(policy.mode, UNTRUSTED_BWRAP)
         }
         return bwrapRunnerArgv(program, policy)
       }
@@ -562,7 +563,9 @@ export class LocalSandboxProvider extends SandboxProvider {
    */
   private selectRunner(policy: SandboxPolicy): SelectedRunner {
     this.selectedRunner ??= this.chainVerdict(policy)
-    if (this.selectedRunner === 'unavailable') throw new SandboxUnavailableError(policy.mode)
+    if (this.selectedRunner === 'unavailable') {
+      throw new SandboxUnavailableError(policy.mode, onlyUntrustedBwrap(...bwrapLookup(policy)) ? UNTRUSTED_BWRAP : undefined)
+    }
     return this.selectedRunner
   }
 
@@ -626,7 +629,7 @@ export class LocalSandboxProvider extends SandboxProvider {
    */
   private bwrapExec(policy: SandboxPolicy): string | undefined {
     return this.internals.bwrapExec
-      ?? bwrapProgram([process.cwd()], [policy.workspaceRoot, ...policy.additionalWritableRoots ?? []])
+      ?? bwrapProgram(...bwrapLookup(policy))
   }
 
   /**
@@ -659,6 +662,17 @@ export class LocalSandboxProvider extends SandboxProvider {
     const registration = `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))}; register({ tsconfig: ${JSON.stringify(sourceConfig)} });`
     return [process.execPath, '--import', `data:text/javascript,${encodeURIComponent(registration)}`, sourceEntry]
   }
+}
+
+/** Failure detail for a `bwrap` that the lookup refuses. It allows only one that the user knows, since others may be planted. */
+const UNTRUSTED_BWRAP = 'bwrap is only inside the home directory, the start directory, the workspace or another writable root, '
+  + 'where a command could have put it. Install it with the system\'s package manager. If you installed it in the home directory '
+  + 'yourself, you can allow it by its absolute path in the sandbox-local option runnerCommand, with runnerFailureSignatures. '
+  + 'A bare name would be looked up on the unfiltered PATH, where a planted bwrap could come first.'
+
+/** The untrusted directories and the writable roots of one policy, for the `bwrap` lookup. */
+function bwrapLookup(policy: SandboxPolicy): [directories: string[], writable: string[]] {
+  return [[process.cwd()], [policy.workspaceRoot, ...policy.additionalWritableRoots ?? []]]
 }
 
 export default LocalSandboxProvider

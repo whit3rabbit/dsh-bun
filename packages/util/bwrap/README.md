@@ -47,7 +47,7 @@ const result = spawnSync(runner, [...args, '--', ...command], { encoding: 'utf8'
 const denied = matchesSignature(result.status, result.stderr, BWRAP_DENIAL_SIGNATURES)
 ```
 
-The command can read the whole host tree, but the write fails with `Read-only file system`, so `denied` is `true`. Under `workspace-write`, the same command can write inside the workspace root, inside each explicit extra directory, and in a private `/tmp`. `bwrapProgram` ignores `PATH` entries inside the directories it is given and relative ones, because a `bwrap` that a repository planted there could run the command without confinement ([lookup rules](../trusted-path/README.md)). Pass the workspace and every writable root as the second argument: they never supply the runner, not even when they contain the home directory. Probe a runner with `RUNNER_PROBE_COMMAND`, because the runner looks up a bare `true` on the unfiltered `PATH`.
+The command can read the whole host tree, but the write fails with `Read-only file system`, so `denied` is `true`. Under `workspace-write`, the same command can write inside the workspace root, inside each explicit extra directory, and in a private `/tmp`. `bwrapProgram` ignores `PATH` entries inside the directories it is given and relative ones, because a `bwrap` that a repository planted there could run the command without confinement ([lookup rules](../trusted-path/README.md)). Pass the workspace and every writable root as the second argument: they never supply the runner. Neither does the home directory, because an earlier command could have put a `bwrap` there, unless it holds the system's programs, as `/` does. Probe a runner with `RUNNER_PROBE_COMMAND`, because the runner looks up a bare `true` on the unfiltered `PATH`.
 
 ### Failures
 

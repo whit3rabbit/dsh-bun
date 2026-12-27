@@ -109,27 +109,53 @@ describe('a runner below the home directory', () => {
     ;(ctx.sandbox as LocalSandboxProvider).internals = { platform: 'linux', probeBwrap: () => true }
   })
 
-  it.each(['read-only', 'workspace-write'] as const)('confines no %s command where a confined command can write it', async (mode) => {
+  it.each(['read-only', 'workspace-write'] as const)('confines no %s command, whatever the workspace is', async (mode) => {
     const runner = async (policy: { workspaceRoot: string; additionalWritableRoots?: string[] }): Promise<string | undefined> =>
       (await ctx.sandbox.confine(['true'], { mode, ...policy })).argv[0]
     expect(await runner({ workspaceRoot: home })).toBe(installed)
     expect(await runner({ workspaceRoot: join(root, 'users') })).toBe(installed)
     expect(await runner({ workspaceRoot: '/' })).toBe(installed)
     expect(await runner({ workspaceRoot: join(home, 'project'), additionalWritableRoots: [home] })).toBe(installed)
-    expect(await runner({ workspaceRoot: join(home, 'project') })).toBe(personal)
+    expect(await runner({ workspaceRoot: join(home, 'project') })).toBe(installed)
+    expect(await runner({ workspaceRoot: repo })).toBe(installed)
   })
 
-  it('gives way to Landlock, or to a refusal, when it is the only one and the home directory is the workspace', async () => {
+  it('gives way to Landlock, or to a refusal, when it is the only one', async () => {
     vi.stubEnv('PATH', join(home, '.local', 'bin'))
     const sandbox = ctx.sandbox as LocalSandboxProvider
     sandbox.internals = { platform: 'linux', probeBwrap: () => true, probeLandlock: () => 'unusable' }
-    await expect(ctx.sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: home })).rejects.toThrow(SandboxUnavailableError)
+    const policy = { mode: 'read-only', workspaceRoot: join(home, 'project') } as const
+    await expect(ctx.sandbox.confine(['true'], policy)).rejects.toThrow(SandboxUnavailableError)
     const other = new Context()
     await other.plugin(LocalSandboxProvider, {})
     try {
       (other.sandbox as LocalSandboxProvider).internals = { platform: 'linux', probeLandlock: () => 'full', landlockLauncher: '/landlock-run' }
-      expect((await other.sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: home })).argv[0]).toBe('/landlock-run')
+      expect((await other.sandbox.confine(['true'], policy)).argv[0]).toBe('/landlock-run')
     } finally { await other.fiber.dispose() }
+  })
+
+  it.each([
+    { case: 'bwrap was selected before', probeBwrap: () => true },
+    { case: 'no runner is usable', probeBwrap: undefined },
+  ])('is refused with the option that allows it when $case', async ({ probeBwrap }) => {
+    vi.stubEnv('PATH', join(home, '.local', 'bin'))
+    ;(ctx.sandbox as LocalSandboxProvider).internals = {
+      platform: 'linux', probeLandlock: () => 'unusable', ...probeBwrap === undefined ? {} : { probeBwrap },
+    }
+    await expect(ctx.sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: repo })).rejects.toThrow(/home directory.*absolute path.*runnerCommand/u)
+  })
+
+  it('confines commands when runnerCommand names it', async () => {
+    const allowed = new Context()
+    await allowed.plugin(LocalSandboxProvider, { runnerCommand: [personal], runnerFailureSignatures: ['bwrap: '] })
+    try {
+      const { argv, enforcement } = await allowed.sandbox.confine(
+        ['/bin/sh', '-c', 'echo confined'], { mode: 'workspace-write', workspaceRoot: join(home, 'project') },
+      )
+      expect(argv[0]).toBe(personal)
+      expect(enforcement).toBe('full')
+      expect(spawnSync(argv[0] as string, argv.slice(1), { encoding: 'utf8' }).stdout).toBe('confined\n')
+    } finally { await allowed.fiber.dispose() }
   })
 
   it('cannot be replaced by a confined command to free the next one', async () => {

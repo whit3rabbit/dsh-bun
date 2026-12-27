@@ -58,6 +58,18 @@ With the provider mounted, a command runs under the mode you resolve per call. E
 
 An unsupported platform or an unusable runner fails closed: `confine()` rejects with `SANDBOX_UNAVAILABLE` and names the runner options for the platform, and the consumer surfaces that error rather than running the command unconfined. A runner that starts but refuses its profile is identified by its fatal stderr signature and exit code, so a broken sandbox is not mistaken for a denied command. The `runnerCommand` override is an operator assertion: it skips functional probes and assumes the configured runner implements the bwrap-compatible profile honestly.
 
+A `bwrap` in the home directory is ignored, because an earlier command could have put it there. Install it with the system's package manager. If you can only have it in the home directory, allow it by its absolute path:
+
+```yaml
+- id: sandbox
+  name: '@deepseek-ai/dsh-sandbox-local'
+  config:
+    runnerCommand: ['/home/me/.local/bin/bwrap']
+    runnerFailureSignatures: ['bwrap: ']
+```
+
+Always write an absolute path: `runnerCommand` runs as written, so a bare or relative name is looked up on the unfiltered `PATH` or in the command's working directory, where a planted `bwrap` could come first. The setting trusts the path, not the file's contents. If the home directory, or another directory that contains the file, is the workspace, a command can replace the file, and the replacement then runs outside the sandbox.
+
 Seatbelt, bwrap, and Landlock include the policy's explicit `additionalWritableRoots` under `workspace-write`. Read-only ignores those grants. Missing paths, non-directories, symlinked directories, and other inspection failures raise `SANDBOX_INVALID_ROOT` before the command starts. So does a workspace root that resolves to another directory, on every backend: restore the directory, or open the physical directory as the workspace. The Windows ACL backend does not inspect these extra roots and keeps workspace and private-temp access only. Its per-session preparation rejects with `SandboxPreparationError` before the command starts: `SANDBOX_INVALID_TEMP_ROOT` when the host temp root lies inside the workspace, and `SANDBOX_PREPARATION_FAILED` when a SID, ACL grant, or private temp directory cannot be created, with the `Win32Error` or Node error as `cause` and partial grants rolled back.
 
 -----
@@ -74,7 +86,7 @@ This section explains runner selection, the per-platform profiles, and the failu
 
 Selection is by platform first, probes second: each platform has a runner chain (`linux`: `bwrap` then Landlock; `darwin`: Seatbelt; `win32`: the ACL restricted-token runner). A sole candidate is selected without a probe; competing candidates are functionally probed once in chain order, and the first usable verdict is cached for the provider's lifetime. A platform with no chain, or a chain where every probe fails, is unavailable and fails closed at `confine()`.
 
-The runner itself runs outside the sandbox, so the workspace must not be able to supply it. `bwrap` is looked up for every command on a `PATH` [without the entries](../../util/trusted-path/README.md) inside the host process cwd, the workspace, or an extra writable root, and starts by absolute path. This includes a `bwrap` below the home directory while that directory, or one that contains it, is the workspace. When only such an entry has it, `bwrap` counts as missing: the first confined command then selects Landlock for the provider's lifetime, or `confine()` rejects with `SANDBOX_UNAVAILABLE` where Landlock is unusable or `bwrap` is already selected. Install `bwrap` outside the home directory to work there with it. Seatbelt always runs `/usr/bin/sandbox-exec`.
+The runner itself runs outside the sandbox, so no confined command may be able to supply it. `bwrap` is looked up for every command on a `PATH` [without the entries](../../util/trusted-path/README.md) inside the home directory, the host process cwd, the workspace, or an extra writable root, and starts by absolute path. When only such an entry has it, `bwrap` counts as missing: the first confined command then selects Landlock for the provider's lifetime, or `confine()` rejects with `SANDBOX_UNAVAILABLE` where Landlock is unusable or `bwrap` is already selected. To allow one that you installed in the home directory, see [Failures and recovery](#failures-and-recovery). Seatbelt always runs `/usr/bin/sandbox-exec`.
 
 ### Platform profiles
 

@@ -117,7 +117,7 @@ describe('run policy resolution', () => {
     expect(run).toMatchObject({ mode: 'workspace-write', enforcement: 'none', runner: undefined, workspaceRoot: root })
     expect(run.writableRoots).toContain(root)
     const refusal = `sandbox mode "workspace-write" is requested on a ${process.platform} daemon, which has no usable sandbox runner; `
-      + 'refusing to run the command unconfined. Install bubblewrap on that host, or switch the caller to danger-full-access.'
+      + 'refusing to run the command unconfined. Install bubblewrap on that host outside the home directory, or switch the caller to danger-full-access.'
     expect(() => confinedExec(['bash', '-c', 'true'], run)).toThrow(refusal)
     expect(() => confinedExec(['bash', '-c', 'true'], run)).toThrow(expect.objectContaining({ code: SANDBOX_UNAVAILABLE }))
   })
@@ -150,11 +150,15 @@ describe.skipIf(process.platform === 'win32')('a bwrap planted on PATH', () => {
     expect(existsSync(join(root, 'true-ran'))).toBe(false)
   })
 
-  it('wraps no command from the home directory when that is the workspace', () => {
+  it('is neither probed nor used from the home directory', () => {
     const home = workspace()
-    installBwrap(home)
+    const planted = installBwrap(home)
     vi.stubEnv('HOME', home)
-    expect(confinedExec(['true'], runSandbox({ mode: 'workspace-write', workspaceRoot: home }, full, '/work'))?.wrap.argv[0]).toBe(bwrap)
+    probeRunner('bwrap')
+    expect(existsSync(`${planted}-ran`)).toBe(false)
+    for (const workspaceRoot of [home, workspace()]) {
+      expect(confinedExec(['true'], runSandbox({ mode: 'workspace-write', workspaceRoot }, full, '/work'))?.wrap.argv[0]).toBe(bwrap)
+    }
   })
 
   it('wraps no command from the workspace or a writable root of the run', () => {
