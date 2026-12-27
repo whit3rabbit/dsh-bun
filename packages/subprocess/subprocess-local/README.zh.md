@@ -36,9 +36,12 @@ kind: "package-reference"
 - name: '@deepseek-ai/dsh-bash-local'
 ```
 
+<a id="resolving-executables"></a>
 ### 解析可执行文件
 
-绝对可执行文件路径会被验证；裸名称根据清理后的 PATH 并以平台感知的可执行文件扩展名（Windows 上为 `.COM`/`.EXE`/`.BAT`/`.CMD`）解析。含分隔符的相对路径会被拒绝——请提供绝对路径或裸 PATH 名称——相对 PATH 条目从宿主进程 cwd 解析。
+绝对可执行文件路径会被验证；裸名称根据清理后的 PATH 并以平台感知的可执行文件扩展名（Windows 上为 `.COM`/`.EXE`/`.BAT`/`.CMD`）解析。含分隔符的相对路径会被拒绝——请提供绝对路径或裸 PATH 名称——相对 PATH 条目会被忽略，因为它们会从宿主启动目录中选取程序。
+
+`trustedPathEnv(directories)` 返回的 PATH 不含相对条目，也不含位于宿主进程 cwd、给定目录或包含这些目录的仓库之内的条目；比较时同时使用原始写法与解析符号链接后的路径。包含主目录的目录不排除任何条目。没有剩余条目时，PATH 指向空设备，因为 POSIX 查找会把空 PATH 视为当前目录。
 
 Windows 普通子进程通过 `windowsHide` 启动私有 Job runner，并为原生目标请求隐藏初始窗口。标准流和 Job 归属不依赖窗口可见性；显式创建自身窗口的命令不在此保证范围内。
 

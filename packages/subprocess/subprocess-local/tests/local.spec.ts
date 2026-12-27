@@ -2,12 +2,13 @@ import { PassThrough } from 'node:stream'
 import os from 'node:os'
 import { syncBuiltinESMExports } from 'node:module'
 import { describe, expect, it, vi } from 'vitest'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, delimiter, dirname, join, relative, resolve } from 'node:path'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
 import type { IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
+import { SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
 import type { SubprocessSpawnSpec, SubprocessTerminalHandle, SubprocessTerminalSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { childEnv } from '../src/spawn.ts'
 import { LinuxScopeNotStartedError, signalLinuxDirectProcess } from '../src/linux-scope.ts'
@@ -244,9 +245,9 @@ describe('LocalSubprocessRuntime', () => {
     expect(await ctx.subprocess.resolveExecutable(basename(process.execPath), {
       PATH: dirname(process.execPath),
     })).toBe(process.execPath)
-    expect(await ctx.subprocess.resolveExecutable(basename(process.execPath), {
-      PATH: relative(process.cwd(), dirname(process.execPath)) || '.',
-    })).toBe(process.execPath)
+    await expect(ctx.subprocess.resolveExecutable(basename(process.execPath), {
+      PATH: relative(process.cwd(), dirname(process.execPath)),
+    })).rejects.toBeInstanceOf(SubprocessExecutableNotFoundError)
     await expect(ctx.subprocess.resolveExecutable('')).rejects.toThrow('must be non-empty')
     await expect(ctx.subprocess.resolveExecutable('./bin/tsserver'))
       .rejects.toThrow('is a relative path')
@@ -279,7 +280,8 @@ describe('LocalSubprocessRuntime', () => {
       expect(candidates('tool', explicit)).toEqual([resolve('/bin', 'tool.EXE'), resolve('/bin', 'tool.CMD')])
       expect(candidates('tool', { Path: '/ambient', PATH: '/explicit', PATHEXT: '.EXE' }))
         .toEqual([resolve('/explicit', 'tool.EXE')])
-      expect(candidates('tool.exe', {})).toEqual([resolve(process.cwd(), 'tool.exe')])
+      expect(candidates('tool.exe', {})).toEqual([])
+      expect(candidates('tool.exe', { PATH: ['.', '', 'bin', '/bin'].join(delimiter) })).toEqual([resolve('/bin', 'tool.exe')])
       expect(candidates('tool', { PATH: '/bin' })).toHaveLength(4)
       await expect(ctx.subprocess.resolveExecutable(String.raw`bin\server.exe`))
         .rejects.toThrow('is a relative path')

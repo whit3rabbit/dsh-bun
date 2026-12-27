@@ -13,8 +13,8 @@ import type { WorkspaceChangedFile, WorkspaceChangesSummary, WorkspaceFileDiff }
 
 /** Facts shared by every recorder of one plugin instance. */
 export interface RecorderEnvironment {
-  /** Resolves to the runner, or null when git is unavailable and no snapshot is taken. */
-  git: Promise<GitRunner | null>
+  /** Resolves to the runner for one Session directory, or null when git is unavailable and no snapshot is taken. */
+  git: (cwd: string) => Promise<GitRunner | null>
   /** Directory that receives each Session's temporary directory. */
   tempRoot: string
   /** Maximum files carried by one summary. */
@@ -295,7 +295,7 @@ export class TurnRecorder {
   private async locate(cwd: string, signal: AbortSignal): Promise<Repository | null> {
     const located = this.repositories.get(cwd)
     if (located !== undefined) return located
-    const git = await this.env.git
+    const git = await this.env.git(cwd)
     if (git === null) return null
     const workspace = await locateGitWorkspace(git, cwd, () => this.scratchDir(), signal)
     if (workspace === null) return null

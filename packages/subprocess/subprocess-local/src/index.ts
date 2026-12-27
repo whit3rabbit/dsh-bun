@@ -47,6 +47,7 @@ import { LinuxScopeSelector } from './linux-scope-selector.ts'
 import type { LinuxScopeDecision } from './linux-scope-selector.ts'
 import { launchWindowsJob, probeWindowsJob } from './windows-job.ts'
 import { targetEnvironment } from './runner-launch.ts'
+import { trustedPath } from './trusted-path.ts'
 import { createProcessInspector } from './process-inspector.ts'
 import type { ProcessInspector } from './process-inspector.ts'
 import { LocalTerminalHandle } from './terminal.ts'
@@ -203,8 +204,14 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
     const extensions = process.platform === 'win32' && extname(command) === ''
       ? (environmentValue(env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD').split(';')
       : ['']
-    return path.split(delimiter).flatMap(directory =>
-      extensions.map(extension => resolve(process.cwd(), directory, command + extension)))
+    // A relative entry would select a program from the directory the host started in, whose contents are untrusted.
+    return path.split(delimiter).filter(directory => isAbsolute(directory)).flatMap(directory =>
+      extensions.map(extension => resolve(directory, command + extension)))
+  }
+
+  /** @inheritdoc */
+  override async trustedPathEnv(directories: readonly string[]): Promise<Readonly<Record<string, string>>> {
+    return { PATH: await trustedPath(environmentValue(childEnv(), 'PATH') ?? '', [process.cwd(), ...directories]) }
   }
 
   spawn(spec: SubprocessSpawnSpec): SubprocessHandle {

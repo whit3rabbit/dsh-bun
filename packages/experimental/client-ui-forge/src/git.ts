@@ -224,7 +224,8 @@ async function runGit(
   configOverrides: Readonly<Record<string, string>>,
 ): Promise<GitOutput> {
   using timeout = deadline(signal, config.gitTimeoutMs, 'FORGE_PANEL_GIT_TIMEOUT')
-  const program = await ctx.subprocess.resolveExecutable(config.gitCommand, undefined, timeout.signal)
+  const trusted = await ctx.subprocess.trustedPathEnv([cwd])
+  const program = await ctx.subprocess.resolveExecutable(config.gitCommand, trusted, timeout.signal)
   const command = [program, ...GIT_PREFIX, ...args]
   const argv = policy.mode === 'danger-full-access'
     ? command
@@ -241,6 +242,7 @@ async function runGit(
     cwd,
     env: {
       ...GIT_ENV,
+      ...trusted,
       GIT_CONFIG_COUNT: String(overrides.length),
       ...Object.fromEntries(overrides.flatMap(([key, value], index) => [
         [`GIT_CONFIG_KEY_${index}`, key], [`GIT_CONFIG_VALUE_${index}`, value],
