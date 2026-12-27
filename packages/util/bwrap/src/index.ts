@@ -13,13 +13,20 @@ import { trustedExecutable } from '@deepseek-ai/dsh-trusted-path'
 /**
  * Find the Bubblewrap executable without the `PATH` entries that the contents of an untrusted directory can fill. A
  * planted `bwrap` could run every command without confinement.
- * @param directories - directories whose contents are untrusted: the working directory of this process, the workspace,
- *   and every root a confined command can write.
+ * @param directories - directories whose contents are untrusted, such as the working directory of this process.
+ * @param writable - the workspace and every other root that a confined command can write in some mode. They never supply
+ *   the runner, not even from the home directory.
  * @returns its absolute path, or `undefined` when no trusted entry has one.
  */
-export function bwrapProgram(directories: readonly string[]): string | undefined {
-  return trustedExecutable('bwrap', directories)
+export function bwrapProgram(directories: readonly string[], writable: readonly string[] = []): string | undefined {
+  return trustedExecutable('bwrap', directories, writable)
 }
+
+/**
+ * Command for a runner probe that does nothing and succeeds. It names its program by path, because a bare `true` would be
+ * looked up on the unfiltered `PATH`, where a planted one could run or fail the probe.
+ */
+export const RUNNER_PROBE_COMMAND: readonly string[] = ['/bin/sh', '-c', ':']
 
 /**
  * Case-insensitive stderr substrings produced by a file effect that the

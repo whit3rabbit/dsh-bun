@@ -24,7 +24,9 @@ import type { ConfinedArgv, RunnerFailureRule, SandboxBackendDescription, Sandbo
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-skill'
 import { AclWriteGrant, isKoffiAvailable, isTempRootInsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@deepseek-ai/dsh-sandbox-windows-acl'
-import { BWRAP_DENIAL_SIGNATURES, BWRAP_RUNNER_FAILURE_RULES, bwrapProfileArgs, bwrapProgram, bwrapRunnerArgv } from '@deepseek-ai/dsh-util-bwrap'
+import {
+  BWRAP_DENIAL_SIGNATURES, BWRAP_RUNNER_FAILURE_RULES, RUNNER_PROBE_COMMAND, bwrapProfileArgs, bwrapProgram, bwrapRunnerArgv,
+} from '@deepseek-ai/dsh-util-bwrap'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { landlockProfileArgs, seatbeltProfileArgs } from './profiles.ts'
 
@@ -72,7 +74,7 @@ export interface Config {
 
 /** Probe whether `bwrap` can create the profile; the provider caches the bounded result. */
 function defaultProbeBwrap(program: string, timeoutMs: number): boolean {
-  const probe = spawnSync(program, [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', 'true'], {
+  const probe = spawnSync(program, [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', ...RUNNER_PROBE_COMMAND], {
     timeout: timeoutMs,
     stdio: 'ignore',
   })
@@ -81,7 +83,7 @@ function defaultProbeBwrap(program: string, timeoutMs: number): boolean {
 
 /**
  * Functional Seatbelt probe: apply the real `read-only` profile through
- * `sandbox-exec -p` and run `true` under it — exit 0 means the kernel
+ * `sandbox-exec -p` and run a command that succeeds under it — exit 0 means the kernel
  * accepted and enforced the profile (`sandbox-exec` exits non-zero when
  * `sandbox_init` refuses it). A missing `sandbox-exec` (every non-macOS
  * host) fails the spawn and probes `unusable`, exactly like the other
@@ -89,7 +91,7 @@ function defaultProbeBwrap(program: string, timeoutMs: number): boolean {
  * every macOS; if it ever disappears, this probe is what fails closed.
  */
 function defaultProbeSeatbelt(seatbeltExec: string, timeoutMs: number): boolean {
-  const probe = spawnSync(seatbeltExec, [...seatbeltProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', 'true'], {
+  const probe = spawnSync(seatbeltExec, [...seatbeltProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', ...RUNNER_PROBE_COMMAND], {
     timeout: timeoutMs,
     stdio: 'ignore',
   })
@@ -390,7 +392,7 @@ export class LocalSandboxProvider extends SandboxProvider {
       case 'bwrap': {
         const program = this.bwrapExec(policy)
         if (program === undefined) {
-          throw new SandboxUnavailableError(policy.mode, 'bwrap is only on PATH entries inside the workspace or the start directory, which are not trusted')
+          throw new SandboxUnavailableError(policy.mode, 'bwrap is only on PATH entries inside the start directory, the workspace or another writable root, which are not trusted')
         }
         return bwrapRunnerArgv(program, policy)
       }
@@ -624,7 +626,7 @@ export class LocalSandboxProvider extends SandboxProvider {
    */
   private bwrapExec(policy: SandboxPolicy): string | undefined {
     return this.internals.bwrapExec
-      ?? bwrapProgram([process.cwd(), policy.workspaceRoot, ...policy.additionalWritableRoots ?? []])
+      ?? bwrapProgram([process.cwd()], [policy.workspaceRoot, ...policy.additionalWritableRoots ?? []])
   }
 
   /**

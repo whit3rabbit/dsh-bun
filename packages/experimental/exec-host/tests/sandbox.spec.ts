@@ -141,6 +141,22 @@ describe.skipIf(process.platform === 'win32')('a bwrap planted on PATH', () => {
     expect(existsSync(`${planted}-ran`)).toBe(false)
   })
 
+  it('is not judged by a planted `true`', () => {
+    const root = workspace()
+    writeFileSync(bwrap, '#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n')
+    writeFileSync(join(root, 'true'), `#!/bin/sh\necho ran > '${join(root, 'true-ran')}'\nexit 1\n`, { mode: 0o755 })
+    vi.stubEnv('PATH', [root, process.env.PATH].join(delimiter))
+    expect(probeRunner('bwrap')).toBe(true)
+    expect(existsSync(join(root, 'true-ran'))).toBe(false)
+  })
+
+  it('wraps no command from the home directory when that is the workspace', () => {
+    const home = workspace()
+    installBwrap(home)
+    vi.stubEnv('HOME', home)
+    expect(confinedExec(['true'], runSandbox({ mode: 'workspace-write', workspaceRoot: home }, full, '/work'))?.wrap.argv[0]).toBe(bwrap)
+  })
+
   it('wraps no command from the workspace or a writable root of the run', () => {
     const root = workspace()
     const extra = workspace()

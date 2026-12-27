@@ -74,7 +74,7 @@ This section explains runner selection, the per-platform profiles, and the failu
 
 Selection is by platform first, probes second: each platform has a runner chain (`linux`: `bwrap` then Landlock; `darwin`: Seatbelt; `win32`: the ACL restricted-token runner). A sole candidate is selected without a probe; competing candidates are functionally probed once in chain order, and the first usable verdict is cached for the provider's lifetime. A platform with no chain, or a chain where every probe fails, is unavailable and fails closed at `confine()`.
 
-The runner itself runs outside the sandbox, so the workspace must not be able to supply it. `bwrap` is looked up for every command on a `PATH` [without the entries](../../util/trusted-path/README.md) inside the host process cwd, the workspace, or an extra writable root, and starts by absolute path. When only such an entry has it, `confine()` rejects with `SANDBOX_UNAVAILABLE`. Seatbelt always runs `/usr/bin/sandbox-exec`.
+The runner itself runs outside the sandbox, so the workspace must not be able to supply it. `bwrap` is looked up for every command on a `PATH` [without the entries](../../util/trusted-path/README.md) inside the host process cwd, the workspace, or an extra writable root, and starts by absolute path. This includes a `bwrap` below the home directory while that directory, or one that contains it, is the workspace. When only such an entry has it, `bwrap` counts as missing: the first confined command then selects Landlock for the provider's lifetime, or `confine()` rejects with `SANDBOX_UNAVAILABLE` where Landlock is unusable or `bwrap` is already selected. Install `bwrap` outside the home directory to work there with it. Seatbelt always runs `/usr/bin/sandbox-exec`.
 
 ### Platform profiles
 

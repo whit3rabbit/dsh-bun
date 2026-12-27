@@ -74,7 +74,7 @@ Seatbelt、bwrap 和 Landlock 在 `workspace-write` 下包含策略显式指定�
 
 选择按平台优先、探测其次：每个平台都有 runner 链（`linux`：`bwrap` 再 Landlock；`darwin`：Seatbelt；`win32`：ACL 受限令牌 runner）。唯一候选直接选择、不探测；竞争候选按链序各执行一次功能探测，首个可用结论在提供方生命周期内缓存。没有链的平台、或链上所有探测都失败时，平台不可用，`confine()` 会拒绝执行。
 
-runner 本身在沙箱之外运行，因此工作区不得提供它。每条命令都会在[去除了](../../util/trusted-path/README.zh.md)宿主进程 cwd、工作区和额外可写根目录内条目的 `PATH` 上查找 `bwrap`，并以绝对路径启动。如果只有这类条目中存在它，`confine()` 会以 `SANDBOX_UNAVAILABLE` 拒绝。Seatbelt 始终运行 `/usr/bin/sandbox-exec`。
+runner 本身在沙箱之外运行，因此工作区不得提供它。每条命令都会在[去除了](../../util/trusted-path/README.zh.md)宿主进程 cwd、工作区和额外可写根目录内条目的 `PATH` 上查找 `bwrap`，并以绝对路径启动。当工作区是主目录或包含主目录的目录时，这也包括主目录下的 `bwrap`。如果只有这类条目中存在它，`bwrap` 会被视为缺失：首条受限命令会选择 Landlock，并在提供方生命周期内保持该选择；如果 Landlock 不可用，或已经选择了 `bwrap`，`confine()` 会以 `SANDBOX_UNAVAILABLE` 拒绝。要在这样的工作区中使用 `bwrap`，请将其安装在主目录之外。Seatbelt 始终运行 `/usr/bin/sandbox-exec`。
 
 ### 平台 profile
 

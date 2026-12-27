@@ -45,7 +45,7 @@ Start a program by the path that `trustedExecutable` returns. A bare name is loo
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-An entry is dropped when it is relative, or when it lies inside a named directory or a repository that encloses one, compared both as spelled and with symlinks resolved. A directory that contains the home directory excludes nothing, because that would also exclude the programs the user installed there. When no entry remains, `PATH` names the null device, because POSIX lookup reads an empty `PATH` as the current directory. The functions are synchronous, so a caller can look a program up and start it without yielding.
+An entry is dropped when it is relative, or when it lies inside a named directory or a repository that encloses one, compared both as spelled and with symlinks resolved. A directory that contains the home directory excludes nothing, because that would also exclude the programs the user installed there. Directories passed as `writable`, which a confined command can write, have no such exception, because the command may have put a program there. The file system root excludes only the home directory then, because otherwise no installed program would remain. When no entry remains, `PATH` names the null device, because POSIX lookup reads an empty `PATH` as the current directory. The functions are synchronous, so a caller can look a program up and start it without yielding.
 
 ### Source map
 
@@ -79,6 +79,7 @@ Nothing here enters a model request, so provider cache reuse is unaffected.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Only named directories are untrusted** — an absolute entry inside a workspace that the caller did not name, or in another directory that untrusted code can write, is kept.
+- **No memory of earlier commands** — a program that a command wrote below the home directory counts as installed again once a caller no longer names that directory as `writable`.
 - **POSIX lookup only** — `trustedExecutable` does not try Windows executable extensions.
 
 <a id="dev-note"></a>

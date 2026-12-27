@@ -24,23 +24,42 @@ function canonical(path: string): string {
   }
 }
 
+/** What {@link trustedPath} knows beyond the untrusted directories. */
+export interface TrustedPathOptions {
+  /**
+   * Directories that a confined command can write. They exclude their entries even when they contain the home directory,
+   * because the command may have put a program there. The file system root excludes only the home directory, because
+   * otherwise no installed program would remain.
+   */
+  readonly writable?: readonly string[]
+  /**
+   * Home directory; the default is the user's. An untrusted directory that contains it excludes nothing, because that
+   * would also exclude the programs the user installed there.
+   */
+  readonly home?: string
+}
+
 /**
  * Drop relative PATH entries and those inside `directories` or a repository that encloses one of them. Both the
  * spelling and the symlink-resolved form of each path are compared.
  * @param path - PATH value of this host.
  * @param directories - directories whose contents are untrusted.
- * @param home - home directory. A directory that contains it excludes nothing, because that would also exclude the
- *   programs the user installed there.
+ * @param options - writable directories and the home directory.
  * @returns the remaining entries in order. It is never empty, because POSIX program lookup reads an empty PATH as the
  *   current directory.
  */
-export function trustedPath(path: string, directories: readonly string[], home: string = homedir()): string {
+export function trustedPath(path: string, directories: readonly string[], options: TrustedPathOptions = {}): string {
+  const { writable = [], home = homedir() } = options
   const homes = [home, canonical(home)]
   const untrusted = new Set<string>()
   const distrust = (directory: string): void => {
     if (!homes.some(home => contains(directory, home))) untrusted.add(directory)
   }
-  for (const directory of directories) {
+  for (const directory of writable) {
+    const root = resolve(directory)
+    for (const spelling of dirname(root) === root ? homes : [root, canonical(root)]) untrusted.add(spelling)
+  }
+  for (const directory of [...directories, ...writable]) {
     for (const spelling of new Set([resolve(directory), canonical(resolve(directory))])) {
       distrust(spelling)
       for (let child = spelling, parent = dirname(child); parent !== child; child = parent, parent = dirname(child)) {
@@ -81,10 +100,13 @@ function pathKey(env: Readonly<Record<string, string | undefined>>): string {
  * A bare name would be looked up again at launch, in the child's working directory for a relative entry.
  * @param name - program name without a directory.
  * @param directories - directories whose contents are untrusted.
+ * @param writable - directories that a confined command can write; see {@link TrustedPathOptions.writable}.
  * @returns the absolute path of the first executable file, or `undefined` when no remaining entry has one.
  */
-export function trustedExecutable(name: string, directories: readonly string[]): string | undefined {
-  return trustedPath(process.env.PATH ?? '', directories).split(delimiter)
+export function trustedExecutable(
+  name: string, directories: readonly string[], writable: readonly string[] = [],
+): string | undefined {
+  return trustedPath(process.env.PATH ?? '', directories, { writable }).split(delimiter)
     .map(directory => join(directory, name))
     .find((candidate) => {
       try {

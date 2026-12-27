@@ -40,14 +40,14 @@ import { BWRAP_DENIAL_SIGNATURES, bwrapProgram, bwrapRunnerArgv } from '@deepsee
 
 const policy = { mode: 'read-only', workspaceRoot: '/home/me/project' } as const
 const command = ['bash', '-c', 'echo hi > /home/me/project/denied.txt']
-const program = bwrapProgram([process.cwd(), policy.workspaceRoot])
+const program = bwrapProgram([process.cwd()], [policy.workspaceRoot])
 if (program === undefined) throw new Error('bwrap is not installed')
 const [runner, ...args] = bwrapRunnerArgv(program, policy)
 const result = spawnSync(runner, [...args, '--', ...command], { encoding: 'utf8' })
 const denied = matchesSignature(result.status, result.stderr, BWRAP_DENIAL_SIGNATURES)
 ```
 
-The command can read the whole host tree, but the write fails with `Read-only file system`, so `denied` is `true`. Under `workspace-write`, the same command can write inside the workspace root, inside each explicit extra directory, and in a private `/tmp`. `bwrapProgram` ignores `PATH` entries inside the directories it is given and relative ones, because a `bwrap` that a repository planted there could run the command without confinement ([lookup rules](../trusted-path/README.md)). Name the workspace and every writable root.
+The command can read the whole host tree, but the write fails with `Read-only file system`, so `denied` is `true`. Under `workspace-write`, the same command can write inside the workspace root, inside each explicit extra directory, and in a private `/tmp`. `bwrapProgram` ignores `PATH` entries inside the directories it is given and relative ones, because a `bwrap` that a repository planted there could run the command without confinement ([lookup rules](../trusted-path/README.md)). Pass the workspace and every writable root as the second argument: they never supply the runner, not even when they contain the home directory. Probe a runner with `RUNNER_PROBE_COMMAND`, because the runner looks up a bare `true` on the unfiltered `PATH`.
 
 ### Failures
 
@@ -77,7 +77,7 @@ Under `workspace-write`, `--tmpfs /tmp` replaces `/tmp` with an empty file syste
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `bwrapProgram`, `bwrapProfileArgs`, `bwrapRunnerArgv`, `BWRAP_DENIAL_SIGNATURES`, and `BWRAP_RUNNER_FAILURE_RULES` |
+| [`src/index.ts`](src/index.ts) | `bwrapProgram`, `RUNNER_PROBE_COMMAND`, `bwrapProfileArgs`, `bwrapRunnerArgv`, `BWRAP_DENIAL_SIGNATURES`, and `BWRAP_RUNNER_FAILURE_RULES` |
 
 </details>
 

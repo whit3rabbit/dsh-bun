@@ -40,14 +40,14 @@ import { BWRAP_DENIAL_SIGNATURES, bwrapProgram, bwrapRunnerArgv } from '@deepsee
 
 const policy = { mode: 'read-only', workspaceRoot: '/home/me/project' } as const
 const command = ['bash', '-c', 'echo hi > /home/me/project/denied.txt']
-const program = bwrapProgram([process.cwd(), policy.workspaceRoot])
+const program = bwrapProgram([process.cwd()], [policy.workspaceRoot])
 if (program === undefined) throw new Error('bwrap is not installed')
 const [runner, ...args] = bwrapRunnerArgv(program, policy)
 const result = spawnSync(runner, [...args, '--', ...command], { encoding: 'utf8' })
 const denied = matchesSignature(result.status, result.stderr, BWRAP_DENIAL_SIGNATURES)
 ```
 
-命令可以读取整个主机目录树，但写入会以 `Read-only file system` 失败，因此 `denied` 为 `true`。在 `workspace-write` 下，同一命令可以写入工作区根目录、每个显式额外目录以及私有的 `/tmp`。`bwrapProgram` 会忽略相对的 `PATH` 条目以及位于所给目录内的条目，因为仓库在那里放置的 `bwrap` 可能在没有限制的情况下运行命令（[查找规则](../trusted-path/README.zh.md)）。请列出工作区和每个可写根目录。
+命令可以读取整个主机目录树，但写入会以 `Read-only file system` 失败，因此 `denied` 为 `true`。在 `workspace-write` 下，同一命令可以写入工作区根目录、每个显式额外目录以及私有的 `/tmp`。`bwrapProgram` 会忽略相对的 `PATH` 条目以及位于所给目录内的条目，因为仓库在那里放置的 `bwrap` 可能在没有限制的情况下运行命令（[查找规则](../trusted-path/README.zh.md)）。请将工作区和每个可写根目录作为第二个参数传入：即使它们包含主目录，也绝不会提供 runner。请使用 `RUNNER_PROBE_COMMAND` 探测 runner，因为 runner 会在未过滤的 `PATH` 上查找裸名称 `true`。
 
 ### 失败
 
@@ -77,7 +77,7 @@ profile 限制文件写入与进程可见性；主机文件树的其余部分仍
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `bwrapProgram`、`bwrapProfileArgs`、`bwrapRunnerArgv`、`BWRAP_DENIAL_SIGNATURES` 与 `BWRAP_RUNNER_FAILURE_RULES` |
+| [`src/index.ts`](src/index.ts) | `bwrapProgram`、`RUNNER_PROBE_COMMAND`、`bwrapProfileArgs`、`bwrapRunnerArgv`、`BWRAP_DENIAL_SIGNATURES` 与 `BWRAP_RUNNER_FAILURE_RULES` |
 
 </details>
 
