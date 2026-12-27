@@ -43,6 +43,8 @@ export class GitRunner {
     private readonly subprocess: SubprocessRuntime,
     private readonly executable: string,
     private readonly limits: GitLimits,
+    /** `trustedPathEnv` of the directory the runner works in, so Git finds no helper inside the repository. */
+    private readonly trusted: Readonly<Record<string, string>>,
   ) {}
 
   /**
@@ -68,7 +70,7 @@ export class GitRunner {
       // GIT_CONFIG redirects only the config query. Both commands must read the same configuration.
       env: {
         GIT_CONFIG: undefined, GIT_CONFIG_COUNT: '0', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0',
-        LC_ALL: 'C', ...options.env,
+        LC_ALL: 'C', ...this.trusted, ...options.env,
       },
     })
     const outcome = await handle.done

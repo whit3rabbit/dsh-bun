@@ -36,9 +36,12 @@ Load the provider in the same composition as its consumers. It has no config fie
 - name: '@deepseek-ai/dsh-bash-local'
 ```
 
+<a id="resolving-executables"></a>
 ### Resolving executables
 
-Absolute executable paths are verified; bare names resolve against the scrubbed PATH with platform-aware executable extensions (`.COM`/`.EXE`/`.BAT`/`.CMD` on Windows). Relative paths containing separators are rejected — provide an absolute path or a bare PATH name — and relative PATH entries resolve from the host process cwd.
+Absolute executable paths are verified; bare names resolve against the scrubbed PATH with platform-aware executable extensions (`.COM`/`.EXE`/`.BAT`/`.CMD` on Windows). Relative paths containing separators are rejected — provide an absolute path or a bare PATH name — and relative PATH entries are ignored, because they would select programs from the directory the host started in.
+
+`trustedPathEnv(directories)` returns a PATH without relative entries and without entries inside the host process cwd, the given directories, or a repository that encloses one of them, compared both as spelled and with symlinks resolved. A directory that contains the home directory excludes nothing. When no entry remains, PATH names the null device, because POSIX lookup reads an empty PATH as the current directory.
 
 Windows ordinary subprocesses start the private Job runner with `windowsHide` and request hidden initial windows for native targets. Standard streams and Job ownership remain independent of window visibility; commands that explicitly create their own windows are outside this guarantee.
 

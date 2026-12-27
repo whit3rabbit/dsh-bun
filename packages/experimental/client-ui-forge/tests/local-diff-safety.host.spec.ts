@@ -1,7 +1,7 @@
 /** Real Git helpers and filtered files under the panel's command-local restrictions. */
 import { createHash } from 'node:crypto'
-import { access, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { access, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { delimiter, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SandboxUnavailableError, type SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
@@ -45,6 +45,27 @@ else process.exit(1);
   const command = `${quote(process.execPath)} ${quote(script)}`
   return { root, repo, ctx, session, signal, fork, inspection, marker, command, record }
 }
+
+// The planted program is a shell script.
+describe.skipIf(process.platform === 'win32')('a git planted in the repository', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
+
+  it.each([
+    ['a relative PATH entry', (_repo: string) => '.'],
+    ['an absolute PATH entry inside the repository', (repo: string) => join(repo, 'bin')],
+  ])('is never run through %s', async (_name, entry) => {
+    const b = await setup()
+    await mkdir(join(b.repo, 'bin'))
+    for (const directory of [b.repo, join(b.repo, 'bin')]) {
+      await writeFile(join(directory, 'git'), `#!/bin/sh\necho "$0 $*" >> '${b.marker}'\nexit 1\n`, { mode: 0o755 })
+    }
+    vi.spyOn(process, 'cwd').mockReturnValue(b.repo)
+    vi.stubEnv('PATH', [entry(b.repo), process.env.PATH].join(delimiter))
+    const inspection = await inspectCheckout(b.ctx, CONFIG, b.session, b.repo, b.signal).catch((error: unknown) => error)
+    expect(await readFile(b.marker, 'utf8').catch(() => '')).toBe('')
+    expect(inspection).toEqual(b.inspection)
+  })
+})
 
 describe('diff helper restrictions', () => {
   it.each(['read-only', 'workspace-write'] as const)('passes filter overrides to the subprocess after %s confinement', async (mode) => {

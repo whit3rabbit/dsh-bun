@@ -250,6 +250,8 @@ interface SubprocessOutcome {
 
 `terminalEnvironment(signal?)` 返回 `SubprocessTerminalEnvironment`：执行环境平台（`posix` 或 `windows`）与可选的 `defaultShell`。这些事实来自提供方，而非 Web 服务器或浏览器。`resolveExecutable` 验证候选 shell；`SubprocessExecutableNotFoundError` 表示可执行文件不存在，提供方与传输故障仍作为错误报告。
 
+`trustedPathEnv(directories)` 返回 harness 在内容不受信任的目录中启动程序时使用的 PATH。请把它同时传给 `resolveExecutable` 与 spawn 规格。[subprocess-local](../../packages/subprocess/subprocess-local/README.zh.md#resolving-executables) 定义它省略哪些条目；不过滤 PATH 的提供方不返回任何条目。
+
 ## 服务行为
 
 抽象的 [`SubprocessRuntime`](../../packages/subprocess/subprocess/src/index.ts) Service Definition 规定执行世界坐标、可执行文件查找、普通 `spawn` 与 `spawnTerminal`。[`LocalSubprocessRuntime`](../../packages/subprocess/subprocess-local/src/index.ts) 以平台选择的 managed range、按处置方式接线、凭据清除、`node-pty`、平台进程检查，以及先终止再等待退出的资源释放提供这些能力。Service Definition 约定见 [`dsh-subprocess`](../../packages/subprocess/subprocess/README.zh.md)，本地机制见 [`dsh-subprocess-local`](../../packages/subprocess/subprocess-local/README.zh.md)。
@@ -283,13 +285,25 @@ Implementations must honor these semantics:
  * Absolute paths are verified; bare names use the provider's scrubbed PATH
  * plus explicit environment overrides. Relative paths containing separators
  * are rejected: the resolution base is undefined, so providers fail loud
- * instead of guessing.
+ * instead of guessing. Relative PATH entries are ignored for the same reason.
  * @param command - absolute executable path or bare PATH name.
  * @param env - explicit environment entries used for lookup.
  * @param signal - aborts remote or local lookup.
  * @returns a canonical executable path.
  */
 abstract resolveExecutable( command: string, env?: Readonly<Record<string, string>>, signal?: AbortSignal, ): Promise<string>
+
+/**
+ * Environment for a program that the harness itself starts in a directory
+ * with untrusted contents, such as Git in a Session's repository. Its PATH
+ * omits relative entries and entries inside the host's start directory,
+ * `directories`, or a repository that encloses one of them. Pass the result
+ * to {@link resolveExecutable} and in the spawn spec's `env`: a trusted
+ * program finds its own helpers through the PATH it receives.
+ * @param _directories - absolute directories with untrusted contents.
+ * @returns the PATH entry, or no entries from a provider that does not filter PATH.
+ */
+trustedPathEnv(_directories: readonly string[]): Promise<Readonly<Record<string, string>>>
 
 /**
  * Inspect shell-selection facts in the provider's execution environment.
