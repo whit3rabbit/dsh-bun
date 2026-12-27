@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { delimiter } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, expect, it, vi } from 'vitest'
-import { trustedPath } from '@deepseek-ai/dsh-trusted-path'
+import { homeDirectories, trustedPath } from '@deepseek-ai/dsh-trusted-path'
 import { internals } from '../src/index.ts'
 
 vi.mock('node:child_process', async importOriginal => ({
@@ -30,7 +30,7 @@ it('scrubs the helper environment and reports spawn or exit failures', async () 
   expect(args?.[2]).toContain('launcher.ref()')
   expect(options?.env).not.toHaveProperty('DEEPSEEK_API_KEY')
   expect(options?.env).not.toHaveProperty('DSH_HOME')
-  expect(options?.env?.PATH).toBe(trustedPath(process.env.PATH ?? '', [process.cwd()]))
+  expect(options?.env?.PATH).toBe(trustedPath(process.env.PATH ?? '', [process.cwd()], { writable: homeDirectories() }))
   expect(options?.stdio).toEqual(['ignore', 'inherit', 'pipe'])
   completed.emit('close', 0)
   await expect(completion).resolves.toBeUndefined()

@@ -85,6 +85,12 @@ describe('trustedPathEnvironment', () => {
     expect(env.PATH).toContain(repo)
   })
 
+  it('drops the entries that a confined command can write', () => {
+    const env = { PATH: entries(join(home, 'bin'), join(root, 'tools')) }
+    expect(trustedPathEnvironment(env, [repo], [home])).toEqual({ PATH: join(root, 'tools') })
+    expect(trustedPathEnvironment(env, [repo])).toEqual(env)
+  })
+
   it('never leaves PATH unset, which would let the child use a default', () => {
     expect(trustedPathEnvironment({ LANG: 'C' }, [])).toEqual({ PATH: devNull, LANG: 'C' })
   })
