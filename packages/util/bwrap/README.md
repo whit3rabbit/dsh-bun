@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-util-bwrap` to run a Linux command under Bubblewrap (`bwrap`) so that it writes only where a sandbox policy allows. `bwrapRunnerArgv` returns the `bwrap` program and profile arguments that precede `--` and the command; `bwrapProfileArgs` returns the profile arguments alone. `BWRAP_DENIAL_SIGNATURES` and `BWRAP_RUNNER_FAILURE_RULES` let a caller tell a write the profile denied from a Bubblewrap failure that stopped the command from running. [`dsh-sandbox-local`](../../sandbox/sandbox-local/README.md) imports this library for its Linux `bwrap` runner, and the daemon of [`dsh-exec-host`](../../experimental/exec-host/README.md) imports it for the commands of a confined run; the library registers no service.
+Use `dsh-util-bwrap` to run a Linux command under Bubblewrap (`bwrap`) so that it writes only where a sandbox policy allows. `bwrapProgram` finds the installed `bwrap`; `bwrapRunnerArgv` returns that program and the profile arguments that precede `--` and the command; `bwrapProfileArgs` returns the profile arguments alone. `BWRAP_DENIAL_SIGNATURES` and `BWRAP_RUNNER_FAILURE_RULES` let a caller tell a write the profile denied from a Bubblewrap failure that stopped the command from running. [`dsh-sandbox-local`](../../sandbox/sandbox-local/README.md) imports this library for its Linux `bwrap` runner, and the daemon of [`dsh-exec-host`](../../experimental/exec-host/README.md) imports it for the commands of a confined run; the library registers no service.
 
 ## Table of Contents
 
@@ -36,15 +36,18 @@ Import the builders when you construct a Bubblewrap invocation yourself. Mount [
 ```ts
 import { spawnSync } from 'node:child_process'
 import { matchesSignature } from '@deepseek-ai/dsh-sandbox'
-import { BWRAP_DENIAL_SIGNATURES, bwrapProfileArgs } from '@deepseek-ai/dsh-util-bwrap'
+import { BWRAP_DENIAL_SIGNATURES, bwrapProgram, bwrapRunnerArgv } from '@deepseek-ai/dsh-util-bwrap'
 
 const policy = { mode: 'read-only', workspaceRoot: '/home/me/project' } as const
 const command = ['bash', '-c', 'echo hi > /home/me/project/denied.txt']
-const result = spawnSync('bwrap', [...bwrapProfileArgs(policy), '--', ...command], { encoding: 'utf8' })
+const program = bwrapProgram([process.cwd()], [policy.workspaceRoot])
+if (program === undefined) throw new Error('bwrap is not installed')
+const [runner, ...args] = bwrapRunnerArgv(program, policy)
+const result = spawnSync(runner, [...args, '--', ...command], { encoding: 'utf8' })
 const denied = matchesSignature(result.status, result.stderr, BWRAP_DENIAL_SIGNATURES)
 ```
 
-The command can read the whole host tree, but the write fails with `Read-only file system`, so `denied` is `true`. Under `workspace-write`, the same command can write inside the workspace root, inside each explicit extra directory, and in a private `/tmp`. `bwrapRunnerArgv(policy)` returns the same invocation as one array, `['bwrap', ...bwrapProfileArgs(policy)]`.
+The command can read the whole host tree, but the write fails with `Read-only file system`, so `denied` is `true`. Under `workspace-write`, the same command can write inside the workspace root, inside each explicit extra directory, and in a private `/tmp`. `bwrapProgram` ignores `PATH` entries inside the directories it is given and relative ones, because a `bwrap` that a repository planted there could run the command without confinement ([lookup rules](../trusted-path/README.md)). Pass the workspace and every writable root as the second argument: they never supply the runner. Neither does the home directory, because an earlier command could have put a `bwrap` there, unless it holds the system's programs, as `/` does. Probe a runner with `RUNNER_PROBE_COMMAND`, because the runner looks up a bare `true` on the unfiltered `PATH`.
 
 ### Failures
 
@@ -74,7 +77,7 @@ Under `workspace-write`, `--tmpfs /tmp` replaces `/tmp` with an empty file syste
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `bwrapProfileArgs`, `bwrapRunnerArgv`, `BWRAP_DENIAL_SIGNATURES`, and `BWRAP_RUNNER_FAILURE_RULES` |
+| [`src/index.ts`](src/index.ts) | `bwrapProgram`, `RUNNER_PROBE_COMMAND`, `bwrapProfileArgs`, `bwrapRunnerArgv`, `BWRAP_DENIAL_SIGNATURES`, and `BWRAP_RUNNER_FAILURE_RULES` |
 
 </details>
 
@@ -108,7 +111,7 @@ No direct invalidation; the named consumers own any request-prefix changes.
 
 These limits describe what the profile and its diagnostics do not cover. They are current package constraints, not a task backlog.
 
-- **No availability check** — The builders assume that `bwrap` is on `PATH` and that the host allows the namespaces Bubblewrap needs. `dsh-sandbox-local` probes the host before it selects the `bwrap` runner.
+- **No availability check** — `bwrapProgram` finds an executable file, but does not check that the host allows the namespaces Bubblewrap needs. `dsh-sandbox-local` probes the host before it selects the `bwrap` runner.
 - **Reads and network are unconfined unless requested** — By default the profile confines file writes and hides host processes; pass `network: 'none'` and `denyReadPaths` to restrict networking and hide specific sensitive paths.
 - **Signature-only runner-failure rule** — The rule has no exit-code gate, so a wrapped command that exits nonzero and prints a stderr line containing `bwrap: `, such as a failed nested `bwrap`, is classified as a Bubblewrap failure.
 

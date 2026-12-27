@@ -43,6 +43,7 @@ kind: "package-group"
 | [`atomic-write/`](atomic-write/README.zh.md) | 原子文件替换与跨进程写锁 |
 | [`lazy-require/`](lazy-require/README.zh.md) | 在首次使用时按调用方位置加载兼容 CommonJS 的 Host 依赖 |
 | [`native-command/`](native-command/README.zh.md) | 直接运行宿主原生命令，绝不拼 shell 字符串 |
+| [`trusted-path/`](trusted-path/README.zh.md) | 在 `PATH` 上查找程序，并忽略已打开仓库可以填充的条目 |
 | [`bwrap/`](bwrap/README.zh.md) | 构建 Bubblewrap 参数与诊断，把 Linux 命令的文件写入限制在沙箱策略之内 |
 | [`file-operations/`](file-operations/README.zh.md) | 通过一个作用于某台机器 `node:fs` 的自包含函数，执行 `FileSystem` 的文件规则——版本守卫、暂存发布、换行风格与文本检查 |
 | [`file-drag/`](file-drag/README.zh.md) | Web 与 Desktop 共用的导出文件名辅助函数及原生文件拖放传递请求 |

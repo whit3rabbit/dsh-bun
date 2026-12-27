@@ -5713,9 +5713,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'abstract resolveExecutable( command: string, env?: Readonly<Record<string, string>>, signal?: AbortSignal, ): Promise<string>',
-        description: 'Resolve one configured executable in this provider\'s execution world. Absolute paths are verified; bare names use the provider\'s scrubbed PATH plus explicit environment overrides. Relative paths containing separators are rejected: the resolution base is undefined, so providers fail loud instead of guessing.',
+        description: 'Resolve one configured executable in this provider\'s execution world. Absolute paths are verified; bare names use the provider\'s scrubbed PATH plus explicit environment overrides. Relative paths containing separators are rejected: the resolution base is undefined, so providers fail loud instead of guessing. Relative PATH entries are ignored for the same reason.',
         parameters: [{ name: 'command', description: 'absolute executable path or bare PATH name.' }, { name: 'env', description: 'explicit environment entries used for lookup.' }, { name: 'signal', description: 'aborts remote or local lookup.' }],
         returns: 'a canonical executable path.',
+      },
+      {
+        signature: 'trustedPathEnv(_directories: readonly string[]): Promise<Readonly<Record<string, string>>>',
+        description: 'Environment for a program that the harness itself starts in a directory with untrusted contents, such as Git in a Session\'s repository. Its PATH omits relative entries and entries inside the host\'s start directory, `directories`, or a repository that encloses one of them. Pass the result to resolveExecutable and in the spawn spec\'s `env`: a trusted program finds its own helpers through the PATH it receives.',
+        parameters: [{ name: '_directories', description: 'absolute directories with untrusted contents.' }],
+        returns: 'the PATH entry, or no entries from a provider that does not filter PATH.',
       },
       {
         signature: 'abstract terminalEnvironment(signal?: AbortSignal): Promise<SubprocessTerminalEnvironment>',

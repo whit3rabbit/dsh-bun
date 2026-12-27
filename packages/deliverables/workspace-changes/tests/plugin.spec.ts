@@ -1,7 +1,7 @@
 /** The plugin records each top-level turn's file changes from real git snapshots and whole-file captures, and serves their comparisons. */
-import { mkdir, mkdtemp, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
@@ -19,6 +19,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.reverse()) await cleanup()
   cleanups.length = 0
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 const signal = new AbortController().signal
@@ -522,6 +523,64 @@ describe('workspace-changes without a repository', () => {
       await rm(join(cwd, 'w.txt'))
     }
     await ctx.waterfall('tools/pre-execute', {} as never, () => Promise.resolve(undefined as never))
+  })
+})
+
+// The planted program is a shell script.
+describe.skipIf(process.platform === 'win32')('workspace-changes with a git planted in the repository', () => {
+  it.each([
+    ['a relative PATH entry', (_cwd: string) => '.'],
+    ['an absolute PATH entry inside the repository', (cwd: string) => join(cwd, 'bin')],
+  ])('never runs it through %s', async (_name, entry) => {
+    const cwd = await repository()
+    const log = join(await scratchDir('dsh-workspace-changes-planted-', cleanups), 'ran')
+    await mkdir(join(cwd, 'bin'))
+    for (const directory of [cwd, join(cwd, 'bin')]) {
+      await writeFile(join(directory, 'git'), `#!/bin/sh\necho "$0 $*" >> '${log}'\nexit 1\n`, { mode: 0o755 })
+    }
+    vi.spyOn(process, 'cwd').mockReturnValue(cwd)
+    vi.stubEnv('PATH', [entry(cwd), process.env.PATH].join(delimiter))
+    const { ctx } = await boot()
+    vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('planted'), meta: { cwd } })
+    startTurn(session, 1)
+    await settle(ctx, session)
+    await writeFile(join(cwd, 'a.txt'), 'changed\n')
+    toolCall(session, 1, 'bash', { command: 'x' })
+    endTurn(session, 1)
+    await settle(ctx, session)
+    expect(await readFile(log, 'utf8').catch(() => '')).toBe('')
+    expect(changes(ctx, session)).toMatchObject([{ total: 1, files: [{ path: 'a.txt' }] }])
+  })
+
+  it.each([
+    ['a relative PATH entry', (_cwd: string) => '.'],
+    ['an absolute PATH entry inside the repository', (cwd: string) => join(cwd, 'bin')],
+  ])('gives the installed git no planted filter helper through %s', async (_name, entry) => {
+    const cwd = await repository()
+    const outside = await scratchDir('dsh-workspace-changes-helper-', cleanups)
+    const log = join(outside, 'ran')
+    await mkdir(join(cwd, 'bin'))
+    for (const directory of [cwd, join(cwd, 'bin')]) {
+      await writeFile(join(directory, 'planted-helper'), `#!/bin/sh\necho "$0" >> '${log}'\ncat\n`, { mode: 0o755 })
+    }
+    await writeFile(join(cwd, '.gitattributes'), 'a.txt filter=demo\n')
+    // The user's own configuration names the helper, as `git lfs install` does, so the driver stays enabled.
+    await writeFile(join(outside, 'gitconfig'), '[filter "demo"]\n\tclean = planted-helper\n')
+    vi.stubEnv('GIT_CONFIG_GLOBAL', join(outside, 'gitconfig'))
+    vi.spyOn(process, 'cwd').mockReturnValue(cwd)
+    vi.stubEnv('PATH', [entry(cwd), process.env.PATH].join(delimiter))
+    const { ctx } = await boot()
+    vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('helper'), meta: { cwd } })
+    startTurn(session, 1)
+    await settle(ctx, session)
+    await writeFile(join(cwd, 'a.txt'), 'changed\n')
+    toolCall(session, 1, 'bash', { command: 'x' })
+    endTurn(session, 1)
+    await settle(ctx, session)
+    expect(await readFile(log, 'utf8').catch(() => '')).toBe('')
+    expect(changes(ctx, session)).toMatchObject([{ total: 1, files: [{ path: 'a.txt' }] }])
   })
 })
 

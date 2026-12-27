@@ -1404,6 +1404,7 @@
         "@deepseek-ai/dsh-official-bundles": "workspace:*",
         "@deepseek-ai/dsh-plugin-detail": "workspace:*",
         "@deepseek-ai/dsh-timeout": "workspace:*",
+        "@deepseek-ai/dsh-trusted-path": "workspace:*",
         "@deepseek-ai/dsh-util-values": "workspace:*",
         "@deepseek-ai/schemastery": "workspace:~",
         "execa": "^10.0.1",
@@ -1473,6 +1474,7 @@
         "@deepseek-ai/dsh-plugin-detail": "workspace:*",
         "@deepseek-ai/dsh-plugin-market-index": "workspace:*",
         "@deepseek-ai/dsh-timeout": "workspace:*",
+        "@deepseek-ai/dsh-trusted-path": "workspace:*",
         "@deepseek-ai/dsh-util-values": "workspace:*",
         "@deepseek-ai/schemastery": "workspace:~",
         "execa": "^10.0.1",
@@ -2051,6 +2053,7 @@
         "@deepseek-ai/dsh-tool-todo": "workspace:*",
         "@deepseek-ai/dsh-tool-web": "workspace:*",
         "@deepseek-ai/dsh-tool-workspace-dependencies": "workspace:*",
+        "@deepseek-ai/dsh-trusted-path": "workspace:*",
         "@deepseek-ai/dsh-web-frontend": "workspace:*",
         "@deepseek-ai/dsh-working-directory-context": "workspace:*",
         "@deepseek-ai/dsh-workspace": "workspace:*",
@@ -12577,6 +12580,7 @@
       "name": "@deepseek-ai/dsh-ssh",
       "version": "0.4.0-rc.1",
       "dependencies": {
+        "@deepseek-ai/dsh-trusted-path": "workspace:*",
         "@deepseek-ai/schemastery": "workspace:~",
         "zod": "4.6.6",
       },
@@ -13139,6 +13143,7 @@
       "version": "0.4.0-rc.1",
       "dependencies": {
         "@deepseek-ai/dsh-lazy-require": "workspace:*",
+        "@deepseek-ai/dsh-trusted-path": "workspace:*",
         "@deepseek-ai/dsh-win32-process": "workspace:*",
         "koffi": "3.1.1",
         "node-pty": "1.2.0-beta.15",
@@ -13762,6 +13767,9 @@
     "packages/util/bwrap": {
       "name": "@deepseek-ai/dsh-util-bwrap",
       "version": "0.4.0-rc.1",
+      "dependencies": {
+        "@deepseek-ai/dsh-trusted-path": "workspace:*",
+      },
       "devDependencies": {
         "@deepseek-ai/cordis": "workspace:~",
         "@deepseek-ai/dsh-sandbox": "workspace:*",
@@ -14039,6 +14047,16 @@
     },
     "packages/util/timeout": {
       "name": "@deepseek-ai/dsh-timeout",
+      "version": "0.4.0-rc.1",
+      "devDependencies": {
+        "@deepseek-ai/cordis": "workspace:~",
+      },
+      "peerDependencies": {
+        "@deepseek-ai/cordis": "workspace:~",
+      },
+    },
+    "packages/util/trusted-path": {
+      "name": "@deepseek-ai/dsh-trusted-path",
       "version": "0.4.0-rc.1",
       "devDependencies": {
         "@deepseek-ai/cordis": "workspace:~",
@@ -15853,6 +15871,8 @@
     "@deepseek-ai/dsh-tool-workspace-dependencies": ["@deepseek-ai/dsh-tool-workspace-dependencies@workspace:packages/skill/tool-workspace-dependencies"],
 
     "@deepseek-ai/dsh-tools": ["@deepseek-ai/dsh-tools@workspace:packages/core/tools"],
+
+    "@deepseek-ai/dsh-trusted-path": ["@deepseek-ai/dsh-trusted-path@workspace:packages/util/trusted-path"],
 
     "@deepseek-ai/dsh-typert-api-extractor": ["@deepseek-ai/dsh-typert-api-extractor@workspace:packages/typert/api-extractor"],
 

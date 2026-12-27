@@ -42,7 +42,7 @@ Load the sandbox service and mount the provider; the defaults below are the sele
 
 | Field | Default | Meaning |
 |---|---|---|
-| `runnerCommand` | `[]` | Custom runner argv; bwrap-compatible profile arguments are appended, full enforcement is asserted, and built-in selection and probes are skipped |
+| `runnerCommand` | `[]` | Custom runner argv, starting with an absolute path; bwrap-compatible profile arguments are appended, full enforcement is asserted, and built-in selection and probes are skipped |
 | `runnerFailureSignatures` | `[]` | Case-insensitive stderr substrings identifying the custom runner's own failure dialect; required with `runnerCommand` |
 | `probeTimeoutMs` | `5,000` | Timeout for each functional probe of a competing runner candidate |
 
@@ -57,6 +57,18 @@ With the provider mounted, a command runs under the mode you resolve per call. E
 ### Failures and recovery
 
 An unsupported platform or an unusable runner fails closed: `confine()` rejects with `SANDBOX_UNAVAILABLE` and names the runner options for the platform, and the consumer surfaces that error rather than running the command unconfined. A runner that starts but refuses its profile is identified by its fatal stderr signature and exit code, so a broken sandbox is not mistaken for a denied command. The `runnerCommand` override is an operator assertion: it skips functional probes and assumes the configured runner implements the bwrap-compatible profile honestly.
+
+A `bwrap` in the home directory is ignored, because an earlier command could have put it there. Install it with the system's package manager. If you can only have it in the home directory, allow it by its absolute path:
+
+```yaml
+- id: sandbox
+  name: '@deepseek-ai/dsh-sandbox-local'
+  config:
+    runnerCommand: ['/home/me/.local/bin/bwrap']
+    runnerFailureSignatures: ['bwrap: ']
+```
+
+The path must be absolute; the provider rejects any other name when it loads, because a planted `bwrap` on `PATH` or in the command's working directory could answer it. The setting trusts the path, not the file's contents. If the home directory, or another directory that contains the file, is the workspace, a command can replace the file, and the replacement then runs outside the sandbox.
 
 Seatbelt, bwrap, and Landlock include the policy's explicit `additionalWritableRoots` under `workspace-write`. Read-only ignores those grants. Missing paths, non-directories, symlinked directories, and other inspection failures raise `SANDBOX_INVALID_ROOT` before the command starts. So does a workspace root that resolves to another directory, on every backend: restore the directory, or open the physical directory as the workspace. The Windows ACL backend does not inspect these extra roots and keeps workspace and private-temp access only. Its per-session preparation rejects with `SandboxPreparationError` before the command starts: `SANDBOX_INVALID_TEMP_ROOT` when the host temp root lies inside the workspace, and `SANDBOX_PREPARATION_FAILED` when a SID, ACL grant, or private temp directory cannot be created, with the `Win32Error` or Node error as `cause` and partial grants rolled back.
 
@@ -74,13 +86,15 @@ This section explains runner selection, the per-platform profiles, and the failu
 
 Selection is by platform first, probes second: each platform has a runner chain (`linux`: `bwrap` then Landlock; `darwin`: Seatbelt; `win32`: the ACL restricted-token runner). A sole candidate is selected without a probe; competing candidates are functionally probed once in chain order, and the first usable verdict is cached for the provider's lifetime. A platform with no chain, or a chain where every probe fails, is unavailable and fails closed at `confine()`.
 
+The runner itself runs outside the sandbox, so no confined command may be able to supply it. `bwrap` is looked up for every command on a `PATH` [without the entries](../../util/trusted-path/README.md) inside the home directory, the host process cwd, the workspace, or an extra writable root, and starts by absolute path. When only such an entry has it, `bwrap` counts as missing: the first confined command then selects Landlock for the provider's lifetime, or `confine()` rejects with `SANDBOX_UNAVAILABLE` where Landlock is unusable or `bwrap` is already selected. To allow one that you installed in the home directory, see [Failures and recovery](#failures-and-recovery). Seatbelt always runs `/usr/bin/sandbox-exec`.
+
 ### Platform profiles
 
 The bwrap profile comes from [`dsh-util-bwrap`](../../util/bwrap/README.md): a read-only host root, a fresh `/dev`, and `/proc` from a private PID namespace, plus an ephemeral `/tmp` and writable binds for the workspace and each explicit extra root under `workspace-write`.
 
 The `@deepseek-ai/node-addon-system/landlock-run` API supplies the platform launcher, functional probe, and grant vocabulary; this provider maps mode to grants only, keeping path resolution and probe parsing with the versioned binary.
 
-The Seatbelt profile is allow-default with `(deny file-write*)` plus write allow-lists derived from the shared `writableRoots` helper, so exactly the mode's promised file effects are governed; every root is canonicalized because Seatbelt matches resolved paths (`/tmp` IS `/private/tmp`). When `network: 'none'` is requested, it adds `(deny network*) (allow network* (local unix))` so outbound network access is denied while local Unix domain sockets remain usable. When `denyReadPaths` is non-empty, it adds `(deny file-read* (subpath ...))` for each canonical validated path. Landlock and Windows ACL validate `denyReadPaths` too, and report `enforcement: 'partial'` whenever `network: 'none'` or `denyReadPaths` is set because they cannot enforce those restrictions. See [`docker/README.md`](../../../docker/README.md#sandbox) for running `bwrap` versus the Landlock fallback inside Docker containers.
+The Seatbelt profile is allow-default with `(deny file-write*)` plus write allow-lists derived from the shared `writableRoots` helper, so exactly the mode's promised file effects are governed; every root is canonicalized because Seatbelt matches resolved paths (`/tmp` IS `/private/tmp`). When `network: 'none'` is requested, it adds `(deny network*) (allow network* (local unix))` so outbound network access is denied while local Unix domain sockets remain usable. When `denyReadPaths` is non-empty, it adds `(deny file-read* (subpath ...))` for each canonical validated path. Landlock and Windows ACL validate `denyReadPaths` too, and report `enforcement: 'partial'` whenever `network: 'none'` or `denyReadPaths` is set because they cannot enforce those restrictions. See `docker/README.md` for running `bwrap` versus the Landlock fallback inside Docker containers.
 
 Each command resolves the workspace and temp roots again, so replacing a root with a link would move the next command's write access. A final `(deny file-write-unlink file-write-create …)` rule therefore covers every directory entry that those roots resolve through: the roots, their parents, and any links in their spelling. Commands can still change everything inside a root, but cannot rename, remove, or recreate the root itself. Extra roots are not covered, because one that became a link is rejected with `SANDBOX_INVALID_ROOT`. The workspace root is rejected in the same way, which also stops a link that a command with a wider root planted, such as a Session whose workspace contains this one. bwrap and Landlock have no such deny rule and rely on that rejection.
 

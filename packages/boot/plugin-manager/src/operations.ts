@@ -13,6 +13,7 @@ import {
 } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES, DEFAULT_PROFILE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import { trustedPathEnvironment } from '@deepseek-ai/dsh-trusted-path'
 import { parseInstallSpec } from './install-spec.ts'
 import { awaitTreeGone, treeAlive, type RunTree } from './run-tree.ts'
 import { incompatiblePlugin } from './failure.ts'
@@ -362,11 +363,12 @@ export async function runProfilePnpm(
     }
   }
   const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined'
-  const environment = {
+  // The package manager looks up git on this PATH to clone a Git spec, and the caller may stand in an untrusted repository.
+  const environment = trustedPathEnvironment({
     ...(options.execution === 'cli' ? process.env : scrubbedParentEnv()),
     ...(isBun ? { BUN_BE_BUN: '1' } : {}),
     ...options.env,
-  }
+  }, [process.cwd(), context.cwd])
   const restore = async (): Promise<void> => {
     for (const file of savedFiles) {
       if (file.text === undefined) await rm(file.path, { force: true })

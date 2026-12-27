@@ -264,6 +264,7 @@ Factory: conversation.content [ConversationContent]
 │  │  └─ conversation.input.model.label
 │  ├─ conversation.input.overlay
 │  ├─ conversation.composer.dock
+│  ├─ conversation.composer.meter [ContextMeter]
 │  ├─ conversation.input.left
 │  └─ conversation.input.right
 ├─ conversation.input.dock

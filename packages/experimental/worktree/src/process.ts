@@ -144,7 +144,8 @@ async function spawnCommand(
   stdout: 'pipe' | SubprocessCollect,
 ): Promise<SubprocessHandle> {
   signal.throwIfAborted()
-  const program = await ctx.subprocess.resolveExecutable(argv[0], undefined, signal)
+  const trusted = await ctx.subprocess.trustedPathEnv([cwd])
+  const program = await ctx.subprocess.resolveExecutable(argv[0], trusted, signal)
   const command = [program, ...argv.slice(1)]
   const wrapped = policy.mode === 'danger-full-access'
     ? command
@@ -153,7 +154,7 @@ async function spawnCommand(
   return ctx.subprocess.spawn({
     argv: wrapped,
     cwd,
-    env: { ...GIT_ENV, GIT_TERMINAL_PROMPT: '0', GIT_LFS_SKIP_SMUDGE: '1', GIT_NO_LAZY_FETCH: '1', ...env },
+    env: { ...GIT_ENV, ...trusted, GIT_TERMINAL_PROMPT: '0', GIT_LFS_SKIP_SMUDGE: '1', GIT_NO_LAZY_FETCH: '1', ...env },
     signal,
     graceMs: config.graceMs,
     stdio: { stdin: 'ignore', stdout, stderr: { maxBytes: config.maxOutputBytes } },

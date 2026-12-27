@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/util/trusted-path/README.md
+/:
+  en: 8a23c5ea82dde802
+  zh: efdd7e8f22dd8886
+/deepseek-ai-dsh-trusted-path:
+  en: 02090a8337d3b9ee
+  zh: 732097308802477a
+/deepseek-ai-dsh-trusted-path/summary:
+  en: 682df5e25e46f838
+  zh: 8fa0ad3c3c0db589
+/deepseek-ai-dsh-trusted-path/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-trusted-path/use-this-package:
+  en: 257709284372ffbe
+  zh: 7efda7d4df86d4a0
+/deepseek-ai-dsh-trusted-path/understand-the-implementation:
+  en: 3dabaab05d8d4b26
+  zh: f0cdd4ba5fe1d0fb
+/deepseek-ai-dsh-trusted-path/understand-the-implementation/source-map:
+  en: dd77704cd59ef079
+  zh: 7da4fdf65063a1dc
+/deepseek-ai-dsh-trusted-path/further-exploration:
+  en: 4297dec74e4f7fcb
+  zh: 8856a652f802a54d
+/deepseek-ai-dsh-trusted-path/model-experience:
+  en: 9879aa0dde7ed4c1
+  zh: fda23cbc3784bc10
+/deepseek-ai-dsh-trusted-path/model-experience/kv-cache-effect:
+  en: e7ba08477bf22c4e
+  zh: f6fc462e04a7515d
+/deepseek-ai-dsh-trusted-path/known-limitations-and-deferred-work:
+  en: d2c1c9e41902ec4e
+  zh: 6ef7eff2b4d04d9a
+/deepseek-ai-dsh-trusted-path/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: bd8a8936229e035e
