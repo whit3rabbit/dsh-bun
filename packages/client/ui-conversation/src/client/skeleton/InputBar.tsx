@@ -435,6 +435,9 @@ export const InputBar = memo(function InputBar({
       ? t('placeholder.steerQueue')
       : planActive ? t('placeholder.plan') : t('placeholder.default'))
 
+  const dockSlots = variant === 'composer' && input !== undefined && sessionId !== undefined
+  const meter = <ContextMeter useProjection={useProjection} t={t} Portal={Portal} />
+
   return (
     <div className={clsx(css.root, variant === 'hero' && css.hero)}>
       {toast !== null && (
@@ -604,10 +607,9 @@ export const InputBar = memo(function InputBar({
         </div>
       </div>
       <div className={css.dock} data-composer-dock>
-        {variant === 'composer' && input !== undefined && sessionId !== undefined
-          ? renderSlot('conversation.composer.dock', {})
-          : null}
-        {activity ? null : <ContextMeter useProjection={useProjection} t={t} Portal={Portal} />}
+        {dockSlots ? renderSlot('conversation.composer.dock', {}) : null}
+        {/* The hero dock collapses while it is empty, which a slot's wrapper would prevent. */}
+        {activity ? null : dockSlots ? renderSlot('conversation.composer.meter', {}, { fallback: meter }) : meter}
       </div>
     </div>
   )
