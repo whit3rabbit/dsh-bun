@@ -150,7 +150,7 @@ Another product can use the window with its own engine and settings. Each releas
 { "command": ["/path/to/program", "argument"], "env": { "PATH": "/usr/bin:/bin" }, "title": "My product" }
 ```
 
-The window adds the arguments, then `--no-open --port 0`, runs the program in the current directory, and opens the address after `dsh web: ` in its output. Only `command` is required. The program must end when its standard input closes.
+The window adds the arguments, then `--no-open --port <number>`, runs the program in the current directory, and opens the address after `dsh web: ` in its output. The number depends on the title, so that the page keeps its stored data. It is 0 when that port is taken. Only `command` is required. The program must end when its standard input closes.
 
 <a id="run-from-source"></a>
 
