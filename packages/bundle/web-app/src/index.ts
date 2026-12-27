@@ -18,7 +18,7 @@ import * as FrontendStatic from '@deepseek-ai/dsh-host-frontend-static'
 import { bindUrlHost, isLoopbackHost, type WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import { launchedThroughSsh, launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
-import { trustedExecutable, trustedPathEnvironment } from '@deepseek-ai/dsh-trusted-path'
+import { homeDirectories, trustedExecutable, trustedPathEnvironment } from '@deepseek-ai/dsh-trusted-path'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-shell-env'
 import { parsePublicUrl } from './public-url.ts'
@@ -167,11 +167,11 @@ function resolveDistIndex(): string {
 }
 
 /**
- * Environment of the browser opener: no Harness credentials, and no PATH entry that the start directory can fill. The
- * opener receives the login token and starts further programs by name.
+ * Environment of the browser opener: no Harness credentials, and no PATH entry that the start directory or a confined
+ * command can fill. The opener receives the login token and starts further programs by name.
  */
 function openerEnvironment(): Record<string, string | undefined> {
-  return trustedPathEnvironment(scrubbedParentEnv(), [process.cwd()])
+  return trustedPathEnvironment(scrubbedParentEnv(), [process.cwd()], homeDirectories())
 }
 
 /** The operating system's own opener by absolute path, for a standalone executable, which cannot run the `open` package. */
@@ -181,8 +181,8 @@ function platformOpener(url: string): [program: string, args: string[]] {
     return [win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), ['/c', 'start', '', url]]
   }
   if (process.platform === 'darwin') return ['/usr/bin/open', [url]]
-  const program = trustedExecutable('xdg-open', [process.cwd()])
-  if (program === undefined) throw new Error('xdg-open is not installed')
+  const program = trustedExecutable('xdg-open', [process.cwd()], homeDirectories())
+  if (program === undefined) throw new Error('xdg-open is not installed outside the home directory')
   return [program, [url]]
 }
 
