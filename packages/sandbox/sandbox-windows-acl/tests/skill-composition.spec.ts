@@ -53,7 +53,7 @@ it.skipIf(process.platform !== 'win32')('loads and unloads the ACL skill through
     expect(existsSync(resources)).toBe(false)
     await ctx.loader.create({
       name: '@deepseek-ai/dsh-sandbox-local',
-      config: { runnerCommand: ['operator-runner'], runnerFailureSignatures: ['operator runner unavailable'] },
+      config: { runnerCommand: [join(root, 'operator-runner')], runnerFailureSignatures: ['operator runner unavailable'] },
     })
     await ctx.loader.await()
     expect(await ctx.skills.list()).toEqual([])

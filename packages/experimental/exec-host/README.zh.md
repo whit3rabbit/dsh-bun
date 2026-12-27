@@ -144,7 +144,7 @@ export function apply(ctx: Context): void {
 
 `auth` 请求开启每个连接。在它成功之前，守护进程只接受该请求（完整发送或分段发送）及其取消；其他任何帧都会关闭连接。该请求给出 host 的协议 `{ major, minor }`、host 对守护进程要求的能力（本版本没有）、host 自身的包版本（供拒绝消息使用），以及该连接的机制与限制。应答给出守护进程的协议与能力清单、它的身份——包版本、Node 版本、平台和产物路径——以及它能强制执行什么。两个方向都会丢弃自己不认识的字段，因此追加字段的发布仍能连接。判定结果对该连接固定：两端都要求协议 `major` 相同且所要求的能力齐备，能力清单读取自握手而不再次询问。无法完成握手的守护进程会以 `EXEC_HOST_PROTOCOL_UNSUPPORTED` 拒绝；注册表以该错误码报告双方的版本与协议、缺失的能力、守护进程的绝对路径以及应采取的动作。
 
-应答还会报告守护进程的 `platform`、其工作目录、其规范主目录以及它能强制执行什么，注册表为连接的整个生命周期缓存这些事实。一次运行的策略在其 worker 存在之前就在守护进程上解析完成；无论那里是否有可用的 runner，在 `read-only` 和 `workspace-write` 下该次运行的每次写入都受其文件围栏约束。受限运行的每个 `exec` 调用由被选中的 runner 包装——Linux 上是 `bwrap`，profile 由 `@deepseek-ai/dsh-util-bwrap` 构建，`dsh-sandbox-local` 也使用它——因此命令在该机器上的受限方式与本机完全一致。每个 `exec` 结果报告 `sandbox`：运行的 `mode`、runner 包装该命令时的 `enforcement`，以及 `denied`——当该命令自身的失败是 runner 拒绝的文件效果时为真。在没有可用 runner 的守护进程上，以及 runner 无法启动命令时，该次 `exec` 会以 `SANDBOX_UNAVAILABLE` 拒绝，绝不退化为不加约束地运行命令。
+应答还会报告守护进程的 `platform`、其工作目录、其规范主目录以及它能强制执行什么，注册表为连接的整个生命周期缓存这些事实。一次运行的策略在其 worker 存在之前就在守护进程上解析完成；无论那里是否有可用的 runner，在 `read-only` 和 `workspace-write` 下该次运行的每次写入都受其文件围栏约束。受限运行的每个 `exec` 调用由被选中的 runner 包装——Linux 上是 `bwrap`，profile 由 `@deepseek-ai/dsh-util-bwrap` 构建，`dsh-sandbox-local` 也使用它——因此命令在该机器上的受限方式与本机完全一致。守护进程会[忽略](../../util/trusted-path/README.zh.md)位于主目录、其自身工作目录或该次运行可写根目录内的 `bwrap`。每个 `exec` 结果报告 `sandbox`：运行的 `mode`、runner 包装该命令时的 `enforcement`，以及 `denied`——当该命令自身的失败是 runner 拒绝的文件效果时为真。在没有可用 runner 的守护进程上，以及 runner 无法启动命令时，该次 `exec` 会以 `SANDBOX_UNAVAILABLE` 拒绝，绝不退化为不加约束地运行命令。
 
 `transport` 认证机制信任提供方提供的通道。SSH 验证用户和目标机器；本地提供方管理子进程及其管道。调用方必须信任提供方、守护进程文件和执行机器。网络传输必须先认证其通道，才能使用此机制。
 
@@ -205,7 +205,7 @@ export function apply(ctx: Context): void {
 <a id="known-limitations-and-deferred-work"></a>
 
 - **`node:vm` 隔离的是全局对象，不是权限。** 函数只能通过 `host.fs` 和 `host.exec` 抵达目标机器，而运行策略恰好围栏这两个面；若代码找到了进入守护进程的其他通道，该通道不受围栏约束。
-- **强制执行需要目标机器上有可用的 runner。** 守护进程产物只携带“一个程序加 argv”形式的 runner，因此在 Linux 上用 `bwrap` 约束命令，无法携带 Landlock launcher、macOS profile 或 Windows ACL runner。在其他平台上，或在其 bubblewrap 无法创建 profile 的 Linux 主机上，受限模式下的文件操作仍在文件围栏约束下运行，但每个命令都会以 `SANDBOX_UNAVAILABLE` 失败；`danger-full-access` 在这些机器上正常运行。
+- **强制执行需要目标机器上有可用的 runner。** 守护进程产物只携带“一个程序加 argv”形式的 runner，因此在 Linux 上用 `bwrap` 约束命令，无法携带 Landlock launcher、macOS profile 或 Windows ACL runner。在其他平台上，在其 bubblewrap 无法创建 profile 的 Linux 主机上，或在仅于主目录中装有 bubblewrap 的主机上（没有设置可以允许它），受限模式下的文件操作仍在文件围栏约束下运行，但每个命令都会以 `SANDBOX_UNAVAILABLE` 失败；`danger-full-access` 在这些机器上正常运行。
 - **运行会跟随作为其工作区根目录的链接。** 守护进程在每次运行时解析 `workspaceRoot`，且不保存可供比较的规范路径，因此能写入该目录的父目录的命令可以把它替换为链接，从而移动下一次运行的写入范围。本机上的 Session 会拒绝这样的根目录。
 - **文件围栏与运行的命令授予的临时区域不同。** 在 `workspace-write` 下，`host.fs` 只能写入策略的 workspace 根目录与额外可写根目录，而受限命令还会得到 bwrap profile 提供的临时 `/tmp`。该围栏是针对运行所指名路径的策略检查，而不是内核边界：命令自身的写入由内核拒绝，读取永不受围栏限制。
 - **受限策略在运行时无法放宽。** 升权留给拥有审批的工具：运行的 `host.sandbox` 是只读的，放宽后的重试是以更宽策略发起的新运行。

@@ -1000,7 +1000,7 @@ describe('forgePanel worktree facts', () => {
     const before = await follower.until(ready)
 
     const created = await startInWorktree(opened)
-    const moved = await follower.until(state => state.directory === created.path && state.checkout.state === 'ready' && state.worktree.created !== null)
+    const moved = await follower.until(state => state.directory === created.path && state.checkout.state === 'ready' && state.worktree.created !== null && state.local !== null)
     await writeFile(join(created.path, 'notes.md'), 'hello\n')
     const diff = await opened.ctx.forgePanel.localDiff(opened.session, { kind: 'branch', base: null, commits: null }, signal)
 

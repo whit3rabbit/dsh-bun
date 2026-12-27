@@ -13,6 +13,9 @@ import type { SubprocessSpawnSpec, SubprocessTerminalHandle, SubprocessTerminalS
 import { childEnv } from '../src/spawn.ts'
 import { LinuxScopeNotStartedError, signalLinuxDirectProcess } from '../src/linux-scope.ts'
 
+/** Resolved systemd programs, which the test host may lack. */
+const SCOPE_PROGRAMS = { systemdRun: '/usr/bin/systemd-run', systemctl: '/usr/bin/systemctl' }
+
 function mockWin32ForIsolatedRuntime(): void {
   vi.doMock('@deepseek-ai/dsh-win32-process', () => ({
     loadWin32ProcessBindings: vi.fn(),
@@ -647,6 +650,7 @@ describe('LocalSubprocessRuntime', () => {
       LinuxScopeNotStartedError,
       linuxManagerListener: vi.fn(() => undefined),
       systemdRunIdentity: vi.fn(() => 'launcher'),
+      linuxScopePrograms: vi.fn(() => SCOPE_PROGRAMS),
       signalLinuxDirectProcess,
       launchLinuxScope: vi.fn(),
       prepareLinuxTerminalScope,
@@ -677,6 +681,7 @@ describe('LocalSubprocessRuntime', () => {
         expect.objectContaining({ argv: ['shell', '--literal'] }),
         expect.objectContaining({ PWD: targetCwd, TERM: 'dumb', TARGET_VALUE: 'preserved' }),
         ['--expand-environment=no'],
+        SCOPE_PROGRAMS,
       )
       expect(nodePtySpawn).toHaveBeenCalledWith(
         '/usr/bin/systemd-run',
@@ -752,6 +757,7 @@ describe('LocalSubprocessRuntime', () => {
       linuxManagerListener: vi.fn(() => undefined),
       signalLinuxDirectProcess,
       systemdRunIdentity: vi.fn(() => 'launcher'),
+      linuxScopePrograms: vi.fn(() => SCOPE_PROGRAMS),
       launchLinuxScope: vi.fn(),
       prepareLinuxTerminalScope,
       probeLinuxNative,
@@ -828,6 +834,7 @@ describe('LocalSubprocessRuntime', () => {
       LinuxScopeNotStartedError,
       linuxManagerListener: vi.fn(() => undefined),
       systemdRunIdentity: vi.fn(() => 'launcher'),
+      linuxScopePrograms: vi.fn(() => SCOPE_PROGRAMS),
       signalLinuxDirectProcess,
       launchLinuxScope: vi.fn(),
       prepareLinuxTerminalScope,
@@ -1042,6 +1049,7 @@ describe('LocalSubprocessRuntime', () => {
       LinuxScopeNotStartedError,
       linuxManagerListener: vi.fn(() => undefined),
       systemdRunIdentity: vi.fn(() => 'launcher'),
+      linuxScopePrograms: vi.fn(() => SCOPE_PROGRAMS),
       signalLinuxDirectProcess,
       launchLinuxScope,
       prepareLinuxTerminalScope: vi.fn(),
@@ -1076,7 +1084,7 @@ describe('LocalSubprocessRuntime', () => {
       expect(probeLinuxNative).toHaveBeenCalledOnce()
       expect(confirmLinuxManager).toHaveBeenCalledTimes(2)
       expect(launchLinuxScope).toHaveBeenCalledTimes(2)
-      expect(launchLinuxScope).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), [])
+      expect(launchLinuxScope).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), [], SCOPE_PROGRAMS)
       await linuxRuntime.spawn(spec('true')).done
       expect(confirmLinuxManager).toHaveBeenCalledTimes(3)
       expect(spawnSubprocess).toHaveBeenCalledOnce()
@@ -1140,6 +1148,7 @@ describe('LocalSubprocessRuntime', () => {
       linuxManagerListener: vi.fn(() => undefined),
       signalLinuxDirectProcess,
       systemdRunIdentity: vi.fn(() => 'launcher'),
+      linuxScopePrograms: vi.fn(() => SCOPE_PROGRAMS),
       launchLinuxScope,
       prepareLinuxTerminalScope: vi.fn(),
       probeLinuxNative,
@@ -1215,6 +1224,7 @@ describe('LocalSubprocessRuntime', () => {
       linuxManagerListener,
       signalLinuxDirectProcess,
       systemdRunIdentity: vi.fn(() => 'launcher'),
+      linuxScopePrograms: vi.fn(() => SCOPE_PROGRAMS),
       launchLinuxScope: vi.fn(),
       prepareLinuxTerminalScope: vi.fn(),
       probeLinuxNative,

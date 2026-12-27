@@ -32,7 +32,7 @@
   name: '@deepseek-ai/dsh-sandbox-local'
   config:
     runnerCommand:
-      - bash
+      - /bin/bash
       - -c
       - while [ "$1" != "--" ]; do shift; done; shift; exec "$@"
       - passthrough-runner

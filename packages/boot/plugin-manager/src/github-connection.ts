@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { execa } from 'execa'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import { trustedPathEnvironment } from '@deepseek-ai/dsh-trusted-path'
 import { classifyInstallFailure } from './install-failure.ts'
 import { HTTP_USER_INFO, type ParsedInstallSpec } from './install-spec.ts'
 import type { PackageResult } from './types.ts'
@@ -74,7 +75,7 @@ export async function checkGitConnection(
     const result = await execa(command, args, {
       cwd: dir,
       env: {
-        ...scrubbedParentEnv(), ...options.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0',
+        ...trustedPathEnvironment({ ...scrubbedParentEnv(), ...options.env }, [process.cwd()]), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0',
         GIT_ASKPASS: '', SSH_ASKPASS: '', SSH_ASKPASS_REQUIRE: 'never',
       },
       extendEnv: false,

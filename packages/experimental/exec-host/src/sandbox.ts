@@ -12,7 +12,9 @@ import { canonicalPath, classifyRunnerFailure, matchesSignature, writableRoots }
 import type {
   ConfinedArgv, ConfinedSandboxMode, SandboxExecutionPolicy, SandboxPolicy,
 } from '@deepseek-ai/dsh-sandbox'
-import { BWRAP_DENIAL_SIGNATURES, BWRAP_RUNNER_FAILURE_RULES, bwrapProfileArgs, bwrapRunnerArgv } from '@deepseek-ai/dsh-util-bwrap'
+import {
+  BWRAP_DENIAL_SIGNATURES, BWRAP_RUNNER_FAILURE_RULES, RUNNER_PROBE_COMMAND, bwrapProfileArgs, bwrapProgram, bwrapRunnerArgv,
+} from '@deepseek-ai/dsh-util-bwrap'
 import type {
   ExecHostExecSandbox, ExecHostSandboxCapability, ExecHostSandboxEnforcement, ExecHostSandboxRunner,
 } from './types.ts'
@@ -102,14 +104,16 @@ export interface ConfinedCommand {
 
 /**
  * Probe whether one runner can confine a command on this machine. The probe runs the real read-only profile around
- * `true`, because a host may carry the program and still refuse to create the namespaces the profile needs.
+ * a command that succeeds, because a host may carry the program and still refuse to create the namespaces the profile needs.
  * @param runner - the runner to probe.
  * @returns whether a command runs confined under it here.
  */
 export function probeRunner(runner: ExecHostSandboxRunner): boolean {
   switch (runner) {
     case 'bwrap': {
-      const probe = spawnSync('bwrap', [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', 'true'], {
+      const program = bwrapProgram([process.cwd()])
+      if (program === undefined) return false
+      const probe = spawnSync(program, [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', ...RUNNER_PROBE_COMMAND], {
         timeout: PROBE_TIMEOUT_MS, stdio: 'ignore',
       })
       return probe.status === 0
@@ -192,7 +196,7 @@ export function runSandbox(
 function sandboxUnavailable(mode: ConfinedSandboxMode, platform: string): SandboxError {
   return new SandboxError(
     `sandbox mode "${mode}" is requested on a ${platform} daemon, which has no usable sandbox runner; `
-    + 'refusing to run the command unconfined. Install bubblewrap on that host, or switch the caller to danger-full-access.',
+    + 'refusing to run the command unconfined. Install bubblewrap on that host outside the home directory, or switch the caller to danger-full-access.',
     SANDBOX_UNAVAILABLE,
   )
 }
@@ -208,9 +212,11 @@ function sandboxUnavailable(mode: ConfinedSandboxMode, platform: string): Sandbo
 export function confinedExec(argv: readonly string[], run: RunSandbox): ConfinedCommand | undefined {
   if (run.mode === 'danger-full-access') return undefined
   const { runner } = run
-  if (runner === undefined) throw sandboxUnavailable(run.mode, process.platform)
+  // The run's own roots were unknown to the probe, and a PATH entry inside them must not select the runner.
+  const program = bwrapProgram([process.cwd()], [run.workspaceRoot, ...run.additionalWritableRoots])
+  if (runner === undefined || program === undefined) throw sandboxUnavailable(run.mode, process.platform)
   const wrap: ConfinedArgv = {
-    argv: [...bwrapRunnerArgv(run.policy), '--', ...argv],
+    argv: [...bwrapRunnerArgv(program, run.policy), '--', ...argv],
     enforcement: 'full',
     denialSignatures: BWRAP_DENIAL_SIGNATURES,
     runnerFailureRules: BWRAP_RUNNER_FAILURE_RULES,

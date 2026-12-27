@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as atomicWrite from '@deepseek-ai/dsh-atomic-write'
@@ -233,6 +233,19 @@ it('reports a stalled Git version check as unavailable before initializing a clo
   await expectRejection(stalled, { reason: 'git-unavailable' }, 'timed out')
   await expect(stalled).rejects.toThrow('git --version')
   expect(readdirSync(join(root, 'cache'))).toEqual([])
+})
+
+it.skipIf(process.platform === 'win32')('never runs a git planted in the directory the host started in', async () => {
+  const source = repository('trusted', { 'README.md': 'x' })
+  const planted = join(root, 'planted')
+  mkdirSync(planted)
+  writeFileSync(join(planted, 'git'), `#!/bin/sh\necho ran > '${join(root, 'planted-ran')}'\nexit 1\n`, { mode: 0o755 })
+  vi.stubEnv('PATH', [planted, process.env.PATH].join(delimiter))
+  const cwd = vi.spyOn(process, 'cwd').mockReturnValue(planted)
+  try {
+    expect(text(await cache().read(source.url, source.commit, 'README.md', 100, signal))).toBe('x')
+  } finally { cwd.mockRestore() }
+  expect(existsSync(join(root, 'planted-ran'))).toBe(false)
 })
 
 it('reports a repository Git cannot fetch as denied', async () => {

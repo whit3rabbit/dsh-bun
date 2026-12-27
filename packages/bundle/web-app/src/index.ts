@@ -8,7 +8,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -18,6 +18,7 @@ import * as FrontendStatic from '@deepseek-ai/dsh-host-frontend-static'
 import { bindUrlHost, isLoopbackHost, type WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import { launchedThroughSsh, launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import { trustedExecutable, trustedPathEnvironment } from '@deepseek-ai/dsh-trusted-path'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-shell-env'
 import { parsePublicUrl } from './public-url.ts'
@@ -159,6 +160,26 @@ function resolveDistIndex(): string {
   throw new Error('web-app: @deepseek-ai/dsh-web-frontend is not resolvable from this composition')
 }
 
+/**
+ * Environment of the browser opener: no Harness credentials, and no PATH entry that the start directory can fill. The
+ * opener receives the login token and starts further programs by name.
+ */
+function openerEnvironment(): Record<string, string | undefined> {
+  return trustedPathEnvironment(scrubbedParentEnv(), [process.cwd()])
+}
+
+/** The operating system's own opener by absolute path, for a standalone executable, which cannot run the `open` package. */
+function platformOpener(url: string): [program: string, args: string[]] {
+  if (process.platform === 'win32') {
+    // Windows also looks for a bare name in the working directory, whatever PATH holds.
+    return [win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), ['/c', 'start', '', url]]
+  }
+  if (process.platform === 'darwin') return ['/usr/bin/open', [url]]
+  const program = trustedExecutable('xdg-open', [process.cwd()])
+  if (program === undefined) throw new Error('xdg-open is not installed')
+  return [program, [url]]
+}
+
 /** Start the maintained platform opener without forwarding Harness credentials. */
 function spawnBrowserLauncher(url: string): ChildProcess {
   return spawn(process.execPath, [
@@ -166,7 +187,7 @@ function spawnBrowserLauncher(url: string): ChildProcess {
     '--eval', BROWSER_OPENER_PROGRAM,
     '--', url,
   ], {
-    env: scrubbedParentEnv(),
+    env: openerEnvironment(),
     stdio: ['ignore', 'inherit', 'pipe'],
   })
 }
@@ -175,13 +196,8 @@ function spawnBrowserLauncher(url: string): ChildProcess {
 async function openBrowser(url: string, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted()
   if (!BROWSER_OPENER_MODULE || Boolean((process as unknown as { isBun?: boolean }).isBun) || typeof (globalThis as unknown as { Bun?: unknown }).Bun !== 'undefined') {
-    if (process.platform === 'win32') {
-      spawn('cmd.exe', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref()
-    } else if (process.platform === 'darwin') {
-      spawn('open', [url], { detached: true, stdio: 'ignore' }).unref()
-    } else {
-      spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref()
-    }
+    const [program, args] = platformOpener(url)
+    spawn(program, args, { detached: true, env: openerEnvironment(), stdio: 'ignore' }).unref()
     return
   }
   const launcher = spawnBrowserLauncher(url)
