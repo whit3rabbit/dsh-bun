@@ -144,6 +144,14 @@ Tauri v2 opens the Web UI in a native window and manages the local Bun server. T
 
 macOS and Windows may warn about unsigned installers. Verify the release and edition before opening the file.
 
+Another product can use the window with its own engine and settings. Each release has the window alone as `dsh-desktop-<target>`. Start it with `--launch <file> [arguments...]`, or put the file in a macOS app as `Contents/Resources/launch.json`:
+
+```json
+{ "command": ["/path/to/program", "argument"], "env": { "PATH": "/usr/bin:/bin" }, "title": "My product" }
+```
+
+The window adds the arguments, then `--no-open --port 0`, runs the program in the current directory, and opens the address after `dsh web: ` in its output. Only `command` is required. The program must end when its standard input closes.
+
 <a id="run-from-source"></a>
 
 <details>
