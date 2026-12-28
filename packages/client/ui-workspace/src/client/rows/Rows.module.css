@@ -8,7 +8,7 @@
   background-clip: padding-box;
   box-sizing: border-box;
   padding: 0 8px;
-  padding-inline-start: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + var(--dsh-workspace-indent, 0px));
+  padding-inline-start: calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + var(--dsh-workspace-indent, 0px) + var(--dsh-session-indent, 0px));
   cursor: pointer;
   -webkit-user-select: none;
   user-select: none;
@@ -146,6 +146,35 @@
   align-items: center;
   justify-content: center;
   color: var(--dsw-alias-label-tertiary);
+}
+
+/* The arrow of a Session with nested rows. Its target reaches the row's edges, so a near miss does not open the Session. */
+.foldButton {
+  position: relative;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.foldButton::before {
+  content: '';
+  position: absolute;
+  inset: -6px calc(-1 * var(--dsh-sidebar-label-gap)) -6px -6px;
+}
+
+@media (hover: hover) {
+  .foldButton:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.parentMarker {
+  margin-inline-end: 6px;
+}
+
+.parentMarker:empty {
+  display: none;
 }
 
 .visuallyHidden {

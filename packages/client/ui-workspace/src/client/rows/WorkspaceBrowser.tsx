@@ -25,10 +25,14 @@ import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DirectoryFlowOwnerProps, WorkspaceBrowserProps } from '../contract/slots.ts'
 import type { ArchivedFilter, GroupNode, SessionNode, SessionOrderBy, SessionRowState } from '../tree.ts'
 import {
-  currentRowSessionId, deriveFlat, deriveGroups, deriveSearchResults, matchSessionMetadata, orderByRecency, owningGroupKey,
+  currentRowSessionId, deriveFlat, deriveGroups, deriveSearchResults, matchSessionMetadata, owningGroupKey,
   sessionSearchIndex,
   owningParentFolder, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, UNGROUPED_KEY,
 } from '../tree.ts'
+import { familySome, hasAttention, orderByFamilyRecency } from '../nesting.ts'
+import {
+  NestedOverflowButton, nestedRowKey, useNestedRows, type CollapsedSessionsProps,
+} from './NestedRows.tsx'
 import { ProjectRowItem, SessionNodeItem } from './Rows.tsx'
 import { SearchResultItem } from './SearchResultItem.tsx'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
@@ -61,6 +65,7 @@ function watermarkRows(sessions: readonly SessionNode[], watermark: number): {
 /**
  * Smallest watermark that covers every non-blank row within the automatic maximum that is running, has a running
  * child, awaits the user, carries an unread completion, or is current, and the reveal target at any position.
+ * A row counts for everything nested beneath it, which is hidden along with it.
  */
 function requiredWatermark(
   sessions: readonly SessionNode[],
@@ -73,10 +78,9 @@ function requiredWatermark(
     if (session.blank) continue
     index += 1
     const attention = index <= SESSION_WATERMARK_AUTO_MAX && (
-      session.running || session.runningSubagentCount > 0 || session.pendingInteraction !== undefined
-      || session.completed || session.id === current
+      familySome(session, row => hasAttention(row) || row.id === current)
     )
-    if (attention || session.id === revealSessionId) required = index
+    if (attention || familySome(session, row => row.id === revealSessionId)) required = index
   }
   return required
 }
@@ -250,7 +254,7 @@ type SessionTreeProps = Pick<
   | 'sidebar.session.row.trailing'
   | 'sidebar.session.row.leading'
   | 'sidebar.session.row.hover'
-> & {
+> & CollapsedSessionsProps & {
   shortcuts: readonly import('@deepseek-ai/dsh-client-shortcuts/client').ShortcutCatalogEntry[]
   /** Always-mounted Session list snapshot. */
   list: SessionListState
@@ -344,7 +348,7 @@ function SessionTree({
   insertWorkspaceBefore,
   nestWorkspaces, groupExpansion, setGroupExpanded,
   setSessionOrder, home, t,
-  revealSessionId, onSessionRevealed, shortcuts,
+  revealSessionId, onSessionRevealed, shortcuts, collapsedSessions, setSessionsCollapsed,
 }: SessionTreeProps) {
   const panelActive = usePanelInfo(info => info.activePanelId !== null)
   const statuses = useSessionStatus(s => s)
@@ -401,6 +405,10 @@ function SessionTree({
     }),
     [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds],
   )
+  const topRows = useMemo(() => groups.flatMap(group => group.sessions), [groups])
+  const nested = useNestedRows({
+    list, nodes: topRows, viewing: !panelActive, revealSessionId, collapsedSessions, setSessionsCollapsed,
+  })
   useEffect(() => {
     for (let key = revealGroup; key !== undefined; key = parents.get(key)) {
       if (groupExpansion[key] === false || (key === revealGroup && groupExpansion[key] !== true)) {
@@ -410,7 +418,7 @@ function SessionTree({
   }, [groupExpansion, parents, revealGroup, setGroupExpanded])
   const baselines = new Map(groups.map(group => [group.key, Math.max(SESSION_WATERMARK_BASE, requiredWatermark(
     group.sessions,
-    current,
+    nested.viewedId,
     group.key === revealGroup ? revealSessionId : undefined,
   ))]))
   const foldedKeys = new Set(groups.filter(group => !group.expanded).map(group => group.key))
@@ -498,8 +506,8 @@ function SessionTree({
     const sessionsExpanded = visible.hiddenCount === 0
     rowKeys.push(`workspace:${group.key}`)
     const childRows = group.expanded ? children.map(child => renderGroup(child, depth + 1)) : []
-    const sessions = visible.rows
-    for (const node of sessions) rowKeys.push(`session:${node.id}`)
+    const sessions = visible.rows.flatMap(nested.rowsOf)
+    for (const row of sessions) rowKeys.push(nestedRowKey(row))
     if (collapsed.hiddenCount > 0) rowKeys.push(`overflow:${group.key}`)
     const workspaceMarker = workspaceId !== undefined && workspaceDrag?.over?.id === workspaceId
       ? workspaceDrag.over.half
@@ -589,9 +597,13 @@ function SessionTree({
             {childRows}
           </div>
         )}
-        {sessions.map((node) => {
-        // Session drag never leaves its browser-local account, and pinned
-        // rows reorder only within their leading pinned block.
+        {sessions.map((row) => {
+          if (row.kind === 'overflow') {
+            return <NestedOverflowButton key={nestedRowKey(row)} row={row} onToggle={nested.toggleLimit} t={t} />
+          }
+          const { node } = row
+          // Session drag never leaves its browser-local account, and pinned
+          // rows reorder only within their leading pinned block.
           const sameGroupDrag = drag !== null && drag.accountKey === group.key
           const compatibleTarget = sameGroupDrag && drag.pinned === node.pinned
           const normalizeHalf = (half: 'before' | 'after'): 'before' | 'after' =>
@@ -624,7 +636,10 @@ function SessionTree({
             <SessionNodeItem
               key={node.id}
               node={node}
-              currentId={current}
+              depth={row.depth}
+              folded={row.folded}
+              onFold={nested.toggleFold}
+              currentId={nested.currentId}
               now={now}
               onOpen={open}
               onRenameRequest={onSessionRenameRequest}
@@ -632,7 +647,8 @@ function SessionTree({
               renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
               useContextMenuOpener={useContextMenuOpener}
               onReveal={node.id === revealSessionId && group.key === revealGroup ? revealSession : undefined}
-              drag={dragProps}
+              // Only top-level rows have a place in the saved order that a drop can change.
+              drag={row.depth === 0 ? dragProps : undefined}
               home={home}
               useSessionAccess={useSessionAccess}
               t={t}
@@ -687,11 +703,12 @@ function SessionTree({
   )
 }
 
-/** The flat "In one list" body: every session is one draggable top-level row. */
+/** The flat "In one list" body: every session that is not nested is one draggable top-level row. */
 function FlatList({
   list, sessionIds, rowState, onLeaveArchivedOnly, useSessionStatus, useSessionAccess, open, onSessionRenameRequest,
   usePanelInfo, setSessionOrder, workspaceReady, animationResetKey,
   revealSessionId, onSessionRevealed, renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu, home, t,
+  collapsedSessions, setSessionsCollapsed,
 }: Pick<
   SessionTreeProps,
   | 'useSessionStatus'
@@ -710,7 +727,7 @@ function FlatList({
   | 'onLeaveArchivedOnly'
   | 'home'
   | 't'
-> & {
+> & CollapsedSessionsProps & {
   list: SessionListState
   sessionIds: readonly SessionId[]
 }) {
@@ -724,9 +741,10 @@ function FlatList({
   const [drag, setDrag] = useState<DragState | null>(null)
   const dropCommitted = useRef(false)
   useNativeDragAcceptance(drag !== null)
-  const currentId = panelActive
-    ? undefined
-    : currentRowSessionId(list)
+  const nested = useNestedRows({
+    list, nodes: rows, viewing: !panelActive, revealSessionId, collapsedSessions, setSessionsCollapsed,
+  })
+  const lines = rows.flatMap(nested.rowsOf)
   const commitDrag = (activeDrag: DragState, over: NonNullable<DragState['over']>): void => {
     if (dropCommitted.current) return
     dropCommitted.current = true
@@ -741,14 +759,18 @@ function FlatList({
         className={clsx(css.list, css.flatList)}
         role="tree"
         label={t('section.sessions')}
-        rowKeys={rows.length === 0 ? ['empty'] : rows.map(row => `session:${row.id}`)}
+        rowKeys={rows.length === 0 ? ['empty'] : lines.map(nestedRowKey)}
         ready={list.phase === 'ready' && workspaceReady && drag === null}
         resetKey={animationResetKey}
       >
         {rows.length === 0 && (
           <EmptySessions rowState={rowState} onLeaveArchivedOnly={onLeaveArchivedOnly} t={t} />
         )}
-        {rows.map((node) => {
+        {lines.map((row) => {
+          if (row.kind === 'overflow') {
+            return <NestedOverflowButton key={nestedRowKey(row)} row={row} onToggle={nested.toggleLimit} t={t} />
+          }
+          const { node } = row
           const active = drag !== null && drag.pinned === node.pinned
           const normalizeHalf = (half: 'before' | 'after'): 'before' | 'after' =>
             node.blank ? 'after' : half
@@ -756,7 +778,10 @@ function FlatList({
             <SessionNodeItem
               key={node.id}
               node={node}
-              currentId={currentId}
+              depth={row.depth}
+              folded={row.folded}
+              onFold={nested.toggleFold}
+              currentId={nested.currentId}
               now={now}
               onOpen={open}
               onRenameRequest={onSessionRenameRequest}
@@ -765,7 +790,7 @@ function FlatList({
               useContextMenuOpener={useContextMenuOpener}
               onReveal={node.id === revealSessionId ? revealSession : undefined}
               useSessionAccess={useSessionAccess}
-              drag={{
+              drag={row.depth > 0 ? undefined : {
                 start: () => {
                   dropCommitted.current = false
                   setDrag({ accountKey: FLAT_SESSION_ORDER_KEY, sessionId: node.id, pinned: node.pinned, over: null })
@@ -1020,6 +1045,8 @@ export function WorkspaceBrowser({
   const archivedFilter = useStore(s => s.archivedFilter ?? 'default')
   const groupExpansion = useStore(s => s.groupExpansion)
   const sessionOrderByAccount = useStore(s => s.sessionOrderByAccount)
+  const storedCollapsedSessions = useStore(s => s.collapsedSessions)
+  const collapsedSessions = useMemo(() => new Set(storedCollapsedSessions), [storedCollapsedSessions])
   // Archived sessions are not openable: the row stays visible under the
   // filter but a click explains instead of navigating.
   const guardedOpen = useCallback((sessionId: SessionId): void => {
@@ -1049,7 +1076,7 @@ export function WorkspaceBrowser({
   const orderedWorkspaces = useMemo(() => workspaces.map((workspace) => {
     const memberIds = workspace.sessionIds
     const baseOrder = orderBy === 'updated'
-      ? orderByRecency(memberIds, list.byId)
+      ? orderByFamilyRecency(memberIds, list.byId, orderState)
       : reconcileManualOrder(memberIds, sessionOrderByAccount[workspace.workspaceId], list.byId, orderState)
     return {
       ...workspace,
@@ -1061,7 +1088,7 @@ export function WorkspaceBrowser({
   }), [currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, workspaces])
   const orderedUngroupedSessionIds = useMemo(() => {
     const baseOrder = orderBy === 'updated'
-      ? orderByRecency(ungroupedMemberIds, list.byId)
+      ? orderByFamilyRecency(ungroupedMemberIds, list.byId, orderState)
       : reconcileManualOrder(ungroupedMemberIds, sessionOrderByAccount[UNGROUPED_KEY], list.byId, orderState)
     return pinCurrentBlank(
       baseOrder,
@@ -1070,7 +1097,7 @@ export function WorkspaceBrowser({
   }, [currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, ungroupedMemberIds])
   const orderedFlatSessionIds = useMemo(() => {
     const baseOrder = orderBy === 'updated'
-      ? orderByRecency(flatMemberIds, list.byId)
+      ? orderByFamilyRecency(flatMemberIds, list.byId, orderState)
       : reconcileManualOrder(flatMemberIds, sessionOrderByAccount[FLAT_SESSION_ORDER_KEY], list.byId, orderState)
     return pinCurrentBlank(
       baseOrder,
@@ -1090,6 +1117,10 @@ export function WorkspaceBrowser({
       ...workspaces.map(workspace => workspace.workspaceId),
     ])
   }, [actions.retainAccountKeys, workspacePhase, workspaces])
+  useEffect(() => {
+    if (list.phase !== 'ready' || storedCollapsedSessions?.every(id => list.byId[id as SessionId] !== undefined) !== false) return
+    actions.retainCollapsedSessions(list.ids)
+  }, [actions.retainCollapsedSessions, list, storedCollapsedSessions])
   useEffect(() => {
     if (list.phase !== 'ready' || workspaceReady || orderBy !== 'manual' || currentBlank === undefined) return
     // A first prompt can end blank pinning before the Workspace baseline arrives.
@@ -1526,6 +1557,8 @@ export function WorkspaceBrowser({
               setSessionOrder={saveSessionOrder}
               revealSessionId={revealSessionId}
               onSessionRevealed={acknowledgeSessionReveal}
+              collapsedSessions={collapsedSessions}
+              setSessionsCollapsed={actions.setSessionsCollapsed}
               home={home}
               t={t}
             />
@@ -1557,6 +1590,8 @@ export function WorkspaceBrowser({
               insertWorkspaceBefore={insertWorkspaceBefore}
               revealSessionId={revealSessionId}
               onSessionRevealed={acknowledgeSessionReveal}
+              collapsedSessions={collapsedSessions}
+              setSessionsCollapsed={actions.setSessionsCollapsed}
               home={home}
               t={t}
             />

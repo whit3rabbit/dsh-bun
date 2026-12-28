@@ -1,4 +1,4 @@
-# Agent Note: 普通 fork 不保留持久创建者关系
+# Agent Note: 普通 fork 记录来源，但不是其子会话
 
 Status: implemented
 
@@ -10,9 +10,9 @@ Status: implemented
 
 ## 决策
 
-普通 fork 保留完整的选定前缀、`isSeeded`、`inheritedEventCount` 及继承结束标记，但不记录来源 ID。子代理保留直接创建者，包括 backend 复制历史的情况。`origin: subagent` 提供粗粒度分类，`origin: side` 标记作为侧栏对话创建的普通 fork，后者按[侧栏对话规则](../../../../packages/experimental/client-ui-sidechat/README.zh.md)记录来源；有效的自身区间 descriptor 单独提供继续运行身份。历史父元数据保持可读且不变。运行时 Agent 归属仍遵循[运行时身份规则](../../../../docs/subsystems/core.zh.md)。
+普通 fork 保留完整的选定前缀、`isSeeded`、`inheritedEventCount` 及继承结束标记，并自 2026-12-28 起将来源记录为 `parentSession`，不带 `origin`。侧边栏需要它才能将 fork 显示在其来源 Session 之下。来源仅说明出处：凡依据创建者行事的 reader 都先检查 `origin`，不得仅凭 `parentSession` 认定归属或权限。子代理保留直接创建者，包括 backend 复制历史的情况。`origin: subagent` 提供粗粒度分类，`origin: side` 标记作为侧栏对话创建的普通 fork，遵循[侧栏对话规则](../../../../packages/experimental/client-ui-sidechat/README.zh.md)；有效的自身区间 descriptor 单独提供继续运行身份。历史父元数据保持可读且不变。运行时 Agent 归属仍遵循[运行时身份规则](../../../../docs/subsystems/core.zh.md)。
 
-V4 reader 仅在已验证的继承区间中允许其他 Session 的投递 ID。自身区间标记仍要求当前 ID，每个活动代际的 `throughSeq` 必须早于其标记。这些检查不需要持久来源关系。
+V4 reader 仅在已验证的继承区间中允许其他 Session 的投递 ID。自身区间标记仍要求当前 ID，每个活动代际的 `throughSeq` 必须早于其标记。这些检查不使用已记录的来源，因为 2026-10-23 至 2026-12-28 之间写入的 fork 没有来源。
 
 ## 兼容性
 
@@ -22,7 +22,9 @@ V4 reader 仅在已验证的继承区间中允许其他 Session 的投递 ID。�
 
 ## 考虑过的替代方案
 
-**用其他字段保留来源。** `forkSourceId` 等替代字段保留了用户决定移除的持久关系及其下游维护成本。
+**不记录来源。** 此方案最先发布，使所有 fork 在列表中平铺。存在多个 fork 时，用户无法看出各自来自哪个对话；仅在客户端记录则会随浏览器存储一起丢失。
+
+**用其他字段保留来源。** `forkSourceId` 等替代字段需要每个 reader 支持新的 header 字段，而侧边对话和回退子会话已经以相同含义使用 `parentSession`。
 
 **清除已有日志的父元数据。** 修改历史会丢失已记录信息，并违反代际不可变保证。消费方可以在不清理的情况下区分旧普通 fork。
 
@@ -30,6 +32,6 @@ V4 reader 仅在已验证的继承区间中允许其他 Session 的投递 ID。�
 
 ## 影响
 
-新数据有意不支持普通 fork 的来源追踪。手动排序保留已保存位置，将新 fork 当作其他普通会话处理。操作期间访问来源保留标题递增和工作区选择。[侧会话提案](../../rejected/feature/2026-07-08-interactive-side-sessions.zh.md)保留独立的交回设想，但不能使用普通 fork 的持久父字段。运行时归属、投影缓存身份和 Team 成员关系决策仍分别有用，未被取代。
+在这两个日期之间写入的 fork 没有来源，保留在列表顶层，不作猜测。筛选无父会话的搜索不再返回新 fork。手动排序保留已保存位置；嵌套 fork 跟随其来源，并在同级中保持自己的位置。操作期间访问来源保留标题递增和工作区选择。[侧会话提案](../../rejected/feature/2026-07-08-interactive-side-sessions.zh.md)保留独立的交回设想。运行时归属、投影缓存身份和 Team 成员关系决策仍分别有用，未被取代。
 
 验证覆盖普通、嵌套、历史及子代理 seed 的真实 fork／持久化／重新打开路径，自身区间外来投递及非法坐标的无写入拒绝，SDK 通知分类、ACP 恢复、客户端排序与标题生成。TypeScript 和 Python 录制 SDK 场景创建普通及嵌套 fork 和携带历史父元数据的会话，同时保留真正子代理的预期生命周期。
