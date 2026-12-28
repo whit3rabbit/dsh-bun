@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveDesktopPaths } from '../src/paths.ts'
 import { createPluginProfile, DesktopProjectManager } from '../src/project-manager.ts'
-import { readProfileManifest, writeProfileManifest, readProfilePlugins } from '@deepseek-ai/dsh-app-boot'
+import { PROFILE_SUPPORT_DEPENDENCIES, readProfileManifest, writeProfileManifest, readProfilePlugins } from '@deepseek-ai/dsh-app-boot'
 import { runtimeFixture } from './runtime-fixture.ts'
 
 const roots: string[] = []
@@ -27,9 +27,11 @@ function seedPlugin(manager: DesktopProjectManager): void {
   writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: 'plugin', version: '1.0.0', dsh: { bundle: { patch: 'bundle.yml' } } }))
   writeFileSync(join(directory, 'bundle.yml'), '[]\n')
 }
+/** Installed plugins, without the support packages that every new profile lists. */
 function plugins(manager: DesktopProjectManager) {
   return readProfilePlugins({ binName: 'dsh', profileDir: manager.paths.profile,
     installAnchor: join(manager.runtime.dsh, 'node_modules/@deepseek-ai/dsh/package.json') }).dependencies
+    .filter(({ name }) => !Object.hasOwn(PROFILE_SUPPORT_DEPENDENCIES, name))
     .map(({ name, version, enabled }) => ({ name, version, enabled }))
 }
 function setup(): { root: string; manager: DesktopProjectManager } {

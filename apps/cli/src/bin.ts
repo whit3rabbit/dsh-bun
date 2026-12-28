@@ -15,7 +15,7 @@ import type { RunProfileOptions } from './profile-boot.ts'
 
 // Packages re-run a packaged executable as their worker. `bun bin.ts` is not one: its executable is Bun itself.
 const proc = process as unknown as { pkg?: unknown }
-if (typeof proc.pkg === 'undefined' && Bun.isStandaloneExecutable) {
+if (typeof proc.pkg === 'undefined' && 'Bun' in globalThis && Bun.isStandaloneExecutable) {
   proc.pkg = {}
 }
 

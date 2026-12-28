@@ -108,7 +108,6 @@ Size and throughput improved. The startup and memory ranges overlap, so those di
 - Benchmark `--bytecode-depth=1` over more rounds.
 - Try a bytecode order file, which has not been measured. Do not commit order files.
 - Confirm the Windows desktop app after the `web-dist` removal: its install manifest now comes from `binaries/package.json`.
-- Fix the desktop specs that fail on `master` too (found on 2026-12-27). `prepared-runtime-smoke` and `primary-runtime-signing` do not load, because [bin.ts](apps/cli/src/bin.ts) reads `Bun` without checking for it. Three `project-manager` tests expect new profiles without the `@deepseek-ai/schemastery` dependency that the fork adds.
 
 ## How to measure
 
