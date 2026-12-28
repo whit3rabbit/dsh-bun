@@ -63,6 +63,7 @@ function childEnvironment(spec: TerminalBackendSpawnSpec, dialect: ShellDialect)
   // The subprocess provider supplies its own scrubbed ambient base; these are
   // deliberate terminal-specific overrides layered after it.
   const common = {
+    ...spec.env,
     TERM: 'dumb',
     PAGER: 'cat',
     GIT_PAGER: 'cat',

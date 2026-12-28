@@ -248,6 +248,58 @@ describe('ShellEnvRegistry', () => {
     expect(registry.collect(execution())).not.toHaveProperty('DSH_EXPLICIT_DISPOSAL')
   })
 
+  it('collects ordinary variables apart from the managed facts, sorted and per execution', () => {
+    const registry = new ShellEnvRegistry(new Context(), { dshHome: './test-dsh-home' })
+    expect(registry.collectVariables(execution())).toBeUndefined()
+    const dispose = registry.registerVariables({
+      name: 'proxy',
+      variables: {
+        https_proxy: { description: 'Lower-case spelling.' },
+        HTTPS_PROXY: { description: 'Upper-case spelling.' },
+        ALL_PROXY: { description: 'Every scheme.' },
+      },
+      resolve: (exec): Record<string, string> => exec.agent === undefined
+        ? {}
+        : { https_proxy: exec.agent.session.header.id, HTTPS_PROXY: exec.agent.session.header.id, ALL_PROXY: 'all' },
+    })
+
+    expect(registry.collectVariables(execution())).toBeUndefined()
+    const collected = registry.collectVariables(execution('session-a'))
+    expect(collected).toEqual({ ALL_PROXY: 'all', HTTPS_PROXY: 'session-a', https_proxy: 'session-a' })
+    expect(Object.keys(collected!)[0]).toBe('ALL_PROXY')
+    expect(collected).toSatisfy(Object.isFrozen)
+    expect(registry.collect(execution('session-a'))).not.toHaveProperty('HTTPS_PROXY')
+    expect(registry.list()).toEqual([])
+    dispose()
+    expect(registry.collectVariables(execution('session-a'))).toBeUndefined()
+  })
+
+  it('refuses managed names, invalid names, and a name another contributor owns in any letter case', () => {
+    const registry = new ShellEnvRegistry(new Context(), { dshHome: './test-dsh-home' })
+    const claim = (name: string, key: string) => registry.registerVariables({
+      name, variables: { [key]: { description: 'Test variable.' } }, resolve: () => ({}),
+    })
+    for (const key of ['DSH_HOME', 'DSH_OTHER', 'dsh_home', 'A=B', '1A', 'A-B', '']) {
+      expect(() => claim('invalid', key)).toThrow(/invalid key/)
+    }
+    const dispose = claim('first', 'HTTPS_PROXY')
+    expect(() => claim('second', 'https_proxy')).toThrow(/already owned by contributor "first"/)
+    expect(() => claim('first', 'OTHER')).toThrow(/already registered/)
+    dispose()
+    expect(() => claim('second', 'https_proxy')).not.toThrow()
+  })
+
+  it('rejects undeclared and non-string ordinary values', () => {
+    const registry = new ShellEnvRegistry(new Context(), { dshHome: './test-dsh-home' })
+    let values: Record<string, unknown> = { OTHER: 'x' }
+    registry.registerVariables({
+      name: 'drifted', variables: { DECLARED: { description: 'Test variable.' } }, resolve: () => values as Record<string, string>,
+    })
+    expect(() => registry.collectVariables(execution())).toThrow(/drifted.*undeclared key "OTHER"/)
+    values = { DECLARED: 1 }
+    expect(() => registry.collectVariables(execution())).toThrow(/drifted.*non-string value for "DECLARED"/)
+  })
+
   it('the plugin registers the service with no contributors on load', async () => {
     const ctx = new Context()
     await ctx.plugin(BashEnvPlugin)

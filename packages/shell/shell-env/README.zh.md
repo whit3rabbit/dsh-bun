@@ -52,6 +52,29 @@ export function apply(ctx: Context): void {
 
 contributor 必须声明它返回的每个键；返回未声明或非字符串的值会让该次调用以 `ShellEnvError`（`SHELL_ENV_CONTRIBUTION_INVALID`）失败。注册随注册插件的释放而释放，因此热重载插件会移除它的事实。
 
+### 添加普通变量
+
+`registerVariables()` 贡献 `DSH_*` 之外的名称，例如代理设置。命令会依据这些名称行事，因此 contributor 会改变其他程序的行为：
+
+```ts
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-shell-env'
+
+export const inject = ['shellEnv']
+
+export function apply(ctx: Context): void {
+  ctx.shellEnv.registerVariables({
+    name: 'local-proxy',
+    variables: { HTTPS_PROXY: { description: 'Proxy for commands of this session.' } },
+    resolve: execution => execution.agent === undefined ? {} : { HTTPS_PROXY: 'http://127.0.0.1:8080' },
+  })
+}
+```
+
+这些值会替换命令原本从 Harness 进程继承的值。`DSH_*` 命名空间中的名称无论大小写都会被拒绝。两个 contributor 不能拥有同一个名称；仅大小写不同的写法视为同一名称，因为 Windows 就是这样读取的；同一个 contributor 可以同时声明两种写法。上文的其他规则在此同样适用。
+
+一次性 shell 工具在每次调用时收集这些值。持久 shell 在启动时接收它们，并保留到该 shell 被替换为止，且终端后端自己的变量（例如 `TERM`）优先。通过 exec host 在另一台主机上运行的调用不会收到任何此类变量。
+
 ### 选择 Harness 主目录
 
 唯一配置字段决定暴露为 `DSH_HOME` 的主目录；默认解析顺序为 `dshHome` 配置、环境变量 `$DSH_HOME`，然后是 `~/.dsh`。
@@ -93,6 +116,8 @@ contributor 必须声明它返回的每个键；返回未声明或非字符串�
 
 `collect(execution)` 从内置键出发，当执行携带 agent 时加入会话 id，再按 contributor 名称排序合并每个已注册 contributor 解析出的值。结果是一个冻结、按键排序的快照，通过 `ShellExecRequest.dshEnv` 传递。`list()` 枚举声明而不运行 resolver，因此无法反映依赖执行的值。
 
+`collectVariables(execution)` 以同样方式收集普通变量，从空集合开始，并通过 `ShellExecRequest.env` 传递；它先于 `dshEnv` 合并。
+
 </details>
 
 -----
@@ -127,6 +152,7 @@ contributor 必须声明它返回的每个键；返回未声明或非字符串�
 
 这些限制说明注册表何时不合适或需要小心使用。它们是当前包约束，不是任务积压。
 
+- **`list()` 不包含普通变量**——只列出 `DSH_*` 声明。
 - **`list()` 只枚举插件贡献的变量**——注册表自有的内置键（`DSH_HOME`、`DSH_SHELL`、`DSH_SESSION_ID`、`DSH_PROFILE`、`DSH_PROFILE_DIR`、`DSH_INSTALL_DIR`、`DSH_NODE_EXECUTABLE`）不包含在内，因此诊断、提示词或 UI 代码不得把 `list()` 当作完整的环境目录。
 
 <a id="dev-note"></a>

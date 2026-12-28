@@ -24,6 +24,9 @@
       "path": "../../core/tools"
     },
     {
+      "path": "../../shell/shell-env"
+    },
+    {
       "path": "../../terminal/terminal"
     },
     {
