@@ -491,6 +491,21 @@ describe('execution through the bash seam', () => {
     expect(bash.requests[1]?.workdir).toBe(resolvePath('/abs/path'))
   })
 
+  it('passes contributed ordinary variables to the request and omits env without any', async () => {
+    const { ctx, bash } = await setup()
+    bash.handler = () => runResult('ok\n')
+    const dispose = ctx.shellEnv.registerVariables({
+      name: 'proxy',
+      variables: { HTTPS_PROXY: { description: 'Test proxy.' } },
+      resolve: () => ({ HTTPS_PROXY: 'http://proxy' }),
+    })
+    await call(ctx, 'pwsh', { command: 'pwd', description: 'env' })
+    dispose()
+    await call(ctx, 'pwsh', { command: 'pwd', description: 'env' })
+    expect(bash.requests[0]?.env).toEqual({ HTTPS_PROXY: 'http://proxy' })
+    expect(bash.requests[1]).not.toHaveProperty('env')
+  })
+
   it('omits workdir and the session id without an agent, so executor defaulting applies', async () => {
     const { ctx, bash } = await setup()
     bash.handler = () => runResult('ok\n')
