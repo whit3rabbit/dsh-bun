@@ -73,7 +73,7 @@ export function apply(ctx: Context): void {
 
 These values replace what the command would inherit from the Harness process. Names in the `DSH_*` namespace are refused in any letter case. Two contributors cannot own one name, and spellings that differ only in case count as one name, because Windows reads them so; one contributor may declare both. Every other rule above applies here too.
 
-One-shot shell tools collect the values for each call. A persistent shell, including one that `terminal_open` starts, receives them when it starts and keeps them until it is replaced or closed, and the terminal backend's own variables, such as `TERM`, win. Calls that run on another host through an exec host receive none.
+One-shot shell tools collect the values for each call. A persistent shell receives them when it starts and keeps them until it is replaced, and the terminal backend's own variables, such as `TERM`, win. Calls that run on another host through an exec host receive none.
 
 ### Choosing the Harness home
 

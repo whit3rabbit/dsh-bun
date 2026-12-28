@@ -73,7 +73,7 @@ export function apply(ctx: Context): void {
 
 这些值会替换命令原本从 Harness 进程继承的值。`DSH_*` 命名空间中的名称无论大小写都会被拒绝。两个 contributor 不能拥有同一个名称；仅大小写不同的写法视为同一名称，因为 Windows 就是这样读取的；同一个 contributor 可以同时声明两种写法。上文的其他规则在此同样适用。
 
-一次性 shell 工具在每次调用时收集这些值。持久 shell（包括 `terminal_open` 启动的 shell）在启动时接收它们，并保留到该 shell 被替换或关闭为止，且终端后端自己的变量（例如 `TERM`）优先。通过 exec host 在另一台主机上运行的调用不会收到任何此类变量。
+一次性 shell 工具在每次调用时收集这些值。持久 shell 在启动时接收它们，并保留到该 shell 被替换为止，且终端后端自己的变量（例如 `TERM`）优先。通过 exec host 在另一台主机上运行的调用不会收到任何此类变量。
 
 ### 选择 Harness 主目录
 

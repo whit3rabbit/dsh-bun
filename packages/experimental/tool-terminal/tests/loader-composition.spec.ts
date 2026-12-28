@@ -24,7 +24,6 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import * as TerminalLocal from '@deepseek-ai/dsh-terminal-bash'
-import * as ShellEnv from '@deepseek-ai/dsh-shell-env'
 import * as ToolPty from '@deepseek-ai/dsh-tool-terminal'
 
 let root: string | undefined
@@ -98,12 +97,6 @@ suite('terminal real Loader composition through cordis.yml', () => {
     ].join('\n'))
 
     context = new Context()
-    await context.plugin(ShellEnv)
-    context.shellEnv.registerVariables({
-      name: 'proxy',
-      variables: { HTTPS_PROXY: { description: 'Test proxy.' }, PAGER: { description: 'Loses to the backend.' } },
-      resolve: () => ({ HTTPS_PROXY: 'http://127.0.0.1:9', PAGER: 'less' }),
-    })
 
     provideWorkingDirectoryFixture(context)
     context.baseUrl = pathToFileURL(root).href + '/'
@@ -147,10 +140,6 @@ suite('terminal real Loader composition through cordis.yml', () => {
       signal, callId: brandString<ToolCallId>('read'), name: 'terminal_send', arguments: { sessionId: 'pty-1', text: 'printf "cwd=%s keep=%s\\n" "$PWD" "$KEEP"' }, agent: owner,
     })
     expect(resultText(read)).toContain('cwd=/ keep=loader')
-    const contributed = await executeToolFixture(context, {
-      signal, callId: brandString<ToolCallId>('contributed'), name: 'terminal_send', arguments: { sessionId: 'pty-1', text: 'printf "%s %s\\n" "$HTTPS_PROXY" "$PAGER"' }, agent: owner,
-    })
-    expect(resultText(contributed)).toContain('http://127.0.0.1:9 cat')
     expect(context.terminals.list(owner)).toHaveLength(1)
   }, 15_000)
 })
