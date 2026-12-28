@@ -135,7 +135,7 @@ docker run -it --rm --name dsh-privacy -p 127.0.0.1:3080:3080 \
 
 Open the login URL that it prints and keep it private. It changes on restart. The named volume keeps your sessions, settings and credentials. Use a separate volume for each edition.
 
-**On a Mac, Docker Desktop needs [two more options](https://github.com/whit3rabbit/dsh-bun/blob/privacy/docker/README.md#on-a-mac)**, or the agent's shell commands cannot use your project.
+**On a Mac, Docker Desktop needs [two more options](docker/#on-a-mac)**, or the agent's shell commands cannot use your project.
 
 | Edition | Web UI | With Chromium and Playwright |
 | --- | --- | --- |

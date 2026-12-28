@@ -137,7 +137,7 @@ docker run -it --rm --name dsh-privacy -p 127.0.0.1:3080:3080 \
 
 打开终端中显示的登录网址并妥善保管。每次重启后网址都会变化。命名卷会保留会话、设置和凭据。两个版本应使用不同的卷。
 
-**在 Mac 上，Docker Desktop 需要[另外两个选项](https://github.com/whit3rabbit/dsh-bun/blob/privacy/docker/README.md#on-a-mac)**，否则代理的 shell 命令无法访问你的项目。
+**在 Mac 上，Docker Desktop 需要[另外两个选项](docker/#on-a-mac)**，否则代理的 shell 命令无法访问你的项目。
 
 | 版本 | Web 界面 | 含 Chromium 和 Playwright |
 | --- | --- | --- |
