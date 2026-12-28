@@ -113,13 +113,14 @@ The earlier Windows x64 results came from the DSH 0.2.1-alpha.4 checkout with Bu
 Run this from the project directory. The container can write to that directory.
 
 ```sh
-docker run -d --name dsh -p 127.0.0.1:3080:3080 \
+docker run -it --rm --name dsh -p 127.0.0.1:3080:3080 \
   -v dsh-home:/home/dsh -v "$PWD:/workspace" \
   followthewhit3rabbit/dsh-bun:latest
-docker logs dsh
 ```
 
-Open the login URL from the logs and keep it private. It changes on restart. The named volume keeps your sessions, settings and credentials. Use a separate volume for each edition.
+Open the login URL that it prints and keep it private. It changes on restart. The named volume keeps your sessions, settings and credentials. Use a separate volume for each edition.
+
+**On a Mac, Docker Desktop needs [two more options](docker/README.md#on-a-mac)**, or the agent's shell commands cannot use your project.
 
 | Edition | Web UI | With Chromium and Playwright |
 | --- | --- | --- |
