@@ -30,7 +30,7 @@ describe('spawn', () => {
   it('opens the terminal under the Session policy and returns it after the shell reaches its prompt', async () => {
     const { terminal, services, backend: panel } = backend()
     const owner = await agentFor(new Context(), 'session')
-    const spawning = panel.spawn({ sessionId: brandString<TerminalSessionId>('pty-1'), owner, type: 'shell', name: 'dev server', cwd: '/workspace/app' })
+    const spawning = panel.spawn({ sessionId: brandString<TerminalSessionId>('pty-1'), owner, type: 'shell', name: 'dev server', cwd: '/workspace/app', env: { HTTPS_PROXY: 'http://proxy', PAGER: 'less' } })
     await vi.advanceTimersByTimeAsync(50)
     terminal.output('%')
     await vi.advanceTimersByTimeAsync(300)
@@ -38,7 +38,7 @@ describe('spawn', () => {
     expect(panel.type).toBe('shell')
     expect(services.policy).toHaveBeenCalledWith(owner.session)
     expect(services.open).toHaveBeenCalledWith(owner, {
-      title: 'dev server', cwd: '/workspace/app', cols: 160, rows: 40, policy, preferredShells: ['zsh'], env: { PAGER: 'cat', GIT_PAGER: 'cat' },
+      title: 'dev server', cwd: '/workspace/app', cols: 160, rows: 40, policy, preferredShells: ['zsh'], env: { HTTPS_PROXY: 'http://proxy', PAGER: 'cat', GIT_PAGER: 'cat' },
     }, expect.any(AbortSignal))
     expect(session.motd).toBe('$%')
     expect(session.pid).toBe(SHELL_PID)

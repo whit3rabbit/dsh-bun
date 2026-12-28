@@ -144,14 +144,20 @@ describe('bash tool through the agent loop', () => {
     dirs.push(root)
     const dshHome = join(root, 'dsh-home')
     vi.stubEnv('DSH_STALE_PARENT', 'stale')
+    vi.stubEnv('HTTPS_PROXY', 'http://inherited')
     const adapter = new MockAdapter([
       toolCallResponse('call-1', 'bash', {
-        command: 'printf \'%s\\n%s\\n%s\\n%s\\n\' "$DSH_HOME" "$DSH_SHELL" "$DSH_SESSION_ID" "${DSH_STALE_PARENT-unset}"',
+        command: 'printf \'%s\\n%s\\n%s\\n%s\\n%s\\n\' "$DSH_HOME" "$DSH_SHELL" "$DSH_SESSION_ID" "${DSH_STALE_PARENT-unset}" "$HTTPS_PROXY"',
         description: 'inspect session environment',
       }),
       textResponse('Session environment inspected.'),
     ])
     const ctx = await harness(adapter, root, dshHome)
+    ctx.shellEnv.registerVariables({
+      name: 'proxy',
+      variables: { HTTPS_PROXY: { description: 'Replaces the inherited proxy.' } },
+      resolve: exec => ({ HTTPS_PROXY: `http://${exec.agent?.id}` }),
+    })
     const handle = await ctx.agents.create({
       sessionId: brandString<SessionId>('session-env-id'),
       agentOptions: { provider: 'mock', model: 'mock' },
@@ -162,7 +168,7 @@ describe('bash tool through the agent loop', () => {
     await waitForIdle(ctx, agent)
 
     const result = findEvent(events(agent), 'tool/result')
-    expect(resultText(result)).toBe(`${dshHome}\n1\nsession-env-id\nunset\n`)
+    expect(resultText(result)).toBe(`${dshHome}\n1\nsession-env-id\nunset\nhttp://session-env-id\n`)
     await handle.dispose()
   })
 
