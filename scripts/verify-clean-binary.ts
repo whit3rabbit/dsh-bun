@@ -515,7 +515,7 @@ try {
   const compileFlags = /COMPILE_FLAGS = \[([^\]]*)\]/.exec(readFileSync(resolve('scripts', 'compile-binary.ts'), 'utf8'))?.[1]
   if (compileFlags === undefined) throw new Error('COMPILE_FLAGS not found in scripts/compile-binary.ts')
   // Only `--minify`, `--minify-identifiers`, and `--minify-restructure` rename or drop parameter names that Typert reads.
-  // `--minify-whitespace` and `--minify-syntax` preserve parameter names verbatim.
+  // `--minify-whitespace` and `--minify-syntax` rename nothing.
   const forbiddenMinify = /--minify(?:-(?:identifiers|restructure))?(?![-\w])/
   if ([rootPkg.scripts?.['build:binary'], rootPkg.scripts?.['build:binary:prebuilt'], buildSidecarSrc, compileFlags].some(source => source !== undefined && forbiddenMinify.test(source))) {
     throw new Error('CRITICAL: forbidden identifier-mangling --minify flag detected in binary compile scripts. Typert RPC parameter reflection requires preserved parameter names!')
