@@ -165,7 +165,7 @@ Keep the contents of `dist/` together. After the first build, `bun apps/cli/src/
 
 ### How the Bun port works
 
-The port keeps the [Cordis kernel and plugin interfaces](docs/architecture.md).
+The port keeps the [Cordis kernel and plugin interfaces](docs/architecture.md). [BUN.md](BUN.md) lists the Bun features it uses, the options tried and their measurements.
 
 | Area | Implementation |
 | --- | --- |

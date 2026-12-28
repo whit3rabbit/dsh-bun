@@ -167,7 +167,7 @@ bun run build:binary
 
 ### Bun 移植实现
 
-移植版保留 [Cordis 内核和插件接口](docs/architecture.zh.md)。
+移植版保留 [Cordis 内核和插件接口](docs/architecture.zh.md)。[BUN.md](BUN.md) 列出所用的 Bun 功能、尝试过的选项及其测量结果。
 
 | 范围 | 实现 |
 | --- | --- |

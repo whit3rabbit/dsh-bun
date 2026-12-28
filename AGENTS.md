@@ -63,6 +63,7 @@ We are converting a direct clone/fork of `https://github.com/deepseek-ai/deepsee
 - **Transient macOS runner capacity:** if a macOS job has no log and says `The job was not acquired by Runner`, no code ran. Retry only failed jobs with `gh run rerun <run-id> --failed`. A failed CI run blocks auto-release. Once a release starts, Linux bundles and Docker images run independently of macOS.
 
 ### Fork Gotchas
+- **Bun changes:** record every new Bun API, compile flag, workaround and measurement in [BUN.md](BUN.md), including options that were tried and rejected.
 - **CI runs no unit tests.** The Vitest suite has hundreds of failures on `master`, so run the affected specs on both the branch and its base, and compare failures by test name. Check the test count too: a base run in a worktree with a symlinked `node_modules` ran no tests and looked like a clean pass. `scripts/release/pack.spec.ts` and the `apps/desktop` specs `retain-desktop-ci` and `host-process` fail intermittently under load.
 - **Native addon:** `bun run build:native-system` fails because Bun ships no Node-API headers. Run `node native/system/scripts/build.ts --host-addon-only` before the suite; without the addon, about 1,500 more tests fail, mostly with `Cannot find module`.
 - **Two type checkers:** `bun lint` can call a type assertion redundant that the TypeRT analyzer's TypeScript compiler needs (TS2321 in `defineTool`). After removing assertions, run `bunx vitest run packages/typert/generator`.
