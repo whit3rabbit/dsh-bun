@@ -80,6 +80,8 @@ Measured on 2026-12-27 on an Apple silicon Mac with Bun 1.5.0, as the median of 
 
 The other figures dated 2026-12-27 in this file come from the same machine and from scripts that are not in the repository.
 
+After the merge of DSH 0.4.0-rc.1 (`a064830a5f`) the executable is 239.3 MB, against 279.8 MB for `master` at `962473fee1`. The growth since the table comes from upstream.
+
 Size and throughput improved. The startup and memory ranges overlap, so those differences are not established.
 
 | Change | Effect |
@@ -95,7 +97,8 @@ Size and throughput improved. The startup and memory ranges overlap, so those di
 
 | Option | Result |
 | --- | --- |
-| `--bytecode-depth=1` | 12.6 MB smaller, but startup measured about 5% slower (601 ms against 572 ms, 7 rounds, overlapping ranges). A longer benchmark is open. |
+| `--bytecode-depth=1` | 13.1 MB smaller, but startup is about 6% slower. See [Bytecode depth and order file](#bytecode-depth-and-order-file). |
+| `--bytecode-order` | No faster startup and only 0.8 MB smaller. The lower RSS is memory that the operating system can already reclaim. See [Bytecode depth and order file](#bytecode-depth-and-order-file). |
 | `--smol` | No clear difference in 3 rounds. |
 | `--compile-jit-policy=4` | No startup gain. Only the web server reset it, so other profiles would have kept the higher JIT thresholds. |
 | `--legal-comments=none` | Removed license notices to save about 16 KB. |
@@ -107,6 +110,30 @@ Size and throughput improved. The startup and memory ranges overlap, so those di
 | Automatic response compression in the web server | Streamed responses hung, and empty streams closed the connection. |
 | Buffering whole responses in the web server | Kept reading the body after the client disconnected. |
 | `Bun.Terminal` in place of `node-pty` | See the next section. |
+
+### Bytecode depth and order file
+
+`--bytecode-depth=1` compiles only the top level of each module and the functions declared directly in it; Bun compiles deeper functions from source when they are first called. `--bytecode-order` places the functions that a recorded run used together at the front of the bytecode.
+
+Measured on 2026-12-27 on an Apple silicon Mac (14 cores, 36 GB, on battery power) with Bun 1.5.0 at `26eaf32422`. Each order file was recorded from a web session and a `--help` run of a build with the same depth and no order file. Values are medians with their full range.
+
+| Metric | Shipped flags | Depth 1 | Order file | Both |
+| --- | --- | --- | --- | --- |
+| Executable size | 214.4 MB | 201.3 MB | 213.7 MB | 200.8 MB |
+| Time to first page, 32 rounds | 604 ms (578-919) | 648 ms (610-1043) | 603 ms (576-1096) | 642 ms (610-872) |
+| Difference in the same round, 95% interval | | 36 ms slower (27 to 46) | 2 ms slower (-10 to 10) | 34 ms slower (25 to 45) |
+| `--help` | 24 ms (22-26) | 25 ms (21-29) | 24 ms (20-25) | 26 ms (22-30) |
+| Idle memory (RSS) | 386 MB (381-392) | 360 MB (352-365) | 368 MB (365-372) | 350 MB (344-358) |
+| Idle physical footprint | 216 MB (214-220) | 216.5 MB (212-219) | 216 MB (211-218) | Not measured |
+| Requests per second | 4239 (4031-4466) | 4182 (3911-4513) | 4182 (3992-4400) | 4167 (3888-4320) |
+| p95 / p99 latency | 57.5 / 59.3 ms | 57.9 / 60.6 ms | 55.8 / 62.7 ms | 59.2 / 61.2 ms |
+
+Time to first page comes from a separate run that measured only startup. A build on the same Mac overlapped its last rounds; the first 28 rounds alone give the same result (depth 1 is 31 ms slower, interval 25 to 45). Physical footprint has 10 samples with four servers running at once. The other rows come from 12 rounds of [benchmark.ts](scripts/benchmark.ts), in which startup ranged too widely to separate the variants.
+
+- **Depth 1 is rejected for startup.** It was slower in 29 of 32 rounds, and an order file does not recover the loss.
+- **The order file is rejected for lack of benefit.** RSS fell by about 18 MB in every round, but the physical footprint did not change. The difference is unmodified pages of the executable, which the operating system can drop when it needs memory. A second compile and a recording step in every build are not worth 0.8 MB.
+- **Adopting an order file later** needs one recording, not one for each release target. Bun matches functions by a hash of their syntax and documents that one file works for every `--target`. Builds for Linux x64, Windows x64 and Intel Macs accepted the file recorded on Apple silicon; they were not run. Record by running a first build with `BUN_BYTECODE_ORDER_OUT=<file>`; Bun writes the file when the process exits normally.
+- **Verification:** the order file build passed `test:clean-binary` and `test:external-plugins`. The depth 1 builds were not run through them.
 
 ## Known limits and workarounds
 
@@ -120,6 +147,7 @@ Size and throughput improved. The startup and memory ranges overlap, so those di
 - **Snapshot tests** start the CLI source with `bun`, which must be on `PATH`. CI does not run them.
 - **Arguments:** Bun drops a `--` that follows the script, so [runner-launch.ts](packages/subprocess/subprocess-local/src/runner-launch.ts) passes another one.
 - **Missing Node features:** Bun has no `module.registerHooks` and lacks debugger methods, so the Node inspector and its Slots tab are off in [cordis.bun.patch.yml](packages/experimental/inspector-profile/cordis.bun.patch.yml).
+- **A crash during top-level `await` skips `exit` handlers.** While the `await` of the entry file is pending, Bun 1.5.0 ends the process on an uncaught exception or rejection without running them; Node runs them. dsh is not affected, because its crash handlers call `process.exit`. Two tests in `process-exit.spec.ts` have no such handlers and fail for this reason, on `master` too.
 - **Decorators:** the port accepts legacy decorator signatures in `vendor/cordis`. Whether Bun 1.5 still needs this is unknown, and [vendor/README.md](vendor/README.md) does not list the change.
 - **Upstream merges have dropped Bun changes** several times: build scripts, `bun` exports, imports and the tolerance for a missing manifest. After a merge, compare `package.json` scripts and exports, and run `test:clean-binary` and `test:external-plugins`.
 - **CommonJS exports differ between runtimes.** Node exposes `rrule` only as a default export, while Bun loads its ES module. [rrule.ts](packages/util/time/src/rrule.ts) accepts both.
@@ -128,15 +156,14 @@ Size and throughput improved. The startup and memory ranges overlap, so those di
 
 ## Open work
 
-- Benchmark `--bytecode-depth=1` over more rounds.
-- Try a bytecode order file, which has not been measured. Do not commit order files.
+- Measure startup with a bytecode order file and a cold disk cache, which needs `sudo purge` on macOS. Do not commit order files.
 - Confirm the Windows desktop app after the `web-dist` removal: its install manifest now comes from `binaries/package.json`.
 
 ## How to measure
 
 1. Build each variant with `bun run build:binary:prebuilt` and copy it to its own folder as `dist/dsh-bun`.
 2. Run `bun <repository>/scripts/benchmark.ts --rounds 1` in each folder in turn, on an idle machine. Repeat for at least five rounds, or ten when the difference is near 5%.
-3. Compare medians and ranges. Treat overlapping ranges as no result.
+3. Compare medians and ranges. Treat overlapping ranges as no result, or compare the variants within each round over more rounds. For memory on macOS, also compare `footprint -p <pid>`: RSS counts pages of the executable that the operating system can reclaim.
 4. Run `bun run test:clean-binary` and `bun run test:external-plugins` before adopting a flag.
 
 ## Commit record
