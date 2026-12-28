@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Painel do navegador",
+    "description": "Mostra o navegador do agente na barra lateral e pergunta antes de o agente abrir um novo site."
+  }
+}

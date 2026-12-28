@@ -140,6 +140,9 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
       expect((await test.client.request('sandbox', { argv: ['true'], policy: policy(test.root) }, factsSchema)).backend).toBeNull()
       describe.mockRejectedValueOnce(new Error('description unavailable'))
       expect((await test.client.request('sandbox', { argv: ['true'], policy: policy(test.root) }, factsSchema)).backend).toBeNull()
+      const isolatedPolicy = { ...policy(test.root), network: 'none' as const, denyReadPaths: [`${test.root}/secret`] }
+      await test.client.request('sandbox', { argv: ['true'], policy: isolatedPolicy }, factsSchema)
+      expect(confine).toHaveBeenCalledWith(['true'], isolatedPolicy, expect.any(AbortSignal))
     } finally { resolveExecutable.mockRestore(); confine.mockRestore(); describe.mockRestore(); await test.close() }
   })
 })

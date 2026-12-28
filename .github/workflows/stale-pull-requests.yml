@@ -14,8 +14,13 @@ concurrency:
   group: stale-pull-requests
   cancel-in-progress: false
 
+env:
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
+
 jobs:
   remind:
+    if: github.repository == 'deepseek-ai/deepseek-harness'
     name: Remind and close stale pull requests
     runs-on: ubuntu-latest
     permissions:

@@ -90,13 +90,15 @@ export async function runSshHelper(transport: HelperTransport): Promise<void> {
   }
   const policy = async (raw: unknown, signal: AbortSignal): Promise<SandboxExecutionPolicy> => {
     const parsed = policySchema.parse(raw)
-    const { sessionId, additionalWritableRoots: additional, ...fields } = parsed
+    const { sessionId, additionalWritableRoots: additional, network, denyReadPaths, ...fields } = parsed
     const target = await ctx.fs.resolve(parsed.workspaceRoot, { signal })
     return {
       ...fields,
       workspaceRoot: ctx.fs.processPath(target),
       ...additional === undefined ? {} : { additionalWritableRoots: additional },
       ...sessionId === undefined ? {} : { sessionId: brandString<NonNullable<SandboxExecutionPolicy['sessionId']>>(sessionId) },
+      ...network === undefined ? {} : { network },
+      ...denyReadPaths === undefined ? {} : { denyReadPaths },
     }
   }
   const asTarget = (raw: unknown): FsTarget => targetSchema.parse(raw) as FsTarget

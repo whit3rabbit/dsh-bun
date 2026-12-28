@@ -46,6 +46,9 @@
       "path": "../../util/atomic-write"
     },
     {
+      "path": "../../util/lazy-require"
+    },
+    {
       "path": "../../ptc-runtime/ptc-runtime"
     },
     {

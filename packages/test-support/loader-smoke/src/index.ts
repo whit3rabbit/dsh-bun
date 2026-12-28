@@ -3,10 +3,10 @@
  * `cordis.yml` through an app bin and Cordis Loader.
  *
  * It also owns the mode-aware launch resolver every example subprocess harness shares
- * ({@link resolveExampleLaunch}): booting an example bin from TypeScript source under `tsx` (the
- * zero-build dev path, resolving `@deepseek-ai/dsh-*` / `@cordisjs/*` through the tsconfig `paths`
- * map) or from built `lib/` under plain Node (resolving bare packages through real `exports`, as an
- * installed consumer does, while Node type-strips relative example-local TypeScript plugins).
+ * ({@link resolveExampleLaunch}): booting an example bin from TypeScript source under Bun (resolving
+ * workspace packages through their `bun` export condition) or from built `lib/` under plain Node
+ * (resolving bare packages through real `exports`, as an installed consumer does, while Node
+ * type-strips relative example-local TypeScript plugins).
  *
  * @module @deepseek-ai/dsh-loader-smoke
  */
@@ -28,7 +28,7 @@ const DEFAULT_PROCESS_TIMEOUT_MS = 30_000
 /** Vitest deadline that leaves room for the subprocess-owned 30-second diagnostic timeout. */
 export const LOADER_SMOKE_TEST_TIMEOUT_MS = DEFAULT_PROCESS_TIMEOUT_MS + 15_000
 
-/** Which artifact an example bin is booted from: unbuilt `src` via tsx, or built `lib` via plain Node. */
+/** Which artifact an example bin is booted from: unbuilt `src` via Bun, or built `lib` via plain Node. */
 export type ExampleMode = 'src' | 'lib'
 
 /** Environment variable selecting the mode; CI sets it to `lib`, dev leaves it unset (`src`). */
@@ -36,7 +36,7 @@ export const EXAMPLE_MODE_ENV = 'DSH_EXAMPLE_MODE'
 
 /**
  * Parse an {@link ExampleMode} from a raw string, defaulting to `src` when absent so an unset
- * environment reproduces the dev/tsx behavior. Throws on any other value rather than silently
+ * environment reproduces the dev behavior. Throws on any other value rather than silently
  * falling back, so a typo in a gate's env fails loud.
  * @param raw - the raw value; defaults to `process.env.DSH_EXAMPLE_MODE`.
  * @returns the validated mode.
@@ -64,9 +64,9 @@ export interface ExampleLaunchOptions {
   readonly configArgs?: readonly string[]
   /** The mode to launch in; defaults to {@link resolveExampleMode} of the environment. */
   readonly mode?: ExampleMode
-  /** Absolute repo tsconfig whose `paths` map resolves unbuilt workspace imports. Required in `src` mode, ignored in `lib`. */
+  /** Ignored: Bun finds the tsconfig beside each source file. Kept so upstream callers stay unchanged. */
   readonly tsconfigPath?: string
-  /** Select the ESM-only tsx hook instead of the generic loader. */
+  /** Ignored: Bun needs no tsx hook. Kept so upstream callers stay unchanged. */
   readonly sourceImport?: 'tsx/esm'
   /** Extra environment entries the mode-specific ones layer over; the caller then merges the result over `process.env`. */
   readonly env?: NodeJS.ProcessEnv
@@ -74,11 +74,11 @@ export interface ExampleLaunchOptions {
 
 /** The resolved spawn: `spawn(command, args, { env: { ...process.env, ...env } })`. */
 export interface ExampleLaunch {
-  /** The executable to spawn — always the current Node binary. */
+  /** The executable to spawn: Bun in `src`, the current binary in `lib`. */
   readonly command: string
-  /** Node flags, the resolved bin, then the caller's `configArgs`. */
+  /** Runtime flags, the resolved bin, then the caller's `configArgs`. */
   readonly args: string[]
-  /** Mode-specific environment (`TSX_TSCONFIG_PATH` in `src`, nothing added in `lib`) layered over the caller's `env`. */
+  /** The caller's `env` over cleared proxy variables. */
   readonly env: NodeJS.ProcessEnv
 }
 
@@ -97,15 +97,15 @@ function toLibBin(srcBin: string): string {
 /**
  * Resolve how to spawn an example bin in the selected mode.
  *
- * `src` yields `node --import <tsx> <srcBin> <configArgs>` with `TSX_TSCONFIG_PATH` set so the
- * tsconfig `paths` map resolves workspace imports to source. `lib` yields
+ * `src` yields `bun --no-env-file <srcBin> <configArgs>`, because the CLI source uses Bun APIs and
+ * imports YAML files that Node rejects; `bun` must be on `PATH` when the caller runs on Node. `lib` yields
  * `node <libBin> <configArgs>` under plain Node with no tsx and no paths map, so
  * bare package plugins resolve through real package `exports` into built `lib/`; relative example-local
  * TypeScript plugins remain source files loaded through Node's built-in type stripping. Bare resolution
  * requires the config to live below a workspace that declares its `cordis.yml` package dependencies.
  *
  * @param options - the source bin, config arguments, mode, and environment.
- * @returns the command, argument vector, and mode-specific environment to spawn with.
+ * @returns the command, argument vector, and environment to spawn with.
  */
 export function resolveExampleLaunch(options: ExampleLaunchOptions): ExampleLaunch {
   const mode = options.mode ?? resolveExampleMode()
@@ -117,14 +117,10 @@ export function resolveExampleLaunch(options: ExampleLaunchOptions): ExampleLaun
   const env: NodeJS.ProcessEnv = { ...clearedProxyEnv(), ...options.env }
 
   if (mode === 'src') {
-    if (options.tsconfigPath === undefined) {
-      throw new Error("resolveExampleLaunch: 'src' mode needs tsconfigPath for the workspace paths map.")
-    }
-    const tsxLoader = options.sourceImport === 'tsx/esm'
-      ? import.meta.resolve('tsx/esm')
-      : import.meta.resolve('tsx')
-    env.TSX_TSCONFIG_PATH = options.tsconfigPath
-    return { command: process.execPath, args: ['--import', tsxLoader, options.srcBin, ...configArgs], env }
+    // Vitest itself runs on Node, whose `process.execPath` cannot run the CLI source.
+    const command = process.versions.bun === undefined ? 'bun' : process.execPath
+    // The executable ignores the working directory's `.env`; Bun would load it before `dsh` starts.
+    return { command, args: ['--no-env-file', options.srcBin, ...configArgs], env }
   }
 
   return { command: process.execPath, args: [options.libBin ?? toLibBin(options.srcBin), ...configArgs], env }
@@ -142,11 +138,11 @@ interface LoaderSmokeBaseOptions {
   readonly configPath: string
   /** Complete argv after the bin path; overrides the default `[configPath]`. */
   readonly binArgs?: readonly string[]
-  /** Absolute repo tsconfig path used for unbuilt workspace-package resolution (required in `src` mode). */
+  /** Ignored; see {@link ExampleLaunchOptions.tsconfigPath}. */
   readonly tsconfigPath: string
-  /** Boot from source via tsx (`src`) or built lib via plain Node (`lib`); defaults to the environment's mode. */
+  /** Boot from source via Bun (`src`) or built lib via plain Node (`lib`); defaults to the environment's mode. */
   readonly mode?: ExampleMode
-  /** Source hook selection; see {@link ExampleLaunchOptions.sourceImport}. */
+  /** Ignored; see {@link ExampleLaunchOptions.sourceImport}. */
   readonly sourceImport?: 'tsx/esm'
   /** Environment overrides layered over the parent and isolated DSH homes. */
   readonly env?: Readonly<NodeJS.ProcessEnv>

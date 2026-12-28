@@ -1360,7 +1360,7 @@ describe('execution host capability negotiation and run policy', () => {
     const call = ctx.execHosts.define(() => 'ran', { result: z.string() })
     const sessionId = 'session-1' as NonNullable<SandboxExecutionPolicy['sessionId']>
     await expect(call(ExecHostHandle('confining'), undefined, {
-      signal, sandbox: { mode: 'workspace-write', workspaceRoot: '/ws', additionalWritableRoots: ['/extra'], sessionId },
+      signal, sandbox: { mode: 'workspace-write', workspaceRoot: '/ws', additionalWritableRoots: ['/extra'], network: 'none', sessionId },
     })).resolves.toBe('ran')
     await expect(call(ExecHostHandle('confining'), undefined, { signal, sandbox: { mode: 'danger-full-access', workspaceRoot: '/ws', sessionId } }))
       .resolves.toBe('ran')
@@ -1369,7 +1369,7 @@ describe('execution host capability negotiation and run policy', () => {
     expect(requests).toEqual([
       {
         run: 1, ...held, args: undefined,
-        sandbox: { mode: 'workspace-write', workspaceRoot: '/ws', additionalWritableRoots: ['/extra'] },
+        sandbox: { mode: 'workspace-write', workspaceRoot: '/ws', additionalWritableRoots: ['/extra'], network: 'none' },
       },
       // The daemon holds the definition after its first run, so later runs name it by hash alone.
       { run: 2, hash: held.hash, args: undefined, sandbox: { mode: 'danger-full-access', workspaceRoot: '/ws' } },

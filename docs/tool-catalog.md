@@ -20,6 +20,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-plugin-manager` | `plugin_manager` | `ctx.tools`, `ctx.pluginManager`, `ctx.sandboxPolicy` | `tool/call`, `tool/result`, `user/message` | - | - |
 | `@deepseek-ai/dsh-plugin-market` | `plugin_market` | `ctx.tools`, `ctx.pluginMarket` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-mcp-resources` | `list_mcp_resource_templates`, `list_mcp_resources`, `read_mcp_resource` | `ctx.tools`, `ctx.mcpResources` | `tool/call`, `tool/result` | - | - |
+| `@deepseek-ai/dsh-browser-cdp` | `browser_batch`, `browser_computer`, `browser_console`, `browser_file_upload`, `browser_find`, `browser_form_input`, `browser_get_page_text`, `browser_javascript`, `browser_navigate`, `browser_network`, `browser_read_page`, `browser_request_access`, `browser_resize`, `browser_tabs` | `ctx.browserUse`, `ctx.agents`, `ctx.tools`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-experimental-browser-use-stagehand-native` | `stagehand_act`, `stagehand_extract`, `stagehand_navigate`, `stagehand_observe`, `stagehand_screenshot`, `stagehand_tabs` | `ctx.browserUse`, `ctx.agents`, `ctx.tools`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-ask-user` | `ask_user_question` | `ctx.tools`, `ctx.userQuestions` | `tool/call`, `tool/result after an answer or timeout`, `late user/message` | - | ask_user_question keeps the original blocking behavior by default; set `mode: timed` to opt into a foreground timeout and pending result while the question remains answerable. In timed mode, `timeout: -1` keeps that call blocking indefinitely. |
 | `@deepseek-ai/dsh-tool-registry-ptc` | `run_code` | `ctx.workingDirectory (Agent executions)`, `ctx.tools`, `ctx.ptcRuntime`, `ctx.systemPrompt` | `tool/call`, `one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call`, `tool/result` | - | A PTC root registry exposes only run_code to the model and declares the other tools its scope offers in a generated TypeScript SDK. Program bindings enter the shared guarded tool pipeline in submission order; concurrency-safe bodies overlap up to maxParallelSubCalls, and nested results remain linked to the outer program. The resolved timeout and maxSubCallsPerMinute set the total call allowance; exceeding it terminates the program. |
@@ -42,7 +43,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-lsp` | `lsp` | `ctx.workingDirectory`, `ctx.tools`, `ctx.lsp`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@deepseek-ai/dsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema. |
 | `@deepseek-ai/dsh-tool-skill` | `skill` | `ctx.workingDirectory`, `ctx.tools`, `ctx.agents`, `ctx.skills` | `tool/call`, `tool/result`, `user/message replacement catalogs via agent.inject()` | - | - |
 | `@deepseek-ai/dsh-tool-session-list` | `list_session`, `list_workspace` | `ctx.tools`, `ctx.sessions`, `ctx.sessionQuery`, `ctx.workspaceRegistry`, `ctx.sessionProjections` | `tool/call`, `tool/result` | - | Opt-in access to all Workspace and Session list metadata in the mounted runtime. Cold titles and activity use the optional projection cache; absent values become null titles and creation-time recency. No Agent is activated. |
-| `@deepseek-ai/dsh-tool-session-query` | `session_event_read`, `session_event_search`, `session_event_trace`, `session_search`, `session_trace` | `ctx.tools`, `ctx.systemPrompt`, `ctx.sessionQuery`, `ctx.agents`, `a calling Agent for workspace authority` | `tool/call`, `tool/result` | - | The five read-only tools hide provider cursors and authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies. |
+| `@deepseek-ai/dsh-tool-session-query` | `session_event_read`, `session_event_search`, `session_event_trace`, `session_search`, `session_trace` | `ctx.tools`, `ctx.systemPrompt`, `ctx.sessionQuery`, `ctx.sessionSearch`, `ctx.agents`, `a calling Agent for workspace authority` | `tool/call`, `tool/result` | - | The two search tools call ctx.sessionSearch and the three trace and read tools call ctx.sessionQuery; all five authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies. |
 | `@deepseek-ai/dsh-experimental-tool-subagent-oar` | `subagent_oar` | `ctx.tools`, `ctx.subagents` | `tool/call`, `tool/result`, `parent subagent catalog and completion notices` | - | The subagent_oar tool selects among configured aliases for external providers. This catalog shows Codex and Claude Code aliases; each deployment chooses its providers. Native model and permission settings belong to the selected provider configuration. |
 | `@deepseek-ai/dsh-tool-subagent` | `list_subagent_models`, `subagent` | `ctx.tools`, `ctx.subagents`, `ctx.systemPrompt`, `ctx.sessionProjections`, `ctx.llm for model discovery and selected-route validation` | `tool/call`, `tool/result`, `child session events through the chosen provider` | `subagent`, `subagent_fork` | The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child's name promptly; local children accept follow-ups, while external backends report their single execution automatically. |
 | `@deepseek-ai/dsh-tool-subagent-control` | `interrupt_agent`, `list_agents`, `send_message`, `wait_agent` | `ctx.tools`, `ctx.subagents`, `ctx.agents` | `tool/call`, `tool/result`, `child session events through ctx.subagents` | - | The shared control tools discover and contact agents in the subagent tree, interrupt owned descendants, and wait for input in the caller’s inbox. Provider-bound `tool-subagent` instances supply delegation tools. |
@@ -501,6 +502,539 @@ Read an MCP resource by URI from the named server. Use a listed URI or an expand
 ```
 
 Source: [`packages/mcp/mcp-resources/src/tools.ts`](../packages/mcp/mcp-resources/src/tools.ts)
+
+<a id="deepseek-aidsh-browser-cdp"></a>
+
+## `@deepseek-ai/dsh-browser-cdp`
+
+### `browser_batch`
+
+Run up to 20 browser tool calls in order and stop at the first one that fails. Use it when no step depends on what an earlier one returns. Coordinates in every step refer to the last screenshot taken before the batch.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tool": {
+            "type": "string",
+            "description": "Name of a browser tool, except browser_batch."
+          },
+          "arguments": {
+            "type": "object",
+            "description": "Arguments of that tool.",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "tool",
+          "arguments"
+        ]
+      }
+    }
+  },
+  "required": [
+    "steps"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_computer`
+
+Use the mouse and keyboard on a page, or take a screenshot. Prefer refs over coordinates. Coordinates are pixels of the last screenshot of the tab, or CSS pixels when there is none.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "screenshot",
+        "click",
+        "double_click",
+        "triple_click",
+        "right_click",
+        "hover",
+        "mousedown",
+        "mouseup",
+        "drag",
+        "type",
+        "key",
+        "scroll",
+        "wait"
+      ]
+    },
+    "ref": {
+      "type": "string",
+      "description": "Element to act on, instead of coordinate."
+    },
+    "coordinate": {
+      "type": "array",
+      "description": "[x, y]. For drag, where to release.",
+      "items": {
+        "type": "number"
+      }
+    },
+    "startCoordinate": {
+      "type": "array",
+      "description": "[x, y] where a drag starts.",
+      "items": {
+        "type": "number"
+      }
+    },
+    "text": {
+      "type": "string",
+      "description": "Text for type. Keys for key, such as \"Enter\", \"Control+a\", or \"Tab Tab\"."
+    },
+    "scrollDirection": {
+      "type": "string",
+      "description": "Default down.",
+      "enum": [
+        "up",
+        "down",
+        "left",
+        "right"
+      ]
+    },
+    "scrollAmount": {
+      "type": "integer",
+      "description": "Wheel steps. Default 3."
+    },
+    "modifiers": {
+      "type": "array",
+      "description": "Keys held during a click.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "alt",
+          "ctrl",
+          "meta",
+          "shift"
+        ]
+      }
+    },
+    "durationMs": {
+      "type": "integer",
+      "description": "For wait: 50 to 10000. Default 1000."
+    }
+  },
+  "required": [
+    "tabId",
+    "action"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_console`
+
+Read console messages and script errors of a tab, newest last.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "level": {
+      "type": "string",
+      "description": "Default all.",
+      "enum": [
+        "all",
+        "log",
+        "info",
+        "warn",
+        "error",
+        "debug"
+      ]
+    },
+    "contains": {
+      "type": "string",
+      "description": "Only messages with this text."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Default 100."
+    },
+    "clear": {
+      "type": "boolean",
+      "description": "Forget the messages afterwards."
+    }
+  },
+  "required": [
+    "tabId"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_file_upload`
+
+Choose files from the working directory in a file field of a page. The page can read them at once, so use it only for files the user means for that site.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "ref": {
+      "type": "string",
+      "description": "The file field."
+    },
+    "paths": {
+      "type": "array",
+      "description": "Files inside the working directory, absolute or relative to it.",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "tabId",
+    "ref",
+    "paths"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_find`
+
+Find elements on a page and get their refs.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "query": {
+      "type": "string"
+    },
+    "by": {
+      "type": "string",
+      "description": "Match visible text or value, accessibility role, or a CSS selector. Default text.",
+      "enum": [
+        "text",
+        "role",
+        "css"
+      ]
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Default 20, at most 100."
+    }
+  },
+  "required": [
+    "tabId",
+    "query"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_form_input`
+
+Set a form field by ref: text, an option of a list, or true/false for a checkbox. Leave passwords and payment details to the user.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "ref": {
+      "type": "string"
+    },
+    "value": {
+      "type": "string",
+      "description": "Text, option value or label, or \"true\"/\"false\"."
+    },
+    "submit": {
+      "type": "boolean",
+      "description": "Also submit the form."
+    }
+  },
+  "required": [
+    "tabId",
+    "ref",
+    "value"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_get_page_text`
+
+Read the visible text of a page, without refs. Prefer it for articles and documentation.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "maxChars": {
+      "type": "integer",
+      "description": "Longest text to return. Default 20000."
+    }
+  },
+  "required": [
+    "tabId"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_javascript`
+
+Run JavaScript in a page and get the value of the last expression as JSON. `await` works at the top level.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "code": {
+      "type": "string"
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "description": "Default 10000, at most 30000."
+    }
+  },
+  "required": [
+    "tabId",
+    "code"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_navigate`
+
+Open an address in the built-in browser, or go back, forward, or reload. Without tabId an address opens in a new tab. Sites on this computer usually open directly; for others call browser_request_access first when this tool reports NEEDS_REQUEST_ACCESS.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "description": "Complete http(s) address, or \"back\", \"forward\", or \"reload\"."
+    },
+    "tabId": {
+      "type": "string",
+      "description": "Required for back, forward, and reload."
+    },
+    "waitUntil": {
+      "type": "string",
+      "description": "Default load.",
+      "enum": [
+        "commit",
+        "domcontentloaded",
+        "load"
+      ]
+    }
+  },
+  "required": [
+    "url"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_network`
+
+List requests a tab made, newest last, with their status or failure.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "urlContains": {
+      "type": "string"
+    },
+    "method": {
+      "type": "string"
+    },
+    "status": {
+      "type": "integer"
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Default 100."
+    },
+    "clear": {
+      "type": "boolean",
+      "description": "Forget the requests afterwards."
+    }
+  },
+  "required": [
+    "tabId"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_read_page`
+
+Read a page as a list of elements with refs such as [e12] for other browser tools. Refs stay valid until the tab opens another page. Embedded frames are not included.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "filter": {
+      "type": "string",
+      "description": "Only controls and links, or also text and structure. Default interactive.",
+      "enum": [
+        "interactive",
+        "all"
+      ]
+    },
+    "depth": {
+      "type": "integer",
+      "description": "Deepest level to include. Default 15."
+    },
+    "ref": {
+      "type": "string",
+      "description": "Read only inside this element."
+    }
+  },
+  "required": [
+    "tabId"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_request_access`
+
+Ask the user to allow a site in the built-in browser. Use it after a tool reports NEEDS_REQUEST_ACCESS, for the exact site you need.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "description": "Any address of the site."
+    },
+    "reason": {
+      "type": "string",
+      "description": "One short sentence for the user: what you need the site for."
+    }
+  },
+  "required": [
+    "url"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_resize`
+
+Change the page area of a tab, for example to test a phone layout.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "width": {
+      "type": "integer"
+    },
+    "height": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tabId",
+    "width",
+    "height"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_tabs`
+
+List, create, or close tabs of the built-in browser.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": [
+        "list",
+        "create",
+        "close"
+      ]
+    },
+    "tabId": {
+      "type": "string",
+      "description": "Tab to close."
+    }
+  },
+  "required": [
+    "action"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
 
 <a id="deepseek-aidsh-experimental-browser-use-stagehand-native"></a>
 
@@ -2233,7 +2767,7 @@ Source: [`packages/experimental/tool-session-query/src/index.ts`](../packages/ex
 
 ### `session_event_search`
 
-Search prior events in one authorized session; the current session excludes the step performing this call.
+Search titles, prompts, responses, thinking, and tool activity in one authorized session; the current session excludes the step performing this call.
 
 ```json
 {
@@ -2245,7 +2779,22 @@ Search prior events in one authorized session; the current session excludes the 
     },
     "query": {
       "type": "string",
-      "description": "Literal full-text query over the target session."
+      "description": "Full-text query over the target session. Every word must appear in the text, ignoring case; quote words to match them as one phrase."
+    },
+    "fields": {
+      "type": "array",
+      "description": "Fields to search: session titles, user prompts, assistant responses, assistant thinking, tool calls, or tool results. Omit for the default fields. A field this deployment does not index is skipped; asking only for unindexed fields is an error that lists the indexed ones.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "title",
+          "prompt",
+          "response",
+          "thinking",
+          "tool-call",
+          "tool-result"
+        ]
+      }
     },
     "seq_from": {
       "type": "integer",
@@ -2262,25 +2811,6 @@ Search prior events in one authorized session; the current session excludes the 
     "time_to": {
       "type": "string",
       "description": "Inclusive timezone-qualified ISO 8601 event-time upper bound."
-    },
-    "event_types": {
-      "type": "array",
-      "description": "Event types to include.",
-      "items": {
-        "type": "string"
-      }
-    },
-    "surfaces": {
-      "type": "array",
-      "description": "Event surfaces to include.",
-      "items": {
-        "type": "string",
-        "enum": [
-          "current",
-          "shadowed",
-          "log-only"
-        ]
-      }
     }
   },
   "required": [
@@ -2318,7 +2848,7 @@ Source: [`packages/experimental/tool-session-query/src/index.ts`](../packages/ex
 
 ### `session_search`
 
-Search prior sessions in the caller workspace and return the strongest matching event from each session.
+Search titles, prompts, responses, thinking, and tool activity of prior sessions in the caller workspace and return one representative match per session.
 
 ```json
 {
@@ -2326,7 +2856,7 @@ Search prior sessions in the caller workspace and return the strongest matching 
   "properties": {
     "query": {
       "type": "string",
-      "description": "Literal full-text query over prior session history."
+      "description": "Full-text query over prior session history. Every word must appear in the text, ignoring case; quote words to match them as one phrase."
     },
     "session_ids": {
       "type": "array",
@@ -2354,14 +2884,18 @@ Search prior sessions in the caller workspace and return the strongest matching 
       "type": "boolean",
       "description": "Include sessions with no parent in the parent filter."
     },
-    "availability": {
+    "fields": {
       "type": "array",
-      "description": "Require at least one selected source availability.",
+      "description": "Fields to search: session titles, user prompts, assistant responses, assistant thinking, tool calls, or tool results. Omit for the default fields. A field this deployment does not index is skipped; asking only for unindexed fields is an error that lists the indexed ones.",
       "items": {
         "type": "string",
         "enum": [
-          "live",
-          "persisted"
+          "title",
+          "prompt",
+          "response",
+          "thinking",
+          "tool-call",
+          "tool-result"
         ]
       }
     },
@@ -2380,25 +2914,6 @@ Search prior sessions in the caller workspace and return the strongest matching 
     "event_time_to": {
       "type": "string",
       "description": "Inclusive timezone-qualified ISO 8601 event-time upper bound."
-    },
-    "event_types": {
-      "type": "array",
-      "description": "Event types to include.",
-      "items": {
-        "type": "string"
-      }
-    },
-    "event_surfaces": {
-      "type": "array",
-      "description": "Event surfaces to include.",
-      "items": {
-        "type": "string",
-        "enum": [
-          "current",
-          "shadowed",
-          "log-only"
-        ]
-      }
     }
   },
   "required": [
@@ -2427,7 +2942,7 @@ Read the authorized session lineage around one session, including complete visib
 
 Source: [`packages/experimental/tool-session-query/src/index.ts`](../packages/experimental/tool-session-query/src/index.ts)
 
-The five read-only tools hide provider cursors and authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies.
+The two search tools call ctx.sessionSearch and the three trace and read tools call ctx.sessionQuery; all five authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies.
 
 <a id="deepseek-aidsh-experimental-tool-subagent-oar"></a>
 

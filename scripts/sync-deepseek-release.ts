@@ -3,12 +3,17 @@
  *
  * Usage:
  *   bun scripts/sync-deepseek-release.ts --tag dsh-v0.3.0-rc.5 [--dry-run]
+ *   bun scripts/sync-deepseek-release.ts --align-versions
  *
- * Performs a `--no-commit --no-ff` merge of the requested upstream tag, resolves
+ * `--align-versions` only sets the DSH packages to the root version, without a merge. The `sync-privacy` job runs it
+ * for the packages that only the `privacy` branch has.
+ *
+ * `--tag` performs a `--no-commit --no-ff` merge of the requested upstream tag, resolves
  * fork-owned files, merges root/CLI/desktop and workspace `package.json` manifests
  * while preserving `"bun"` export conditions, adds missing `"bun"` conditions on
- * new packages/subpaths, and bumps `apps/desktop/src-tauri/tauri.conf.json` to the
- * numeric MAJOR.MINOR.PATCH version required by Windows WiX MSI.
+ * new packages/subpaths, sets the packages that only this fork has to the new version,
+ * and bumps `apps/desktop/src-tauri/tauri.conf.json` to the numeric MAJOR.MINOR.PATCH
+ * version required by Windows WiX MSI.
  *
  * Exit codes:
  *   0 — merge staged cleanly (ready for install/test/build/commit)
@@ -242,6 +247,35 @@ function updateTauriVersion(dshVersion: string | undefined): void {
   writeFileSync(confPath, JSON.stringify(conf, null, 2) + '\n', 'utf8')
 }
 
+/**
+ * Set every DSH package under `packages/` and `apps/` to the release version.
+ *
+ * A merge brings the new version only to packages that upstream has. `check-workspace-constraints.ts` requires it of
+ * the fork's own packages too.
+ * @param version - the version of the merged root manifest.
+ * @param root - the repository directory.
+ * @returns the manifests changed, relative to `root`.
+ */
+export function alignPackageVersions(version: string, root = '.'): string[] {
+  const changed: string[] = []
+  for (const file of globSync(['packages/*/*/package.json', 'apps/*/package.json'], { cwd: root }).sort()) {
+    const path = join(root, file)
+    const text = readFileSync(path, 'utf8')
+    const pkg = JSON.parse(text) as PackageJson
+    if (!/^@deepseek-ai\/dsh(?:-|$)/u.test(pkg.name ?? '') || pkg.version === version) continue
+    writeFileSync(path, JSON.stringify({ ...pkg, version }, null, 2) + '\n', 'utf8')
+    changed.push(file)
+  }
+  return changed
+}
+
+/** Set the DSH packages to the version of the root manifest and print each manifest changed. */
+function alignToRootVersion(): void {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as PackageJson
+  if (!version) return
+  for (const file of alignPackageVersions(version)) console.log(`Set ${file} to ${version}`)
+}
+
 const UPSTREAM_GUARD = "github.repository == 'deepseek-ai/deepseek-harness'"
 
 /** Restrict one job's `if` value to the upstream repository, keeping a YAML anchor, quotes and `${{ }}`. */
@@ -299,6 +333,20 @@ function guardUpstreamWorkflow(file: string): boolean {
   return changed
 }
 
+/**
+ * Warn about jobs that call a reusable workflow in another repository.
+ *
+ * GitHub loads the called file before it evaluates any `if`. When this repository cannot read that file, GitHub
+ * rejects the whole workflow and the run fails, so the upstream-only guard does not help.
+ */
+function warnExternalWorkflowCalls(): void {
+  for (const file of globSync('.github/workflows/*.{yml,yaml}').sort()) {
+    for (const match of readFileSync(file, 'utf8').matchAll(/^ {4}uses:\s*(?!['"]?\.\/)(\S+)/gmu)) {
+      console.log(`::warning::${file} calls ${match[1] ?? ''}. If this repository cannot read it, disable the workflow in the Actions settings and list it in AGENTS.md.`)
+    }
+  }
+}
+
 function listUnmergedWithStatus(): Array<{ status: string; file: string }> {
   const out = git(['status', '--porcelain'], true)
   if (!out) return []
@@ -312,6 +360,11 @@ function listUnmergedWithStatus(): Array<{ status: string; file: string }> {
 }
 
 function main(): void {
+  if (process.argv.includes('--align-versions')) {
+    alignToRootVersion()
+    return
+  }
+
   const { tag, dryRun } = parseArgs(process.argv.slice(2))
   const currentPkg = JSON.parse(readFileSync('package.json', 'utf8')) as PackageJson
   console.log(`Current version: ${currentPkg.version ?? 'unknown'}`)
@@ -381,6 +434,7 @@ function main(): void {
       console.log(`Limited ${file} to the upstream repository`)
     }
   }
+  warnExternalWorkflowCalls()
   if (removeFiles.length > 0) {
     git(['rm', '-f', '--', ...removeFiles])
   }
@@ -421,6 +475,9 @@ function main(): void {
     process.exit(2)
   }
 
+  // After the conflict check: aborting the merge would leave edits to files that it did not touch.
+  alignToRootVersion()
+
   for (const readme of ['apps/cli/README.md', 'packages/boot/app-boot/README.md']) {
     const i18nFile = readme.replace(/\.md$/u, '.i18n.yaml')
     if (existsSync(i18nFile)) {
@@ -436,4 +493,4 @@ function main(): void {
   console.log(`Merge of ${tag} staged cleanly (version: ${nextPkg.version ?? 'unknown'}).`)
 }
 
-main()
+if (import.meta.main) main()

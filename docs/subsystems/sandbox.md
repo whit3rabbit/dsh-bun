@@ -8,14 +8,15 @@ Source: [`packages/sandbox/sandbox/src/index.ts`](../../packages/sandbox/sandbox
 
 ## Modes and enforcement
 
-`SandboxMode` governs filesystem effects only. `read-only` asks the backend to deny writes — the POSIX runners additionally grant the `/dev/null` sink their shells require, while the Windows ACL runner grants no explicit writable root and reports partial enforcement for its ambient ACL gaps; `workspace-write` permits writes under the workspace root, extra directories where supported, and the backend's promised temp area; `danger-full-access` bypasses confinement. Windows subprocesses ignore extra directory grants; the harness file tools enforce them independently. Network and process visibility are outside this vocabulary.
+`SandboxMode` governs filesystem write effects. `read-only` asks the backend to deny writes — the POSIX runners additionally grant the `/dev/null` sink their shells require, while the Windows ACL runner grants no explicit writable root and reports partial enforcement for its ambient ACL gaps; `workspace-write` permits writes under the workspace root, extra directories where supported, and the backend's promised temp area; `danger-full-access` bypasses confinement. Optional `network` and `denyReadPaths` fields extend `SandboxExecutionPolicy` where supported (macOS Seatbelt and Linux `bwrap`). Process visibility is outside this vocabulary.
 
 ```ts type-equiv
 /**
  * File-effect policy for confined processes. `read-only` permits only required
  * sinks such as `/dev/null`; `workspace-write` also permits the workspace,
- * explicit extra roots where supported, and backend-defined temp areas; `danger-full-access` bypasses confinement. Network
- * and process visibility are outside this vocabulary.
+ * explicit extra roots where supported, and backend-defined temp areas; `danger-full-access` bypasses confinement.
+ * Optional {@link SandboxExecutionPolicy.network} and {@link SandboxExecutionPolicy.denyReadPaths} narrow network
+ * and read access where the backend supports them. Process visibility is outside this vocabulary.
  */
 type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
 ```
@@ -27,7 +28,7 @@ Only the first two modes can be sent to a provider. A `danger-full-access` consu
 type ConfinedSandboxMode = Exclude<SandboxMode, 'danger-full-access'>
 ```
 
-Enforcement is a reported fact. `full` means the backend governs every file effect promised by the mode; `partial` means an active backend or older kernel ABI governs only a subset, so consumers that require the absolute promise must reject or surface that distinction. Older Landlock ABIs and the Windows ACL runner's hard-link, unconfined-read, and AppContainer-ACL boundaries are current partial cases.
+Enforcement is a reported fact. `full` means the backend governs every effect promised by the policy; `partial` means an active backend or older kernel ABI governs only a subset, so consumers that require the absolute promise must reject or surface that distinction. Older Landlock ABIs, the Windows ACL runner's hard-link/unconfined-read/AppContainer-ACL boundaries, and requests carrying `network: 'none'` or `denyReadPaths` on Landlock or Windows ACL are current partial cases.
 
 ```ts type-equiv
 /**
@@ -72,8 +73,31 @@ interface SandboxExecutionPolicy {
    * for agentless calls, which fall back to per-call backend state.
    */
   sessionId?: SessionId
+  /**
+   * Network access for a confined process. `'inherit'` (default when omitted) keeps host network access;
+   * `'none'` denies outbound network access where supported (`bwrap --unshare-net`, macOS Seatbelt
+   * `(deny network*)` with local Unix sockets allowed, except the system name resolver's). Backends that cannot enforce network isolation
+   * (Landlock, Windows ACL) report `enforcement: 'partial'`.
+   */
+  network?: SandboxNetworkMode
+  /**
+   * Absolute paths (directories or files) the confined process should not read (e.g. `~/.ssh`, `~/.aws`,
+   * credential files). Missing paths are skipped on mount-based runners (`bwrap`) and denied by canonical
+   * path on Seatbelt; relative paths or NUL bytes raise `SandboxInvalidRootError`. Backends that cannot
+   * enforce read-deny lists (Landlock, Windows ACL) report `enforcement: 'partial'`.
+   */
+  denyReadPaths?: readonly string[]
 }
 ```
+
+| Runner | `read-only` / `workspace-write` | `network: 'none'` | `denyReadPaths` |
+|---|---|---|---|
+| Linux `bwrap` | Enforced (`--ro-bind / /`, `--bind` roots) | Enforced (`--unshare-net`) | Enforced (`--tmpfs --remount-ro` / `/dev/null`) |
+| macOS Seatbelt | Enforced (`(deny file-write*)`, allowlist) | Enforced (`(deny network*)`; local Unix sockets stay open, except the name resolver's) | Enforced (`(deny file-read* (subpath ...))`) |
+| Linux Landlock | Enforced (ABI-dependent) | Not enforced (`partial`) | Not enforced (`partial`) |
+| Windows ACL | Partial | Not enforced (`partial`) | Not enforced (`partial`) |
+
+For running `bwrap` vs the zero-privilege Landlock backup inside Docker containers, see [`docker/README.md`](../../docker/README.md#sandbox).
 
 `ctx.sandboxPolicy.resolve()` accepts the active session, an enclosing execution `parent` token for inherited program escalation, and, for an approved retry, an explicit mode. The service owns precedence and root fallback so bash and fs do not repeat it.
 

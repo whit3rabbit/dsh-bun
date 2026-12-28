@@ -1,5 +1,9 @@
-import { afterEach, expect, it, vi } from 'vitest'
-import { createLazyRequire, embeddedFile } from '../src/index.ts'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { createLazyRequire, embeddedFile, installedModule } from '../src/index.ts'
 
 interface FixtureGlobal {
   __dshLazyRequireLoads?: number
@@ -34,4 +38,17 @@ it('locates package files beside the entry of a standalone executable only', () 
     vi.stubGlobal('Bun', { isStandaloneExecutable: true, main: '/$bunfs/root/dsh-bun' })
     expect(embeddedFile('packages/a/skill.md')?.pathname).toMatch(/\/\$bunfs\/root\/packages\/a\/skill\.md$/)
   } finally { vi.unstubAllGlobals() }
+})
+
+it('resolves an installed package beside the executable only in a standalone one', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-installed-module-')))
+  onTestFinished(() => { rmSync(root, { recursive: true, force: true }); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+  const entry = join(root, 'node_modules', 'beside', 'index.js')
+  mkdirSync(dirname(entry), { recursive: true })
+  writeFileSync(entry, '')
+  vi.spyOn(process, 'execPath', 'get').mockReturnValue(join(root, 'dsh-bun'))
+  expect(installedModule('beside')).toBeUndefined()
+  vi.stubGlobal('Bun', { isStandaloneExecutable: true })
+  expect(installedModule('beside')?.href).toBe(pathToFileURL(entry).href)
+  expect(() => installedModule('absent-package')).toThrow(expect.objectContaining({ code: 'MODULE_NOT_FOUND' }))
 })

@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { canonicalPath, workspaceWritableRoots, writableRoots } from '@deepseek-ai/dsh-sandbox'
+import { canonicalPath, deniedReadPaths, remoteSandboxPolicy, workspaceWritableRoots, writableRoots } from '@deepseek-ai/dsh-sandbox'
 
 /** Every temp root created by this file, removed after each test. */
 const roots: string[] = []
@@ -152,5 +152,46 @@ describe('writableRoots', () => {
       workspaceRoot: ws,
       additionalWritableRoots: [extra],
     })).toContain(realpathSync.native(extra))
+  })
+})
+
+describe('deniedReadPaths', () => {
+  it('returns empty when absent or empty, canonicalizes and deduplicates absolute entries', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-deny-'))
+    const link = join(dir, 'alias')
+    const real = join(dir, 'real')
+    mkdirSync(real)
+    symlinkSync(real, link, 'dir')
+    roots.push(dir)
+    expect(deniedReadPaths({ mode: 'read-only', workspaceRoot: dir })).toEqual([])
+    expect(deniedReadPaths({ mode: 'read-only', workspaceRoot: dir, denyReadPaths: [] })).toEqual([])
+    expect(deniedReadPaths({
+      mode: 'workspace-write',
+      workspaceRoot: dir,
+      denyReadPaths: [real, link, '/does/not/exist/secret-xyz'],
+    })).toEqual([realpathSync.native(real), '/does/not/exist/secret-xyz'])
+  })
+
+  it('rejects relative paths and NUL bytes with SANDBOX_INVALID_ROOT', () => {
+    expect(() => deniedReadPaths({ mode: 'read-only', workspaceRoot: '/ws', denyReadPaths: ['relative/secret'] }))
+      .toThrow(expect.objectContaining({ code: 'SANDBOX_INVALID_ROOT' }))
+    expect(() => deniedReadPaths({ mode: 'read-only', workspaceRoot: '/ws', denyReadPaths: ['/bad\0path'] }))
+      .toThrow(expect.objectContaining({ code: 'SANDBOX_INVALID_ROOT' }))
+  })
+})
+
+describe('remoteSandboxPolicy', () => {
+  it('preserves network while dropping host-local denyReadPaths and additionalWritableRoots', async () => {
+    const result = await remoteSandboxPolicy(
+      { mode: 'workspace-write', workspaceRoot: '/local', additionalWritableRoots: ['/extra'], denyReadPaths: ['/secret'], network: 'none' },
+      '/remote',
+      () => Promise.resolve('/default'),
+    )
+    expect(result).toEqual({ mode: 'workspace-write', workspaceRoot: '/remote', network: 'none' })
+    expect(await remoteSandboxPolicy(
+      { mode: 'read-only', workspaceRoot: '/local', denyReadPaths: ['/secret'], network: 'none' },
+      undefined,
+      () => Promise.resolve('/default'),
+    )).toEqual({ mode: 'read-only', workspaceRoot: '/default', network: 'none' })
   })
 })

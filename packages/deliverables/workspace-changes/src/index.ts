@@ -20,6 +20,13 @@ export type {
   WorkspaceChangedFile, WorkspaceChanges, WorkspaceChangesSummary, WorkspaceDiffHunk, WorkspaceFileDiff,
 } from './types.ts'
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Per-turn changed-file summaries and comparisons of live Sessions. */
+    workspaceChanges: WorkspaceChanges
+  }
+}
+
 /** Stable Loader identity. */
 export const name = 'workspace-changes'
 
@@ -59,17 +66,18 @@ function eligible(session: Session): string | undefined {
 }
 
 /**
- * Resolve the git executable once. On macOS the Xcode stub at `/usr/bin/git`
+ * Resolve the git executable outside the Session's repository. On macOS the Xcode stub at `/usr/bin/git`
  * opens an installer dialog instead of running, so it counts as absent until
  * developer tools are selected.
  * @param ctx - subprocess capability.
+ * @param trusted - environment with the PATH to search.
  * @param signal - plugin lifetime.
  * @returns the executable path, or null when git is unavailable.
  */
-async function resolveGit(ctx: Context, signal: AbortSignal): Promise<string | null> {
+async function resolveGit(ctx: Context, trusted: Readonly<Record<string, string>>, signal: AbortSignal): Promise<string | null> {
   let executable: string
   try {
-    executable = await ctx.subprocess.resolveExecutable('git', undefined, signal)
+    executable = await ctx.subprocess.resolveExecutable('git', trusted, signal)
   } catch {
     return null
   }
@@ -115,15 +123,23 @@ export function apply(ctx: Context, config: Config): void {
     diff: (sessionId, seq, index, signal) => byId.get(sessionId)?.diff(seq, index, signal) ?? Promise.resolve(undefined),
   }
   ctx.provide('workspaceChanges', service)
-  let runner: Promise<GitRunner | null> | undefined
-  const gitRunner = (): Promise<GitRunner | null> => {
-    runner ??= resolveGit(ctx, lifetime.signal).then((executable) => {
-      if (executable === null) {
-        ctx.logger.info('workspace-changes: git is unavailable; only file-tool edits are summarized')
-        return null
-      }
-      return new GitRunner(ctx.subprocess, executable, { timeoutMs: config.timeoutMs, outputMaxBytes: config.outputMaxBytes })
-    })
+  // Which PATH entries are trusted depends on the directory.
+  const runners = new Map<string, Promise<GitRunner | null>>()
+  const openRunner = async (cwd: string): Promise<GitRunner | null> => {
+    const trusted = await ctx.subprocess.trustedPathEnv([cwd])
+    const executable = await resolveGit(ctx, trusted, lifetime.signal)
+    if (executable === null) {
+      ctx.logger.info(`workspace-changes: git is unavailable for ${cwd}; only file-tool edits are summarized`)
+      return null
+    }
+    return new GitRunner(ctx.subprocess, executable, { timeoutMs: config.timeoutMs, outputMaxBytes: config.outputMaxBytes }, trusted)
+  }
+  const gitRunner = (cwd: string): Promise<GitRunner | null> => {
+    let runner = runners.get(cwd)
+    if (runner === undefined) {
+      runner = openRunner(cwd)
+      runners.set(cwd, runner)
+    }
     return runner
   }
   const recorderFor = (session: Session, original: string): TurnRecorder => {
@@ -131,7 +147,7 @@ export function apply(ctx: Context, config: Config): void {
     if (recorder === undefined) {
       // The Session's directory now; `workspace-root/change` events report later moves.
       recorder = new TurnRecorder(session, ctx.get('workingDirectory')?.get(session) ?? original, {
-        git: gitRunner(), tempRoot: tmpdir(), maxFiles: config.maxFiles,
+        git: gitRunner, tempRoot: tmpdir(), maxFiles: config.maxFiles,
         maxFileBytes: config.maxFileBytes, diffTimeoutMs: config.diffTimeoutMs,
         warn: (message) => { ctx.logger.warn(message) },
       })

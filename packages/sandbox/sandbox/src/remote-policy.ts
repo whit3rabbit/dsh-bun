@@ -15,9 +15,10 @@ import type { SandboxExecutionPolicy } from './index.ts'
  * the call's directory there, else the machine's default directory — because every path the target compares is a path
  * there; the resolved local root names a directory that may not exist on the other side.
  *
- * Two fields do not travel. `additionalWritableRoots` are this host's directories, granted by a local plugin, and no
- * directory on the target machine corresponds to them, so granting them there would widen the run to paths the caller
- * never named. `sessionId` is a local session identity the target has no state under.
+ * Two fields do not travel. `additionalWritableRoots` and `denyReadPaths` are this host's paths, and no
+ * path on the target machine corresponds to them, so forwarding them there would widen or hide unrelated
+ * paths. `network` is host-independent and travels unchanged. `sessionId` is a local session identity the
+ * target has no state under.
  *
  * No policy is sent when the composition mounts none, and none for `danger-full-access` on a call that names no
  * directory: an absent policy already means the access that mode grants, so the default directory is not looked up.
@@ -34,7 +35,8 @@ export async function remoteSandboxPolicy(
   defaultDirectory: () => Promise<string>,
 ): Promise<SandboxExecutionPolicy | undefined> {
   if (policy === undefined) return undefined
-  if (directory !== undefined) return { mode: policy.mode, workspaceRoot: directory }
+  const network = policy.network === undefined ? {} : { network: policy.network }
+  if (directory !== undefined) return { mode: policy.mode, workspaceRoot: directory, ...network }
   if (policy.mode === 'danger-full-access') return undefined
-  return { mode: policy.mode, workspaceRoot: await defaultDirectory() }
+  return { mode: policy.mode, workspaceRoot: await defaultDirectory(), ...network }
 }

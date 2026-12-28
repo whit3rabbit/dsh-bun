@@ -27,7 +27,7 @@ async function runner(limits = { timeoutMs: 30_000, outputMaxBytes: 1024 * 1024 
   await ctx.plugin(SessionStore)
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(LocalSubprocessRuntime)
-  return { ctx, git: new GitRunner(ctx.subprocess, await ctx.subprocess.resolveExecutable(executable).catch(() => executable), limits) }
+  return { ctx, git: new GitRunner(ctx.subprocess, await ctx.subprocess.resolveExecutable(executable).catch(() => executable), limits, {}) }
 }
 
 const signal = new AbortController().signal
@@ -333,7 +333,10 @@ describe('TurnRecorder', () => {
     let release!: (runner: GitRunner | null) => void
     const gate = new Promise<GitRunner | null>((resolve) => { release = resolve })
     const tempRoot = await scratchDir('dsh-git-store-', cleanups)
-    const env = { git: gate, tempRoot, maxFiles: 10, maxFileBytes: 1024, diffTimeoutMs: 100, warn: (m: string) => { warnings.push(m) } }
+    const env = {
+      git: () => gate, tempRoot, maxFiles: 10, maxFileBytes: 1024, diffTimeoutMs: 100,
+      warn: (m: string) => { warnings.push(m) },
+    }
     const disposed = new TurnRecorder(session, cwd, env)
     disposed.start(1)
     await new Promise(resolve => setTimeout(resolve, 5))
@@ -346,7 +349,7 @@ describe('TurnRecorder', () => {
     expect(disposed.summary(1)).toBeUndefined()
 
     const { git: missing } = await runner(undefined, '/nonexistent/git-binary')
-    const failing = new TurnRecorder(session, cwd, { ...env, git: Promise.resolve(missing) })
+    const failing = new TurnRecorder(session, cwd, { ...env, git: () => Promise.resolve(missing) })
     failing.start(1)
     await failing.settled()
     expect(warnings).toHaveLength(1)
@@ -357,7 +360,7 @@ describe('TurnRecorder', () => {
     const tempRoot = await scratchDir('dsh-git-store-', cleanups)
     const { ctx, git: runnerGit } = await runner()
     const env = {
-      git: Promise.resolve(runnerGit), tempRoot, maxFiles: 10, maxFileBytes: 1024, diffTimeoutMs: 100,
+      git: () => Promise.resolve(runnerGit), tempRoot, maxFiles: 10, maxFileBytes: 1024, diffTimeoutMs: 100,
       warn: (m: string) => { throw new Error(m) },
     }
     const plain = new TurnRecorder(await createLiveSession(ctx, { id: brandString<SessionId>('plain'), meta: { cwd: tempRoot } }), tempRoot, env)
@@ -386,7 +389,7 @@ describe('TurnRecorder', () => {
     const { ctx, git: runnerGit } = await runner()
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('tmp-in-tree'), meta: { cwd } })
     const env = {
-      git: Promise.resolve(runnerGit), tempRoot, maxFiles: 10, maxFileBytes: 1024, diffTimeoutMs: 100,
+      git: () => Promise.resolve(runnerGit), tempRoot, maxFiles: 10, maxFileBytes: 1024, diffTimeoutMs: 100,
       warn: (m: string) => { throw new Error(m) },
     }
     const recorder = new TurnRecorder(session, cwd, env)

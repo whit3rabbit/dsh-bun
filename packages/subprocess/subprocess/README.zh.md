@@ -52,6 +52,8 @@ const { exitCode, signal } = await handle.done
 const output = handle.collected.stdout?.readFrom(0)
 ```
 
+要在内容不受信任的目录中启动 Git 等程序，请先调用 `trustedPathEnv([directory])`，并把结果同时传给 `resolveExecutable()` 和 spawn 请求的 `env`。否则，位于仓库内的 PATH 条目会让该仓库提供该程序，或提供该程序启动的辅助程序。
+
 ### 选择输出投递方式
 
 - `'pipe'` 把原始流交给你做自己的协议分帧——LSP 主机用 JSON-RPC，ACP（Agent Client Protocol）后端用 ndjson。

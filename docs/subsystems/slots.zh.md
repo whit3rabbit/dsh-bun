@@ -257,12 +257,14 @@ Factory: conversation.content [ConversationContent]
 ├─ conversation.composer.bar [InputBar]
 │  ├─ conversation.input.attachments
 │  ├─ conversation.input.placeholder
+│  ├─ conversation.input.reference.icon
 │  ├─ conversation.input.permission
 │  ├─ conversation.input.plan
 │  ├─ conversation.input.model
 │  │  └─ conversation.input.model.label
 │  ├─ conversation.input.overlay
 │  ├─ conversation.composer.dock
+│  ├─ conversation.composer.meter [ContextMeter]
 │  ├─ conversation.input.left
 │  └─ conversation.input.right
 ├─ conversation.input.dock

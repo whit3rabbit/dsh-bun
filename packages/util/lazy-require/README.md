@@ -45,6 +45,8 @@ const skill = embeddedFile('packages/skill/skill-office/assets/office/SKILL.md')
   ?? new URL('../assets/office/SKILL.md', import.meta.url)
 ```
 
+`installedModule(specifier)` returns the entry of a package that `scripts/package-native-system.ts` installs beside such an executable, for a package loaded with `import()` instead of `require`. Elsewhere it also returns `undefined`.
+
 -----
 
 <a id="understand-the-implementation"></a>

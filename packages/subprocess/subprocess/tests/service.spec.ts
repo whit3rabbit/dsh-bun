@@ -64,6 +64,8 @@ describe('SubprocessRuntime seam', () => {
       graceMs: 1,
     })
     expect(Object.hasOwn(handle, 'pid')).toBe(false)
+    // A provider that does not filter PATH leaves lookup and spawn on its own.
+    await expect(ctx.subprocess.trustedPathEnv(['/stub'])).resolves.toEqual({})
     expect(handle.collected.stdout!.readFrom(0)).toEqual({ text: '', nextOffset: 0, lossy: false })
     handle.terminate()
     await expect(handle.waitForExit()).resolves.toBe(true)

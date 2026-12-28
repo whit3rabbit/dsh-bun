@@ -35,9 +35,15 @@ status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 jar=$(mktemp)
 [[ $(status -c "$jar" "$origin/?${url#*\?}") == 303 ]] || fail 'the login address was rejected'
 [[ $(status -b "$jar" "$origin/") == 200 ]] || fail 'the page did not load after the login'
-rm -f "$jar"
 [[ $(status -H 'Host: untrusted.example' "$origin/api/x") == 403 ]] || fail 'an untrusted host name was accepted'
 echo 'login ok'
+
+# The page asks for this when a new user opens it.
+workspace=$(curl -s -b "$jar" -H 'Content-Type: application/json' "$origin/api/workspace/initializeDefault" \
+  -d '{"type":"client-request","rpcId":"smoke","method":"workspace/initializeDefault","payload":{"args":{}}}')
+rm -f "$jar"
+[[ $workspace == *'"path":"/workspace"'* ]] || fail "the project is not the first workspace: $workspace"
+echo 'workspace ok'
 
 for _ in $(seq 40); do
   health=$(docker inspect -f '{{.State.Health.Status}}' "$name")
@@ -49,7 +55,7 @@ echo 'health ok'
 
 docker exec "$name" bash -ec '
   [ "$(id -u)" = 1000 ]
-  git --version; rg --version | head -n 1; ssh -V; echo "bun $(bun --version)"; curl --version | head -n 1; ps -o pid= -p 1 >/dev/null'
+  bwrap --version; git --version; rg --version | head -n 1; ssh -V; echo "bun $(bun --version)"; curl --version | head -n 1; ps -o pid= -p 1 >/dev/null'
 if [[ $variant == browser ]]; then docker exec "$name" bun /test/browse.js || fail 'the browser cannot open a page'; fi
 
 SECONDS=0

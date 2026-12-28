@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   EXAMPLE_MODE_ENV,
   resolveExampleLaunch,
@@ -39,46 +39,36 @@ describe('resolveExampleMode', () => {
 })
 
 describe('resolveExampleLaunch', () => {
-  it('src mode: --import tsx on the source bin with the tsconfig paths env', () => {
-    const { command, args, env } = resolveExampleLaunch({
+  it('src mode: runs the source bin under Bun without loading .env files', () => {
+    const { command, args } = resolveExampleLaunch({
       srcBin: SRC_BIN,
       configArgs: ['./cordis.yml'],
       mode: 'src',
       tsconfigPath: TSCONFIG,
     })
-    expect(command).toBe(process.execPath)
-    expect(args).toContain('--import')
-    expect(args).toContain(SRC_BIN)
-    expect(args[args.length - 1]).toBe('./cordis.yml')
-    expect(env.TSX_TSCONFIG_PATH).toBe(TSCONFIG)
+    expect(command).toBe('bun')
+    expect(args).toEqual(['--no-env-file', SRC_BIN, './cordis.yml'])
   })
 
-  it('src mode: throws without a tsconfig path', () => {
-    expect(() => resolveExampleLaunch({ srcBin: SRC_BIN, mode: 'src' })).toThrow(/needs tsconfigPath/)
+  it('src mode: reuses the current executable when the caller already runs on Bun', () => {
+    vi.stubGlobal('process', { ...process, execPath: '/opt/bun', versions: { ...process.versions, bun: '1.5.0' } })
+    try {
+      expect(resolveExampleLaunch({ srcBin: SRC_BIN, mode: 'src' }).command).toBe('/opt/bun')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
-  it('src mode: resolves an app-specific tsx import hook', () => {
-    const { args } = resolveExampleLaunch({
-      srcBin: SRC_BIN,
-      mode: 'src',
-      sourceImport: 'tsx/esm',
-      tsconfigPath: TSCONFIG,
-    })
-    expect(args[0]).toBe('--import')
-    expect(args[1]).toContain('/tsx/dist/esm/index.mjs')
-  })
-
-  it('lib mode: plain node on the derived lib bin, no tsx and no paths env', () => {
+  it('lib mode: plain node on the derived lib bin, no source flags', () => {
     const { args, env } = resolveExampleLaunch({
       srcBin: SRC_BIN,
       configArgs: ['--config', './cordis.yml'],
       mode: 'lib',
       env: { DSH_HOME: '/tmp/home' },
     })
-    expect(args).not.toContain('--import')
+    expect(args).not.toContain('--no-env-file')
     expect(args).toContain('/repo/apps/cli/lib/bin.js')
     expect(args.slice(-2)).toEqual(['--config', './cordis.yml'])
-    expect(env.TSX_TSCONFIG_PATH).toBeUndefined()
     expect(env.DSH_HOME).toBe('/tmp/home')
   })
 

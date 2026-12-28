@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { CUA_HELPER_PACKAGE, verifyMacosCuaHelper } from './macos-cua-helper.ts'
 import { MOCK_REPLY, mockModelPatch, serveMockModel, SIDECAR_ENV } from './desktop-shell.ts'
 
 const intel = process.argv.includes('--intel')
@@ -116,7 +117,10 @@ async function build(tag: string, src: string, out: string): Promise<string[]> {
   const desktop = join(src, 'apps/desktop')
   run('cargo', ['tauri', 'build', '--target', TRIPLE], desktop, env)
 
-  const bundle = join(desktop, 'src-tauri/target', TRIPLE, 'release/bundle')
+  const release = join(desktop, 'src-tauri/target', TRIPLE, 'release')
+  const bundle = join(release, 'bundle')
+  // The copy in the app is signed as a part of it, and does not verify alone.
+  const window = join(release, 'dsh-desktop')
   const app = readdirSync(join(bundle, 'macos')).find(name => name.endsWith('.app'))
   const dmg = readdirSync(join(bundle, 'dmg')).find(name => name.endsWith('.dmg'))
   if (!app || !dmg) throw new Error(`Tauri produced no app or disk image in ${bundle}`)
@@ -124,8 +128,10 @@ async function build(tag: string, src: string, out: string): Promise<string[]> {
   const contents = join(bundle, 'macos', app, 'Contents')
   const cli = join(contents, 'MacOS/dsh-bun')
   const rg = join(contents, 'Resources/binaries/rg')
-  for (const path of [cli, rg, join(contents, 'MacOS/dsh-desktop')]) checkBinary(path)
+  for (const path of [cli, rg, window, join(contents, 'MacOS/dsh-desktop')]) checkBinary(path)
   run('codesign', ['--verify', '--deep', '--strict', join(bundle, 'macos', app)])
+  // Tauri signs the app around the helper. Signing the helper again would drop the permissions users granted it.
+  verifyMacosCuaHelper(join(contents, 'node_modules', CUA_HELPER_PACKAGE, 'native/bin', `darwin-${intel ? 'x64' : 'arm64'}`))
   run('hdiutil', ['verify', '-quiet', join(bundle, 'dmg', dmg)])
   // Runs the signed copy from the app, because signing can remove the JIT permission Bun needs.
   await checkStartup(cli, src)
@@ -138,6 +144,7 @@ async function build(tag: string, src: string, out: string): Promise<string[]> {
     app: join(out, name.replace(/\.dmg$/, '.app.tar.gz')),
     cli: join(out, `dsh-bun-${TRIPLE}`),
     rg: join(out, `rg-${TRIPLE}`),
+    window: join(out, `dsh-desktop-${TRIPLE}`),
   }
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
@@ -145,6 +152,7 @@ async function build(tag: string, src: string, out: string): Promise<string[]> {
   run('tar', ['-czf', files.app, '-C', join(bundle, 'macos'), app])
   cpSync(cli, files.cli)
   cpSync(rg, files.rg)
+  cpSync(window, files.window)
   const archive = `dsh-runtime-${TRIPLE}.tar.gz`
   run('bun', ['scripts/package-runtime.ts', TRIPLE, out], src, env)
   run('bun', ['scripts/verify-runtime-archive.ts', join(out, archive)], src, env)

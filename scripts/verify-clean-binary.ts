@@ -6,7 +6,7 @@
  */
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, constants, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createConnection, type AddressInfo } from 'node:net'
 import { delimiter, dirname, join, resolve, sep } from 'node:path'
@@ -233,7 +233,7 @@ async function runProbe(executable: string, home: string, name: string, rows = '
 
 /**
  * Use the package files and Worker entries that only exist inside the executable: bundled skills, the Worker that
- * verifies a migrated session, and the Worker that parses a plugin index.
+ * verifies a migrated session, the Worker that parses a plugin index, and the session search SQL.
  */
 async function verifyEmbeddedFiles(executable: string): Promise<string> {
   const home = join(tempHome, 'embedded-files')
@@ -242,13 +242,14 @@ async function verifyEmbeddedFiles(executable: string): Promise<string> {
   mkdirSync(session, { recursive: true })
   writeFileSync(join(session, 'session.v3.jsonl.zstd'), Buffer.concat([
     { type: 'session', version: 3, id, createdAt: 1788240617068, cwd: '/ws', isSeeded: false, delegationDepth: 0, agentPreset: 'standard' },
-    { type: 'permission/preset', data: { preset: 'workspace-write' } },
+    { seq: 0, time: 1788240617068, type: 'permission/preset', data: { preset: 'workspace-write' } },
+    { seq: 1, time: 1788240617069, type: 'session/title', data: { title: 'embedded lantern', messageSeqs: [], source: { kind: 'user' } } },
   ].map(line => zstdCompressSync(`${JSON.stringify(line)}\n`))))
   const index = createServer((_request, response) => { response.end(JSON.stringify({ format: 1, title: 'fixture index', plugins: [] })) })
   await new Promise<void>((done) => { index.listen(0, '127.0.0.1', done) })
   const url = `http://127.0.0.1:${String((index.address() as AddressInfo).port)}/index.json`
   installProbe(home, 'embedded-files-probe', `
-export const inject = ['skills', 'sessionPersistence', 'pluginMarket']
+export const inject = ['skills', 'sessionPersistence', 'pluginMarket', 'sessionSearch']
 export function apply(ctx) {
   const skill = name => async () => (await ctx.skills.get(name)).content.length > 0
   const checks = {
@@ -258,11 +259,22 @@ export function apply(ctx) {
     'old session': async () => (await ctx.sessionPersistence.open(${JSON.stringify(id)}, 'write')).header.id === ${JSON.stringify(id)},
     'plugin index': async () => (await ctx.pluginMarket.search(${JSON.stringify(url)}, { sort: { kind: 'index' }, offset: 0, limit: 1 })).total === 0,
   }
+  // A search returns what is indexed so far after a short wait, so a slow machine needs more than one.
+  const search = async () => {
+    for (const deadline = Date.now() + 30_000; ;) {
+      const { items } = await ctx.sessionSearch.search({ query: 'lantern' })
+      const found = items.some(hit => hit.sessionId === ${JSON.stringify(id)})
+      if (found || Date.now() > deadline) return found
+      await new Promise(done => setTimeout(done, 250))
+    }
+  }
   // The skill providers register while the profile is still loading.
   setTimeout(async () => {
     const results = await Promise.all(Object.entries(checks).map(async ([name, check]) => {
       try { return [name, await check()] } catch (error) { return [name, String(error)] }
     }))
+    // Opening the old session above migrates it, so search only then.
+    results.push(['session search', await search().catch(String)])
     console.log('embedded-files-probe:' + JSON.stringify(results))
   }, 2000)
 }
@@ -452,6 +464,50 @@ export function apply(ctx) {
   }
 }
 
+/**
+ * Run a Computer Use program against the published macOS helper. Reading capabilities needs no permission and touches no
+ * application.
+ * @param executable - built binary with the helper package beside it.
+ * @returns what worked, or that this system has no such helper.
+ * @throws when the plugin does not start, its skill is missing, or the program cannot reach the helper.
+ */
+async function verifyComputerUse(executable: string): Promise<string> {
+  if (platform() !== 'darwin') return 'macOS only'
+  // Only these files: the package copies in dist/ would hide a file that installers do not ship.
+  const install = join(binDir, 'computer-use')
+  const helper = join('node_modules', '@deepseek-ai', 'dsh-cua-macos')
+  mkdirSync(join(install, helper), { recursive: true })
+  copyFileSync(executable, join(install, binName), constants.COPYFILE_FICLONE)
+  for (const name of ['package.json', join('native', 'bin')]) cpSync(join(dirname(executable), helper, name), join(install, helper, name), { recursive: true })
+
+  const home = join(tempHome, 'computer-use')
+  installProbe(home, 'computer-use-probe', `
+export const inject = ['loader', 'agents', 'agentPresets', 'skills', 'tools']
+export function apply(ctx) {
+  void (async () => {
+    await ctx.loader.await()
+    const { agent, dispose } = await ctx.agents.create({
+      sessionId: 'computer-use', meta: { cwd: ${JSON.stringify(home)} },
+      setup: async (agentCtx) => { await ctx.agentPresets.mount(agentCtx, 'standard') },
+    })
+    const skill = await ctx.skills.get('computer-use').then(found => found?.content.length > 0, String)
+    const { results } = await ctx.tools.execute({
+      agent, signal: AbortSignal.timeout(60000),
+      calls: [{ type: 'tool-call', id: 'capabilities', name: 'cua_run_code', arguments: JSON.stringify({
+        description: 'Read capabilities', code: 'inspect("platform:" + (await cua.getCapabilities()).platform)',
+      }) }],
+    })
+    await dispose()
+    return { skill, program: JSON.stringify(results) }
+  })().catch(error => ({ program: String(error) })).then((result) => { console.log('computer-use-probe:' + JSON.stringify(result)) })
+}
+`)
+  const { skill, program } = JSON.parse(await runProbe(join(install, binName), home, 'computer-use-probe')) as { skill?: boolean | string; program: string }
+  if (!program.includes('platform:macos')) throw new Error(`cua_run_code did not reach the helper: ${program}`)
+  if (skill !== true) throw new Error(`the computer-use skill is unavailable: ${String(skill)}`)
+  return 'skill, bridge and helper'
+}
+
 // STEP 1: Launch with stripped PATH and check build-script contracts (no --minify)
 try {
   const rootPkg = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { scripts?: Record<string, string> }
@@ -616,6 +672,7 @@ try {
     ['presets alone', verifyPresets(binPath, 'alone')],
     ['presets installed', verifyPresets(builtPath, 'installed')],
     ['presets by NODE_PATH', verifyPresets(binPath, 'node-path')],
+    ['computer use', verifyComputerUse(builtPath)],
   ]
   const outcomes = await Promise.all(checks.map(async ([name, check]) => ({
     name, ...await check.then(detail => ({ ok: true, detail }), (error: unknown) => ({ ok: false, detail: String(error) })),

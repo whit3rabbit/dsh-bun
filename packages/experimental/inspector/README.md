@@ -166,6 +166,7 @@ declare const jsonPayload: InspectorJsonValue
 
 ctx.inspector.publish(topic, jsonPayload)
 await ctx.inspector.cordis.getTree()
+const { port } = ctx.inspector // Host only: loopback port of the unauthenticated debugging endpoint
 ```
 
 Publishing validates lossless JSON and schedules delivery without waiting for the Worker. Each source has a bounded queue. Overflow is reported as a sequence gap and never delays the observed application operation. `cordis.getTree()` reads the Worker's latest detached semantic snapshot without creating a CDP session or enabling Runtime, Debugger, or Sources.

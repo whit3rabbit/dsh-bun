@@ -42,7 +42,7 @@ kind: "package-reference"
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `runnerCommand` | `[]` | 自定义 runner argv；会追加 bwrap 兼容的 profile 参数，断言完全强制执行，并跳过内置选择与探测 |
+| `runnerCommand` | `[]` | 自定义 runner argv，以绝对路径开头；会追加 bwrap 兼容的 profile 参数，断言完全强制执行，并跳过内置选择与探测 |
 | `runnerFailureSignatures` | `[]` | 识别自定义 runner 自身失败方言的不区分大小写 stderr 子串；与 `runnerCommand` 搭配必需 |
 | `probeTimeoutMs` | `5,000` | 每次竞争 runner 候选功能探测的超时时间 |
 
@@ -57,6 +57,18 @@ kind: "package-reference"
 ### 失败与恢复
 
 不受支持的平台或不可用的 runner 会拒绝执行：`confine()` 以 `SANDBOX_UNAVAILABLE` 拒绝 并列出该平台的 runner 选项，消费方会呈现该错误，而不是让命令不受限制地运行。启动后拒绝自身 profile 的 runner 由其致命 stderr 签名与退出码识别，因此损坏的沙箱不会被误认为被拒绝的命令。`runnerCommand` 覆盖是操作方断言：它跳过功能探测，并假定配置的 runner 诚实实现与 bwrap 兼容的 profile。
+
+主目录中的 `bwrap` 会被忽略，因为之前的命令可能已将其放在那里。请使用系统的包管理器安装它。如果你只能将它安装在主目录中，请用绝对路径允许它：
+
+```yaml
+- id: sandbox
+  name: '@deepseek-ai/dsh-sandbox-local'
+  config:
+    runnerCommand: ['/home/me/.local/bin/bwrap']
+    runnerFailureSignatures: ['bwrap: ']
+```
+
+路径必须是绝对路径；提供方在加载时会拒绝其他名称，因为 `PATH` 上或命令工作目录中植入的 `bwrap` 可能响应它。该设置信任的是路径，而不是文件内容。如果工作区是主目录或包含该文件的其他目录，命令可以替换该文件，替换后的文件随后会在沙箱之外运行。
 
 Seatbelt、bwrap 和 Landlock 在 `workspace-write` 下包含策略显式指定的 `additionalWritableRoots`。只读模式忽略这些授权。不存在的路径、非目录、符号链接目录和其他检查失败会在命令启动前触发 `SANDBOX_INVALID_ROOT`。在所有后端上，解析到其他目录的工作区根目录同样如此：请恢复该目录，或将物理目录作为工作区打开。Windows ACL 后端不检查这些额外根目录，仅保留工作区与私有临时目录访问权限。其按 session 的准备阶段会在命令启动前以 `SandboxPreparationError` 拒绝：主机临时根目录位于工作区内时为 `SANDBOX_INVALID_TEMP_ROOT`；无法创建 SID、ACL 授权或私有临时目录时为 `SANDBOX_PREPARATION_FAILED`，以 `Win32Error` 或 Node 错误作为 `cause`，并回滚已创建的部分授权。
 
@@ -74,13 +86,15 @@ Seatbelt、bwrap 和 Landlock 在 `workspace-write` 下包含策略显式指定�
 
 选择按平台优先、探测其次：每个平台都有 runner 链（`linux`：`bwrap` 再 Landlock；`darwin`：Seatbelt；`win32`：ACL 受限令牌 runner）。唯一候选直接选择、不探测；竞争候选按链序各执行一次功能探测，首个可用结论在提供方生命周期内缓存。没有链的平台、或链上所有探测都失败时，平台不可用，`confine()` 会拒绝执行。
 
+runner 本身在沙箱之外运行，因此任何受限命令都不得能够提供它。每条命令都会在[去除了](../../util/trusted-path/README.zh.md)主目录、宿主进程 cwd、工作区和额外可写根目录内条目的 `PATH` 上查找 `bwrap`，并以绝对路径启动。如果只有这类条目中存在它，`bwrap` 会被视为缺失：首条受限命令会选择 Landlock，并在提供方生命周期内保持该选择；如果 Landlock 不可用，或已经选择了 `bwrap`，`confine()` 会以 `SANDBOX_UNAVAILABLE` 拒绝。要允许你自己安装在主目录中的 `bwrap`，请参阅[失败与恢复](#failures-and-recovery)。Seatbelt 始终运行 `/usr/bin/sandbox-exec`。
+
 ### 平台 profile
 
 bwrap profile 来自 [`dsh-util-bwrap`](../../util/bwrap/README.zh.md)：只读宿主根目录、全新 `/dev` 与私有 PID 命名空间中的 `/proc`，在 `workspace-write` 下另加临时的 `/tmp` 与工作区及每个显式额外根目录的可写绑定挂载。
 
 `@deepseek-ai/node-addon-system/landlock-run` API 提供平台 launcher、功能探测与授权词汇；此提供方只做模式到授权的映射，把路径解析与探测解析保留在带版本的 binary 中。
 
-Seatbelt profile 默认允许，带 `(deny file-write*)` 与来自共享 `writableRoots` 辅助函数的写入 allow-list，因此恰好管辖模式承诺的文件操作；每个根目录都经过规范化，因为 Seatbelt 匹配解析后的路径（`/tmp` 就是 `/private/tmp`）。
+Seatbelt profile 默认允许，带 `(deny file-write*)` 与来自共享 `writableRoots` 辅助函数的写入 allow-list，因此恰好管辖模式承诺的文件操作；每个根目录都经过规范化，因为 Seatbelt 匹配解析后的路径（`/tmp` 就是 `/private/tmp`）。请求 `network: 'none'` 时，它会添加 `(deny network*) (allow network* (local unix))`，因此出站网络访问会被拒绝，而本地 Unix 域套接字仍可使用。`denyReadPaths` 非空时，它会为每个经过规范化与校验的路径添加 `(deny file-read* (subpath ...))`。Landlock 与 Windows ACL 也会校验 `denyReadPaths`，但由于无法强制执行这些限制，只要设置了 `network: 'none'` 或 `denyReadPaths`，就会报告 `enforcement: 'partial'`。关于在 Docker 容器内运行 `bwrap` 与 Landlock 回退的对比，请参阅 `docker/README.md`。
 
 每条命令都会重新解析工作区与临时根目录，因此把根目录替换为链接会改变下一条命令的写入范围。最后一条 `(deny file-write-unlink file-write-create …)` 规则因此覆盖这些根目录解析时经过的每个目录项：根目录本身、其各级父目录，以及路径写法中的链接。命令仍可修改根目录内的所有内容，但不能重命名、删除或重新创建根目录本身。额外根目录不在此规则内，因为变成链接的额外根目录会以 `SANDBOX_INVALID_ROOT` 拒绝。工作区根目录以同样方式拒绝，这也能阻止由根目录范围更大的命令植入的链接，例如工作区包含本工作区的 Session。bwrap 和 Landlock 没有这样的拒绝规则，依赖的就是这项拒绝。
 

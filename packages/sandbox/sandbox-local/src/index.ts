@@ -9,7 +9,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   LAUNCHER_BIN,
@@ -19,11 +19,15 @@ import {
 } from '@deepseek-ai/node-addon-system/landlock-run'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath, workspaceRootPath } from '@deepseek-ai/dsh-sandbox'
-import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxBackendDescription, SandboxEnforcement, SandboxPolicy, SandboxRunner } from '@deepseek-ai/dsh-sandbox'
+import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath, deniedReadPaths, workspaceRootPath } from '@deepseek-ai/dsh-sandbox'
+import type { ConfinedArgv, RunnerFailureRule, SandboxBackendDescription, SandboxEnforcement, SandboxPolicy, SandboxRunner } from '@deepseek-ai/dsh-sandbox'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-skill'
 import { AclWriteGrant, isKoffiAvailable, isTempRootInsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@deepseek-ai/dsh-sandbox-windows-acl'
-import { BWRAP_DENIAL_SIGNATURES, BWRAP_RUNNER_FAILURE_RULES, bwrapProfileArgs, bwrapRunnerArgv } from '@deepseek-ai/dsh-util-bwrap'
+import {
+  BWRAP_DENIAL_SIGNATURES, BWRAP_RUNNER_FAILURE_RULES, RUNNER_PROBE_COMMAND, bwrapProfileArgs, bwrapProgram, bwrapRunnerArgv,
+  onlyUntrustedBwrap,
+} from '@deepseek-ai/dsh-util-bwrap'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { landlockProfileArgs, seatbeltProfileArgs } from './profiles.ts'
 
@@ -48,7 +52,9 @@ function aclPreparationFailure(step: string, error: unknown, cleanupFailures: re
 /** Plugin config. All optional — `static Config` supplies the defaults. */
 export interface Config {
   /**
-   * Override the runner argv; bwrap-compatible profile arguments are appended. A
+   * Override the runner argv; bwrap-compatible profile arguments are appended. The
+   * first entry must be an absolute path, because a planted program could answer another
+   * name, and the runner starts outside the sandbox. A
    * non-empty override asserts full enforcement and skips built-in selection and
    * probing. A runner that starts but refuses its profile must be identifiable by
    * {@link runnerFailureSignatures}. Consumers classify a spawn rejection only after
@@ -70,8 +76,8 @@ export interface Config {
 }
 
 /** Probe whether `bwrap` can create the profile; the provider caches the bounded result. */
-function defaultProbeBwrap(timeoutMs: number): boolean {
-  const probe = spawnSync('bwrap', [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', 'true'], {
+function defaultProbeBwrap(program: string, timeoutMs: number): boolean {
+  const probe = spawnSync(program, [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', ...RUNNER_PROBE_COMMAND], {
     timeout: timeoutMs,
     stdio: 'ignore',
   })
@@ -80,7 +86,7 @@ function defaultProbeBwrap(timeoutMs: number): boolean {
 
 /**
  * Functional Seatbelt probe: apply the real `read-only` profile through
- * `sandbox-exec -p` and run `true` under it — exit 0 means the kernel
+ * `sandbox-exec -p` and run a command that succeeds under it — exit 0 means the kernel
  * accepted and enforced the profile (`sandbox-exec` exits non-zero when
  * `sandbox_init` refuses it). A missing `sandbox-exec` (every non-macOS
  * host) fails the spawn and probes `unusable`, exactly like the other
@@ -88,7 +94,7 @@ function defaultProbeBwrap(timeoutMs: number): boolean {
  * every macOS; if it ever disappears, this probe is what fails closed.
  */
 function defaultProbeSeatbelt(seatbeltExec: string, timeoutMs: number): boolean {
-  const probe = spawnSync(seatbeltExec, [...seatbeltProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', 'true'], {
+  const probe = spawnSync(seatbeltExec, [...seatbeltProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', ...RUNNER_PROBE_COMMAND], {
     timeout: timeoutMs,
     stdio: 'ignore',
   })
@@ -130,6 +136,8 @@ export interface SandboxInternals {
   platform?: string
   /** Replaces the platform's chain wholesale (walk mechanics — e.g. probing a rung the product chains only reach unprobed). */
   chain?: readonly SelectedRunner['runner'][]
+  /** Replaces the resolved `bwrap` executable the probe and wraps invoke. */
+  bwrapExec?: string
   /** Replaces the functional `bwrap` probe (the Linux chain's first rung). */
   probeBwrap?: () => boolean
   /** Replaces the functional Landlock launcher probe (the Linux chain's second rung). */
@@ -289,6 +297,10 @@ export class LocalSandboxProvider extends SandboxProvider {
     if (runner.length === 0 && runnerFailureSignatures.length > 0) {
       throw new Error('sandbox-local: runnerFailureSignatures requires runnerCommand')
     }
+    if (runner[0] !== undefined && !isAbsolute(runner[0])) {
+      throw new Error('sandbox-local: runnerCommand must start with an absolute path, because the runner starts outside the sandbox '
+        + `and a planted program on PATH or in the workspace could answer ${JSON.stringify(runner[0])}`)
+    }
     if (runner.length > 0 && runnerFailureSignatures.length === 0) {
       throw new Error('sandbox-local: runnerCommand requires at least one runnerFailureSignatures entry')
     }
@@ -336,14 +348,23 @@ export class LocalSandboxProvider extends SandboxProvider {
         runnerFailureRules: [{ fatalSignatures: this.configuredRunnerFailureSignatures }],
       })
     }
-    const selected = this.selectRunner(policy.mode)
-    if (selected.runner === 'windows-acl' && !isKoffiAvailable()) {
-      throw new SandboxUnavailableError(policy.mode, 'the koffi native module is not installed beside this executable')
+    const selected = this.selectRunner(policy)
+    if (selected.runner === 'windows-acl') {
+      if (!isKoffiAvailable()) {
+        throw new SandboxUnavailableError(policy.mode, 'the koffi native module is not installed beside this executable')
+      }
+      // Validate denyReadPaths even though Windows ACL cannot enforce read-deny lists.
+      deniedReadPaths(policy)
     }
     const runnerArgv = this.runnerArgv(selected.runner, policy)
+    const needsExtraIsolation = policy.network === 'none' || (policy.denyReadPaths?.length ?? 0) > 0
+    const enforcement: SandboxEnforcement = needsExtraIsolation
+      && (selected.runner === 'landlock' || selected.runner === 'windows-acl')
+      ? 'partial'
+      : selected.enforcement
     return Promise.resolve<ConfinedArgv>({
       argv: [...runnerArgv, '--', ...argv],
-      enforcement: selected.enforcement,
+      enforcement,
       denialSignatures: DENIAL_SIGNATURES[selected.runner],
       runnerFailureRules: RUNNER_FAILURE_RULES[selected.runner],
     })
@@ -375,7 +396,13 @@ export class LocalSandboxProvider extends SandboxProvider {
   /** The selected rung's runner invocation (program + profile arguments) for one policy. */
   private runnerArgv(runner: SelectedRunner['runner'], policy: SandboxPolicy): string[] {
     switch (runner) {
-      case 'bwrap': return bwrapRunnerArgv(policy)
+      case 'bwrap': {
+        const program = this.bwrapExec(policy)
+        if (program === undefined) {
+          throw new SandboxUnavailableError(policy.mode, UNTRUSTED_BWRAP)
+        }
+        return bwrapRunnerArgv(program, policy)
+      }
       case 'landlock': return [this.landlockLauncher(), ...landlockProfileArgs(policy)]
       case 'seatbelt': return [this.seatbeltExec(), ...seatbeltProfileArgs(policy)]
       case 'windows-acl': return this.windowsAclRunnerArgv(policy)
@@ -540,14 +567,16 @@ export class LocalSandboxProvider extends SandboxProvider {
    * functional probes in chain order. Fail closed when the platform has no
    * chain or no candidate passes — the command never runs.
    */
-  private selectRunner(mode: ConfinedSandboxMode): SelectedRunner {
-    this.selectedRunner ??= this.chainVerdict()
-    if (this.selectedRunner === 'unavailable') throw new SandboxUnavailableError(mode)
+  private selectRunner(policy: SandboxPolicy): SelectedRunner {
+    this.selectedRunner ??= this.chainVerdict(policy)
+    if (this.selectedRunner === 'unavailable') {
+      throw new SandboxUnavailableError(policy.mode, onlyUntrustedBwrap(...bwrapLookup(policy)) ? UNTRUSTED_BWRAP : undefined)
+    }
     return this.selectedRunner
   }
 
   /** Walk this platform's chain: sole candidate unprobed, several probed in order, none usable → unavailable. */
-  private chainVerdict(): SelectedRunner | 'unavailable' {
+  private chainVerdict(policy: SandboxPolicy): SelectedRunner | 'unavailable' {
     const chain = this.internals.chain ?? PLATFORM_CHAINS[this.internals.platform ?? process.platform] ?? []
     const [first, ...rest] = chain
     if (first === undefined) return 'unavailable'
@@ -556,14 +585,14 @@ export class LocalSandboxProvider extends SandboxProvider {
       return { runner: first, enforcement: STATIC_ENFORCEMENT[first] }
     }
     for (const runner of chain) {
-      const enforcement = this.probeRunner(runner)
+      const enforcement = this.probeRunner(runner, policy)
       if (enforcement !== 'unusable') return { runner, enforcement }
     }
     return 'unavailable'
   }
 
   /** One rung's functional probe (each at most once, via the chain walk). */
-  private probeRunner(runner: SelectedRunner['runner']): SandboxEnforcement | 'unusable' {
+  private probeRunner(runner: SelectedRunner['runner'], policy: SandboxPolicy): SandboxEnforcement | 'unusable' {
     // bwrap's mount profile and Seatbelt's deny-file-write* profile govern
     // every promised file effect by construction, so their passing probes
     // are always full enforcement; the Landlock launcher's probe report
@@ -572,7 +601,10 @@ export class LocalSandboxProvider extends SandboxProvider {
     // AppContainer-ACL boundaries.
     switch (runner) {
       case 'bwrap': {
-        const probe = this.internals.probeBwrap ?? (() => defaultProbeBwrap(this.probeTimeoutMs))
+        const probe = this.internals.probeBwrap ?? (() => {
+          const program = this.bwrapExec(policy)
+          return program !== undefined && defaultProbeBwrap(program, this.probeTimeoutMs)
+        })
         return probe() ? 'full' : 'unusable'
       }
       case 'landlock': {
@@ -597,9 +629,21 @@ export class LocalSandboxProvider extends SandboxProvider {
     return this.internals.landlockLauncher ?? landlockLauncherPath()
   }
 
-  /** The `sandbox-exec` executable to probe and exec (test hook over the system one). */
+  /**
+   * The `bwrap` executable to probe and exec (test hook over the installed one). Looked up for every policy, because a
+   * workspace opened later can hold a PATH entry that was outside all earlier ones.
+   */
+  private bwrapExec(policy: SandboxPolicy): string | undefined {
+    return this.internals.bwrapExec
+      ?? bwrapProgram(...bwrapLookup(policy))
+  }
+
+  /**
+   * The `sandbox-exec` executable to probe and exec (test hook over the system one). macOS ships it at this path on its
+   * read-only system volume, so a PATH lookup could only find a replacement.
+   */
   private seatbeltExec(): string {
-    return this.internals.seatbeltExec ?? 'sandbox-exec'
+    return this.internals.seatbeltExec ?? '/usr/bin/sandbox-exec'
   }
 
   /**
@@ -624,6 +668,16 @@ export class LocalSandboxProvider extends SandboxProvider {
     const registration = `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))}; register({ tsconfig: ${JSON.stringify(sourceConfig)} });`
     return [process.execPath, '--import', `data:text/javascript,${encodeURIComponent(registration)}`, sourceEntry]
   }
+}
+
+/** Failure detail for a `bwrap` that the lookup refuses. It allows only one that the user knows, since others may be planted. */
+const UNTRUSTED_BWRAP = 'bwrap is only inside the home directory, the start directory, the workspace or another writable root, '
+  + 'where a command could have put it. Install it with the system\'s package manager. If you installed it in the home directory '
+  + 'yourself, you can allow it by its absolute path in the sandbox-local option runnerCommand, with runnerFailureSignatures.'
+
+/** The untrusted directories and the writable roots of one policy, for the `bwrap` lookup. */
+function bwrapLookup(policy: SandboxPolicy): [directories: string[], writable: string[]] {
+  return [[process.cwd()], [policy.workspaceRoot, ...policy.additionalWritableRoots ?? []]]
 }
 
 export default LocalSandboxProvider

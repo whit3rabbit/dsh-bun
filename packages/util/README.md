@@ -33,6 +33,7 @@ Each package provides one primitive or one data set; open a package page for how
 | [`plugin-market-index/`](plugin-market-index/README.md) | Validates plugin market index format 1 and builds pinned install arguments |
 | [`official-bundles/`](official-bundles/README.md) | Lists the official bundle and plugin packages the installation ships, offers, installs on demand, retires, and the plugin manager protects or presents |
 | [`crypto/`](crypto/README.md) | Mints RFC 9562 v4 UUIDs from the cross-runtime `crypto.getRandomValues` primitive |
+| [`public-address/`](public-address/README.md) | Classifies IP addresses as public or local |
 | [`deque/`](deque/README.md) | Provides amortized constant-time queue operations with bounded vacant storage |
 | [`chunked-list/`](chunked-list/README.md) | Retains immutable list versions with bounded append copying and checkpoint validation |
 | [`values/`](values/README.md) | Validates, snapshots, compares, and freezes lossless JSON-compatible values |
@@ -42,6 +43,7 @@ Each package provides one primitive or one data set; open a package page for how
 | [`atomic-write/`](atomic-write/README.md) | Atomic file replacement and cross-process writer locking |
 | [`lazy-require/`](lazy-require/README.md) | Loads CommonJS-compatible Host dependencies on first use with caller-relative resolution |
 | [`native-command/`](native-command/README.md) | Runs host-native commands directly, never through a shell string |
+| [`trusted-path/`](trusted-path/README.md) | Finds programs on `PATH` without the entries that an opened repository can fill |
 | [`bwrap/`](bwrap/README.md) | Builds the Bubblewrap arguments and diagnostics that confine a Linux command's file writes to a sandbox policy |
 | [`file-operations/`](file-operations/README.md) | Applies the `FileSystem` file rules — version guards, staged publication, line endings and text checks — through one self-contained function over a machine's `node:fs` |
 | [`file-drag/`](file-drag/README.md) | Shared export filename helpers and native file drag transfer requests for Web and Desktop |
@@ -49,6 +51,8 @@ Each package provides one primitive or one data set; open a package page for how
 | [`workspace-path/`](workspace-path/README.md) | Provides browser-safe Workspace path and display helpers |
 | [`text-search/`](text-search/README.md) | Filters and ranks in-memory search lists: names fuzzily, longer text as substrings, in every language a value carries |
 | [`code-language/`](code-language/README.md) | Maps a filename suffix to the syntax-highlighting language that the Code preview, diff review, and the read card render |
+| [`text-detection/`](text-detection/README.md) | Decides whether file content is text or binary by Git's rule and decodes text as strict UTF-8 |
+| [`text-secrets/`](text-secrets/README.md) | Recognizes credentials in text by their published formats |
 | [`output-retention/`](output-retention/README.md) | Bounds model-facing output and reports exact omission metadata |
 | [`time/`](time/README.md) | Parses strict instants, local calendars, and caller-reported IANA zones, and holds a millisecond span |
 | [`timeout/`](timeout/README.md) | Deadline arithmetic, signal fusion, and timeout-versus-cancel classification |

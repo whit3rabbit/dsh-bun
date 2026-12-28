@@ -33,6 +33,7 @@ kind: "package-group"
 | [`plugin-market-index/`](plugin-market-index/README.zh.md) | 校验插件市场索引格式 1，并生成锁定版本的安装参数 |
 | [`official-bundles/`](official-bundles/README.zh.md) | 列出安装随附、提供、按需安装或已退役的官方组合包和插件包，以及插件管理器保护或展示的包 |
 | [`crypto/`](crypto/README.zh.md) | 基于跨运行时 `crypto.getRandomValues` 原语生成 RFC 9562 v4 UUID |
+| [`public-address/`](public-address/README.zh.md) | 将 IP 地址分类为公网或本地地址 |
 | [`deque/`](deque/README.zh.md) | 提供摊销常数时间的队列操作和有界空闲存储 |
 | [`chunked-list/`](chunked-list/README.zh.md) | 通过有界追加复制和检查点校验保留不可变列表版本 |
 | [`values/`](values/README.zh.md) | 校验、创建快照、比较和冻结无损 JSON 兼容值 |
@@ -42,6 +43,7 @@ kind: "package-group"
 | [`atomic-write/`](atomic-write/README.zh.md) | 原子文件替换与跨进程写锁 |
 | [`lazy-require/`](lazy-require/README.zh.md) | 在首次使用时按调用方位置加载兼容 CommonJS 的 Host 依赖 |
 | [`native-command/`](native-command/README.zh.md) | 直接运行宿主原生命令，绝不拼 shell 字符串 |
+| [`trusted-path/`](trusted-path/README.zh.md) | 在 `PATH` 上查找程序，并忽略已打开仓库可以填充的条目 |
 | [`bwrap/`](bwrap/README.zh.md) | 构建 Bubblewrap 参数与诊断，把 Linux 命令的文件写入限制在沙箱策略之内 |
 | [`file-operations/`](file-operations/README.zh.md) | 通过一个作用于某台机器 `node:fs` 的自包含函数，执行 `FileSystem` 的文件规则——版本守卫、暂存发布、换行风格与文本检查 |
 | [`file-drag/`](file-drag/README.zh.md) | Web 与 Desktop 共用的导出文件名辅助函数及原生文件拖放传递请求 |
@@ -49,6 +51,8 @@ kind: "package-group"
 | [`workspace-path/`](workspace-path/README.zh.md) | 提供浏览器安全的 Workspace 路径与显示辅助函数 |
 | [`text-search/`](text-search/README.zh.md) | 过滤内存搜索列表并排序：名称按模糊匹配，较长文本按子串匹配，覆盖值所带的每种语言 |
 | [`code-language/`](code-language/README.zh.md) | 把文件名后缀映射为 Code 预览、diff 审阅与 read 卡片所渲染的语法高亮语言 |
+| [`text-detection/`](text-detection/README.zh.md) | 按 Git 的规则判断文件内容是文本还是二进制，并把文本按严格 UTF-8 解码 |
+| [`text-secrets/`](text-secrets/README.zh.md) | 按公开格式识别文本中的凭据 |
 | [`output-retention/`](output-retention/README.zh.md) | 限制面向模型的输出并报告精确的省略元数据 |
 | [`time/`](time/README.zh.md) | 解析严格的时刻、本地日历与调用方所报的 IANA 时区，并持有毫秒精度的时间段 |
 | [`timeout/`](timeout/README.zh.md) | 截止时间运算、信号融合与超时和取消分类 |

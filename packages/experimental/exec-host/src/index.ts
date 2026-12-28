@@ -721,8 +721,12 @@ const MECHANISMS: { readonly [K in ExecHostChannelSecurity['kind']]: readonly Ex
  */
 function runPolicy(policy: SandboxExecutionPolicy | undefined): SandboxExecutionPolicy | undefined {
   if (policy === undefined) return undefined
-  const { mode, workspaceRoot, additionalWritableRoots } = policy
-  return { mode, workspaceRoot, ...additionalWritableRoots === undefined ? {} : { additionalWritableRoots } }
+  const { mode, workspaceRoot, additionalWritableRoots, network } = policy
+  return {
+    mode, workspaceRoot,
+    ...additionalWritableRoots === undefined ? {} : { additionalWritableRoots },
+    ...network === undefined ? {} : { network },
+  }
 }
 
 /**

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Panneau du navigateur",
+    "description": "Affiche le navigateur de l'agent dans la barre latérale et vous demande votre accord avant que l'agent n'ouvre un nouveau site."
+  }
+}

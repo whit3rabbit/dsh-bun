@@ -21,7 +21,6 @@ describe('runLoaderSmoke', () => {
       configPath,
       tsconfigPath,
       mode: 'src',
-      sourceImport: 'tsx/esm',
       env: { LOADER_SMOKE_MARKER: 'present' },
     })
     const output = JSON.parse(result.stdout) as {
@@ -37,7 +36,7 @@ describe('runLoaderSmoke', () => {
     expect(output).toMatchObject({
       configPath,
       args: [configPath],
-      execArgv: ['--import', import.meta.resolve('tsx/esm')],
+      execArgv: ['--no-env-file'],
       marker: 'present',
       input: '',
     })

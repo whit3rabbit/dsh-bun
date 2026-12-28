@@ -24,6 +24,8 @@ import { bwrapProfileArgs } from '@deepseek-ai/dsh-util-bwrap'
 import { landlockProfileArgs, seatbeltProfileArgs } from '../src/profiles.ts'
 
 const RO: SandboxPolicy = { mode: 'read-only', workspaceRoot: '/ws' }
+/** Stands in for the installed bwrap, which the test host may lack. */
+const BWRAP = '/usr/bin/bwrap'
 const WW: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: '/ws' }
 
 /** Every temp dir created by this file (fake launchers and runner entries), removed after each test. */
@@ -36,7 +38,7 @@ async function setup(config: Config = {}, internals: LocalSandboxProvider['inter
   const ctx = new Context()
   await ctx.plugin(LocalSandboxProvider, config)
   const sandbox = ctx.sandbox as LocalSandboxProvider
-  sandbox.internals = internals
+  sandbox.internals = { bwrapExec: BWRAP, ...internals }
   return { ctx, sandbox }
 }
 
@@ -158,12 +160,12 @@ describe('runnerCommand config', () => {
     const probeLandlock = vi.fn(() => 'unusable' as const)
     const probeSeatbelt = vi.fn(() => false)
     const { sandbox } = await setup({
-      runnerCommand: ['fake-runner', '--flag'],
+      runnerCommand: ['/fake-runner', '--flag'],
       runnerFailureSignatures: ['fake-runner: profile rejected'],
     }, { probeBwrap, probeLandlock, probeSeatbelt })
     const confined = await sandbox.confine(['bash', '-c', 'echo hi'], WW)
     expect(confined).toEqual({
-      argv: ['fake-runner', '--flag', ...bwrapProfileArgs(WW), '--', 'bash', '-c', 'echo hi'],
+      argv: ['/fake-runner', '--flag', ...bwrapProfileArgs(WW), '--', 'bash', '-c', 'echo hi'],
       enforcement: 'full',
       // An operator runner's kernel mechanism is unknown: both Linux
       // file-denial dialects, never bare EPERM.
@@ -183,8 +185,14 @@ describe('runnerCommand config', () => {
   })
 
   it('requires an operator-owned failure dialect for every configured runner', async () => {
-    await expect(setup({ runnerCommand: ['fake-runner'] })).rejects.toThrow(
+    await expect(setup({ runnerCommand: ['/fake-runner'] })).rejects.toThrow(
       'runnerCommand requires at least one runnerFailureSignatures entry',
+    )
+  })
+
+  it.each(['bwrap', './bwrap', 'bin/bwrap', ''])('rejects the runner %j, which a planted program could answer', async (program) => {
+    await expect(setup({ runnerCommand: [program, '--flag'], runnerFailureSignatures: ['bwrap: '] })).rejects.toThrow(
+      'runnerCommand must start with an absolute path',
     )
   })
 
@@ -197,7 +205,7 @@ describe('runnerCommand config', () => {
   it.each(['  ', 'fatal\ncontinued', 'fatal\rcontinued'])(
     'rejects an unusable configured-runner failure signature %j',
     async (signature) => {
-      await expect(setup({ runnerCommand: ['fake-runner'], runnerFailureSignatures: [signature] })).rejects.toThrow(
+      await expect(setup({ runnerCommand: ['/fake-runner'], runnerFailureSignatures: [signature] })).rejects.toThrow(
         'runnerFailureSignatures entries must be non-empty single-line strings',
       )
     },
@@ -211,7 +219,7 @@ describe('the platform chains', () => {
     const { sandbox } = await setup({}, { platform: 'linux', probeBwrap, probeLandlock })
     const confined = await sandbox.confine(['true'], RO)
     expect(confined).toEqual({
-      argv: ['bwrap', ...bwrapProfileArgs(RO), '--', 'true'],
+      argv: [BWRAP, ...bwrapProfileArgs(RO), '--', 'true'],
       enforcement: 'full',
       denialSignatures: ['read-only file system'],
       runnerFailureRules: [{ fatalSignatures: ['bwrap: '] }],
@@ -246,7 +254,7 @@ describe('the platform chains', () => {
     const { sandbox } = await setup({}, { platform: 'darwin', probeSeatbelt })
     const confined = await sandbox.confine(['bash', '-c', 'echo hi'], RO)
     expect(confined).toEqual({
-      argv: ['sandbox-exec', ...seatbeltProfileArgs(RO), '--', 'bash', '-c', 'echo hi'],
+      argv: ['/usr/bin/sandbox-exec', ...seatbeltProfileArgs(RO), '--', 'bash', '-c', 'echo hi'],
       enforcement: 'full',
       denialSignatures: ['operation not permitted'],
       runnerFailureRules: [{ fatalSignatures: ['sandbox-exec: '] }],
@@ -468,7 +476,7 @@ describe('the windows-acl probe (runner invocation contract)', () => {
     const probeWindowsAcl = vi.fn(() => false)
     const { sandbox } = await setup({}, { chain: ['windows-acl', 'bwrap'], probeWindowsAcl, probeBwrap: () => true })
     const confined = await sandbox.confine(['true'], RO)
-    expect(confined.argv[0]).toBe('bwrap')
+    expect(confined.argv[0]).toBe(BWRAP)
     expect(probeWindowsAcl).toHaveBeenCalledTimes(1)
   })
 
@@ -481,7 +489,7 @@ describe('the windows-acl probe (runner invocation contract)', () => {
     // unusable and the walk falls through to the injected bwrap verdict.
     const { sandbox } = await setup({}, { chain: ['windows-acl', 'bwrap'], probeBwrap: () => true })
     const confined = await sandbox.confine(['true'], RO)
-    expect(confined.argv[0]).toBe('bwrap')
+    expect(confined.argv[0]).toBe(BWRAP)
   }, 30_000)
 
   it('falls back to the runner source through tsx when the built entry is absent', async () => {
@@ -528,7 +536,7 @@ describe('the windows-acl probe (runner invocation contract)', () => {
     // override returning [] exercises the default probe's empty-argv guard.
     const { sandbox } = await setup({}, { chain: ['windows-acl', 'bwrap'], probeBwrap: () => true, windowsAclRunnerArgs: [] })
     const confined = await sandbox.confine(['true'], RO)
-    expect(confined.argv[0]).toBe('bwrap')
+    expect(confined.argv[0]).toBe(BWRAP)
   })
 
   it('re-runs a standalone Bun executable with the argument its entry reserves for the runner', async () => {
@@ -592,7 +600,7 @@ describe('backend description', () => {
   })
 
   it('reports no runner for an operator-supplied runnerCommand', async () => {
-    const { sandbox } = await setup({ runnerCommand: ['fake-runner'], runnerFailureSignatures: ['fake-runner failed'] }, { platform: 'linux', probeBwrap: () => true })
+    const { sandbox } = await setup({ runnerCommand: ['/fake-runner'], runnerFailureSignatures: ['fake-runner failed'] }, { platform: 'linux', probeBwrap: () => true })
     expect(await sandbox.describe()).toBeUndefined()
   })
 
@@ -607,5 +615,77 @@ describe('backend description', () => {
     const reason = new Error('cancel description')
     await expect(sandbox.describe(AbortSignal.abort(reason))).rejects.toBe(reason)
     expect(probeBwrap).not.toHaveBeenCalled()
+  })
+})
+
+describe('network and denyReadPaths', () => {
+  it('seatbelt emits network-none and file-read deny rules', () => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-sbpl-deny-')))
+    tempDirs.push(dir)
+    const profile = seatbeltProfileArgs({
+      mode: 'read-only',
+      workspaceRoot: '/ws',
+      network: 'none',
+      denyReadPaths: [dir],
+    })[1] as string
+    expect(profile).toBe(`${SEATBELT_RO_PROFILE} (deny network*) (allow network* (local unix)) (deny network-outbound (literal "/private/var/run/mDNSResponder")) (deny file-read* (subpath "${dir}"))`)
+  })
+
+  it('downgrades landlock enforcement to partial when network: none or denyReadPaths is set', async () => {
+    const launcher = fakeLauncher('landlock: fully enforced')
+    const { sandbox } = await setup({}, {
+      platform: 'linux',
+      probeBwrap: () => false,
+      probeLandlock: () => 'full',
+      landlockLauncher: launcher,
+    })
+    expect((await sandbox.confine(['true'], RO)).enforcement).toBe('full')
+    expect((await sandbox.confine(['true'], { ...RO, network: 'none' })).enforcement).toBe('partial')
+    expect((await sandbox.confine(['true'], { ...RO, denyReadPaths: ['/secret'] })).enforcement).toBe('partial')
+    await expect(sandbox.confine(['true'], { ...RO, denyReadPaths: ['relative'] })).rejects.toMatchObject({ code: 'SANDBOX_INVALID_ROOT' })
+  })
+
+  it('keeps full enforcement on bwrap and seatbelt with network: none and denyReadPaths', async () => {
+    const linux = await setup({}, { platform: 'linux', probeBwrap: () => true, probeLandlock: () => 'full' })
+    const bwrapConfined = await linux.sandbox.confine(['true'], { ...RO, network: 'none', denyReadPaths: ['/does/not/exist/secret'] })
+    expect(bwrapConfined.enforcement).toBe('full')
+    expect(bwrapConfined.argv).toContain('--unshare-net')
+
+    const darwin = await setup({}, { platform: 'darwin' })
+    const sbConfined = await darwin.sandbox.confine(['true'], { ...RO, network: 'none', denyReadPaths: ['/does/not/exist/secret'] })
+    expect(sbConfined.enforcement).toBe('full')
+    expect(sbConfined.argv[2]).toContain('(deny network*)')
+    expect(sbConfined.argv[2]).toContain('(deny file-read* (subpath "/does/not/exist/secret"))')
+  })
+
+  it.skipIf(process.platform !== 'darwin')('real macOS sandbox-exec denies reading denied paths while allowing other reads', () => {
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-sbpl-real-')))
+    tempDirs.push(base)
+    const secret = join(base, 'secret.txt')
+    const ok = join(base, 'ok.txt')
+    writeFileSync(secret, 'PRIVATE')
+    writeFileSync(ok, 'PUBLIC')
+    const [flag, profile] = seatbeltProfileArgs({
+      mode: 'read-only',
+      workspaceRoot: base,
+      network: 'none',
+      denyReadPaths: [secret],
+    })
+    const allowed = spawnSync('sandbox-exec', [flag as string, profile as string, '--', '/bin/cat', ok], { encoding: 'utf8' })
+    expect(allowed.status).toBe(0)
+    expect(allowed.stdout).toBe('PUBLIC')
+    const denied = spawnSync('sandbox-exec', [flag as string, profile as string, '--', '/bin/cat', secret], { encoding: 'utf8' })
+    expect(denied.status).not.toBe(0)
+    expect(denied.stderr).toContain('Operation not permitted')
+  })
+
+  it.skipIf(process.platform !== 'darwin')('real macOS sandbox-exec keeps network: none from reaching the name resolver', () => {
+    const connect = `const socket = require('node:net').connect('/private/var/run/mDNSResponder')
+socket.on('connect', () => { console.log('connected'); process.exit() }).on('error', error => { console.log(error.code) })`
+    const run = (network: 'inherit' | 'none') => spawnSync('sandbox-exec', [
+      ...seatbeltProfileArgs({ mode: 'read-only', workspaceRoot: '/ws', network }), '--', process.execPath, '-e', connect,
+    ], { encoding: 'utf8' }).stdout.trim()
+    expect(run('inherit')).toBe('connected')
+    expect(run('none')).toBe('EPERM')
   })
 })

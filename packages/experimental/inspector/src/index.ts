@@ -50,6 +50,9 @@ export interface InspectorService {
 
   /** Read and observe retained Host stall metadata through the authenticated source transport. */
   readonly stalls: StallProfileReader
+
+  /** Loopback port of the unauthenticated debugging endpoint. Code that opens addresses for a model must refuse it. */
+  readonly port: number
 }
 
 declare module '@deepseek-ai/cordis' {

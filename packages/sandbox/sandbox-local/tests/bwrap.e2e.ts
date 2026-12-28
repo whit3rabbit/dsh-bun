@@ -65,7 +65,7 @@ describe.skipIf(!bwrapUsable)('sandbox-local: real bwrap confinement', () => {
     const workdir = await tempDir(tmpdir())
     const sandbox = await provider()
     const confined = await sandbox.confine(['true'], { mode: 'read-only', workspaceRoot: workdir })
-    expect(confined.argv[0]).toBe('bwrap')
+    expect(confined.argv[0]).toMatch(/^\/.*\/bwrap$/)
     expect(confined.enforcement).toBe('full')
     expect(confined.denialSignatures).toEqual(['read-only file system'])
   })

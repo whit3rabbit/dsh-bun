@@ -26,6 +26,7 @@
     { "path": "../../client/connection/tsconfig.host.json" },
     { "path": "../../util/plugin-detail" },
     { "path": "../../util/atomic-write" },
-    { "path": "../../util/lazy-require" }
+    { "path": "../../util/lazy-require" },
+    { "path": "../../util/trusted-path" }
   ]
 }

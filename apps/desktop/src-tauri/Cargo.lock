@@ -684,8 +684,13 @@ dependencies = [
 
 [[package]]
 name = "dsh-desktop"
-version = "0.2.12"
+version = "0.2.16"
 dependencies = [
+ "block2",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-web-kit",
  "serde",
  "serde_json",
  "tauri",

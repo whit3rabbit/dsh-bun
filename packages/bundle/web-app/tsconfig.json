@@ -40,6 +40,9 @@
     },
     {
       "path": "../../subprocess/subprocess"
+    },
+    {
+      "path": "../../util/trusted-path"
     }
   ]
 }

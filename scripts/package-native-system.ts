@@ -3,6 +3,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { ensurePackageRootIndices } from '../packages/boot/app-boot/src/package-indices.ts'
+import { stageMacosCuaHelper } from './macos-cua-helper.ts'
 
 const [, targetPlatform = process.platform, targetArch = process.arch] = (process.env.BUN_TARGET ?? '').split('-')
 // Bun names the same system `windows` in a compile target and `win32` in an install filter.
@@ -41,6 +42,7 @@ if (platform !== 'win32') {
     ensurePackageRootIndices(join(staging, 'node_modules'))
     const helper = join(staging, 'node_modules/node-pty/prebuilds', `${platform}-${arch}`, 'spawn-helper')
     if (existsSync(helper)) chmodSync(helper, 0o755)
+    if (platform === 'darwin') stageMacosCuaHelper(join(staging, 'node_modules'), arch)
     for (const output of process.argv.slice(2)) {
       const destination = resolve(output, 'node_modules')
       mkdirSync(destination, { recursive: true })

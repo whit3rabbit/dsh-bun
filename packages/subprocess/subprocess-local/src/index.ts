@@ -17,6 +17,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type * as NodePty from 'node-pty'
 import type { IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
 import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
+import { trustedPath } from '@deepseek-ai/dsh-trusted-path'
 import { SubprocessRuntime, SubprocessError, SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
 import type {
   SubprocessHandle,
@@ -38,11 +39,13 @@ import {
   LinuxScopeNotStartedError,
   launchLinuxScope,
   linuxManagerListener,
+  linuxScopePrograms,
   prepareLinuxTerminalScope,
   probeLinuxNative,
   signalLinuxDirectProcess,
   systemdRunIdentity,
 } from './linux-scope.ts'
+import type { LinuxScopePrograms } from './linux-scope.ts'
 import { LinuxScopeSelector } from './linux-scope-selector.ts'
 import type { LinuxScopeDecision } from './linux-scope-selector.ts'
 import { launchWindowsJob, probeWindowsJob } from './windows-job.ts'
@@ -98,11 +101,13 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
    * host, so the selector reruns it only after an event invalidates the previous verdict.
    */
   private readonly linuxScope = new LinuxScopeSelector({
-    probe: () => probeLinuxNative(),
+    probe: () => probeLinuxNative(this.linuxPrograms),
     managerListener: () => linuxManagerListener(),
-    confirmManager: () => confirmLinuxManager(),
-    launcherIdentity: () => systemdRunIdentity(),
+    confirmManager: () => confirmLinuxManager(this.linuxPrograms),
+    launcherIdentity: () => systemdRunIdentity(this.linuxPrograms),
   })
+  /** Systemd programs of the launch in progress; selectContainmentMode sets them before the selector or launch reads them. */
+  private linuxPrograms: LinuxScopePrograms = linuxScopePrograms([])
   /** Scope decision of the launch in progress; selectContainmentMode sets it immediately before the launch reads it. */
   private linuxScopeDecision: Extract<LinuxScopeDecision, { kind: 'scope' }> | undefined
   /** Test hook for platform process inspection; production resolves lazily on terminal spawn. */
@@ -211,14 +216,21 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
     const extensions = process.platform === 'win32' && extname(command) === ''
       ? (environmentValue(env, 'PATHEXT') ?? '.COM;.EXE;.BAT;.CMD').split(';')
       : ['']
-    return path.split(delimiter).flatMap(directory =>
-      extensions.map(extension => resolve(process.cwd(), directory, command + extension)))
+    // A relative entry would select a program from the directory the host started in, whose contents are untrusted.
+    return path.split(delimiter).filter(directory => isAbsolute(directory)).flatMap(directory =>
+      extensions.map(extension => resolve(directory, command + extension)))
+  }
+
+  /** @inheritdoc */
+  // oxlint-disable-next-line typescript/require-await -- A remote provider answers this contract asynchronously.
+  override async trustedPathEnv(directories: readonly string[]): Promise<Readonly<Record<string, string>>> {
+    return { PATH: trustedPath(environmentValue(childEnv(), 'PATH') ?? '', [process.cwd(), ...directories]) }
   }
 
   spawn(spec: SubprocessSpawnSpec): SubprocessHandle {
     validateSubprocessSpec(spec)
     const env = targetEnvironment(spec)
-    const containmentMode = this.selectContainmentMode('ordinary')
+    const containmentMode = this.selectContainmentMode('ordinary', spec.cwd)
     let handle: LocalSubprocessHandle
     const internals: SpawnInternals = { ...this.internals, onSpillFailure: this.reportSpillFailure }
     if (containmentMode === 'fallback') {
@@ -228,7 +240,7 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
       const linuxScope = containmentMode === 'linux-scope' ? this.linuxScopeDecision : undefined
       const launch = linuxScope === undefined
         ? launchWindowsJob(spec, env)
-        : launchLinuxScope(spec, env, linuxScope.literalArgv)
+        : launchLinuxScope(spec, env, linuxScope.literalArgv, this.linuxPrograms)
       handle = bindManagedProcess(spec, launch, binding)
       if (linuxScope !== undefined) this.watchLinuxScopeStart(handle.done, linuxScope.generation)
     }
@@ -257,10 +269,12 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
 
   private selectContainmentMode(
     kind: 'ordinary' | 'terminal',
+    cwd: string,
   ): 'linux-scope' | 'windows-job' | 'fallback' {
     const platform = this.internals.platform ?? process.platform
     let fallbackReason: string | undefined
     if (platform === 'linux') {
+      this.linuxPrograms = linuxScopePrograms([process.cwd(), cwd])
       const decision = this.linuxScope.select()
       const probe = decision.probe === undefined ? '' : `, probed after ${decision.probe}`
       this.ctx.logger.debug(`linux native containment: ${decision.kind} (${decision.reason}${probe})`)
@@ -315,7 +329,7 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
     }
     spec.signal?.throwIfAborted()
     const inspector = this.terminalInspector ?? createProcessInspector()
-    const containmentMode = this.selectContainmentMode('terminal')
+    const containmentMode = this.selectContainmentMode('terminal', spec.cwd)
     const env = targetEnvironment(spec)
     const platform = this.internals.platform ?? process.platform
     const activity = prepareShellActivity(spec, env, platform)
@@ -338,7 +352,9 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
     try {
       scope = linuxScope === undefined
         ? undefined
-        : prepareLinuxTerminalScope(launch, { ...activity?.env ?? env, PWD: spec.cwd, TERM: spec.terminalType }, linuxScope.literalArgv)
+        : prepareLinuxTerminalScope(
+          launch, { ...activity?.env ?? env, PWD: spec.cwd, TERM: spec.terminalType }, linuxScope.literalArgv, this.linuxPrograms,
+        )
       if (scope !== undefined) { options.cwd = scope.cwd; options.env = scope.env }
       terminal = loadPty().spawn(
         scope?.command ?? file,

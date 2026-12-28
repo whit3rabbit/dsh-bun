@@ -15,3 +15,5 @@ An adapter-local symlink may expose a cross-profile prompt or schema sidecar onl
 Workspace seeds stay scenario-local. A scenario that mutates the workspace sets `workspace.final: true` and commits the complete result under `workspace.expected/`; use only the ignored `.empty` marker for an empty result. Record and refresh do not rewrite this independent oracle. Model prose and tool-result text do not prove the external effect.
 
 `pnpm run test:snapshot` replays without writes. Recording and refresh use the explicit snapshot scripts, and every resulting JSONL, prompt, schema, protocol, UI, and workspace diff is reviewed before commit.
+
+On this fork the CLI runs from source under Bun ([launcher](../packages/test-support/loader-smoke/README.md#source-or-built-mode)). Run `bun run build:client` first, then `bunx vitest run --config vitest.snapshot.config.ts snapshots/session`; add `-t <name>` for one case. CI does not run these tests and some fail on `master`: compare failures by test name with the base, and never refresh a recording to hide one.

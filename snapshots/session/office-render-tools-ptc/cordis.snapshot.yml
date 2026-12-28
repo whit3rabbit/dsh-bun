@@ -21,7 +21,7 @@
   name: '@deepseek-ai/dsh-sandbox-local'
   config:
     runnerCommand:
-      - bash
+      - /bin/bash
       - -c
       - while [ "$1" != "--" ]; do shift; done; shift; exec "$@"
       - passthrough-runner
@@ -81,8 +81,6 @@
 
 - id: ptc-runtime
   config:
-    # Recorded programs are async function bodies.
-    executionMode: per-call
     launch:
       kind: node-script
       executable: !!js process.cwd() + '/office-ptc-node'

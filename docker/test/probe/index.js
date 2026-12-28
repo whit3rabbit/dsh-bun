@@ -36,6 +36,16 @@ export function apply(ctx) {
       const confined = await ctx.sandbox.confine(['/bin/sh', '-c', script], { mode: 'workspace-write', workspaceRoot: '/workspace' })
       const output = await shell([...confined.argv])
       expect(output.includes('wrote-inside') && output.includes('denied-outside'), output)
+      const restricted = await ctx.sandbox.confine(['/bin/sh', '-c', 'echo ok'], {
+        mode: 'workspace-write',
+        workspaceRoot: '/workspace',
+        network: 'none',
+        denyReadPaths: ['/home/dsh/.ssh'],
+      })
+      const restrictedOutput = await shell([...restricted.argv])
+      expect(restrictedOutput.includes('ok'), restrictedOutput)
+      const backend = await ctx.sandbox.describe()
+      console.log(`PROBE sandbox-runner ${backend ? `${backend.runner} (${backend.enforcement})` : 'unknown'}`)
     },
     ...process.env.DSH_IMAGE_PATCH && {
       async browserTools() {

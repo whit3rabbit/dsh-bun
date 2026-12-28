@@ -113,13 +113,14 @@ The earlier Windows x64 results came from the DSH 0.2.1-alpha.4 checkout with Bu
 Run this from the project directory. The container can write to that directory.
 
 ```sh
-docker run -d --name dsh -p 127.0.0.1:3080:3080 \
+docker run -it --rm --name dsh -p 127.0.0.1:3080:3080 \
   -v dsh-home:/home/dsh -v "$PWD:/workspace" \
   followthewhit3rabbit/dsh-bun:latest
-docker logs dsh
 ```
 
-Open the login URL from the logs and keep it private. It changes on restart. The named volume keeps your sessions, settings and credentials. Use a separate volume for each edition.
+Open the login URL that it prints and keep it private. It changes on restart. The named volume keeps your sessions, settings and credentials. Use a separate volume for each edition.
+
+**On a Mac, Docker Desktop needs [two more options](docker/#on-a-mac)**, or the agent's shell commands cannot use your project.
 
 | Edition | Web UI | With Chromium and Playwright |
 | --- | --- | --- |
@@ -143,6 +144,14 @@ Tauri v2 opens the Web UI in a native window and manages the local Bun server. T
 | Linux x64 | `.AppImage`, `.deb` or `.rpm` |
 
 macOS and Windows may warn about unsigned installers. Verify the release and edition before opening the file.
+
+Another product can use the window with its own engine and settings. Each release has the window alone as `dsh-desktop-<target>`. Start it with `--launch <file> [arguments...]`, or put the file in a macOS app as `Contents/Resources/launch.json`:
+
+```json
+{ "command": ["/path/to/program", "argument"], "env": { "PATH": "/usr/bin:/bin" }, "title": "My product" }
+```
+
+The window adds the arguments, then `--no-open --port <number>`, runs the program in the current directory, and opens the address after `dsh web: ` in its output. The number depends on the title, so that the page keeps its stored data. It is 0 when that port is taken. Only `command` is required. The program must end when its standard input closes.
 
 <a id="run-from-source"></a>
 

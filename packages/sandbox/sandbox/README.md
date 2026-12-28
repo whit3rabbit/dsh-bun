@@ -59,7 +59,7 @@ The mode names the file effects a command may perform; enforcement completeness 
 | `workspace-write` | Allows writes under the workspace root, additional roots where supported, and a backend-defined temp area |
 | `danger-full-access` | Bypasses confinement; the consumer spawns its original argv |
 
-Enforcement is reported per call: `full` means the backend governs every promised file effect, while `partial` means an active backend or older kernel ABI governs only a subset — the Windows ACL rung and older Landlock ABIs are the current partial cases, so a consumer that requires the absolute boundary can reject or surface them.
+Enforcement is reported per call: `full` means the backend governs every promised effect, while `partial` means an active backend or older kernel ABI governs only a subset — the Windows ACL rung, older Landlock ABIs, and policies carrying `network: 'none'` or `denyReadPaths` on Landlock or Windows ACL are the current partial cases, so a consumer that requires the absolute boundary can reject or surface them. Optional `network: 'none'` blocks outbound networking on Linux `bwrap` (`--unshare-net`) and macOS Seatbelt (`(deny network*) (allow network* (local unix))`). Optional `denyReadPaths` hides sensitive absolute paths behind read-only empty tmpfs or `/dev/null` binds on `bwrap` and `(deny file-read* ...)` on Seatbelt; relative paths and NUL bytes raise `SANDBOX_INVALID_ROOT` on every backend.
 
 ### Describing the selected backend
 
@@ -113,7 +113,7 @@ An execution host's daemon is one JavaScript file copied to another machine. It 
 
 ### The run policy of another machine
 
-`remoteSandboxPolicy(policy, directory, defaultDirectory)` derives the policy an execution host's run carries. The mode travels unchanged, because the target machine must enforce the same file effects, or refuse a command it cannot confine. The workspace root becomes the call's directory on that machine, or the machine's default directory when the call names none and the mode confines. `additionalWritableRoots` and `sessionId` stay here: the target has no corresponding directories or session state, and granting either there would widen the run to paths the caller never named. A composition that mounts no policy, and a `danger-full-access` call that names no directory, send no policy at all.
+`remoteSandboxPolicy(policy, directory, defaultDirectory)` derives the policy an execution host's run carries. The mode and optional `network` travel unchanged, because the target machine must enforce the same effects, or refuse a command it cannot confine. The workspace root becomes the call's directory on that machine, or the machine's default directory when the call names none and the mode confines. `additionalWritableRoots`, `denyReadPaths`, and `sessionId` stay here: the target has no corresponding paths or session state, and forwarding them there would widen or hide unrelated paths. A composition that mounts no policy, and a `danger-full-access` call that names no directory, send no policy at all.
 
 </details>
 
@@ -176,7 +176,7 @@ Append-only; escalation text follows the retained prefix and does not invalidate
 
 These limits define when the seam is a poor fit or needs special operational care. They are current package constraints, not a general sandbox comparison or a task backlog.
 
-- **File effects are the whole policy vocabulary** — the seam expresses no network, process, syscall, device, or credential restrictions.
+- **Limited non-file isolation** — `network: 'none'` and `denyReadPaths` are enforced on macOS Seatbelt and Linux `bwrap` only (Landlock and Windows ACL report `enforcement: 'partial'`); syscall, device, and resource limits remain outside the vocabulary.
 - **Same-world confinement only** — containers, microVMs, and remote execution require replacing capability implementations rather than adding a provider here.
 - **Denial reporting is a stderr dialect** — the seam returns backend signatures instead of a typed runtime denial channel, so consumers that need classification infer it from the child process's output.
 - **Runner diagnostics are in-band** — exit status plus stderr evidence cannot prove which process wrote a matching line, so a confined child that deliberately mimics its runner can cause a false availability or diagnostic attribution; this cannot bypass confinement, and an out-of-band runner-status channel is deferred.

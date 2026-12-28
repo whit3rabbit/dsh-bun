@@ -27,6 +27,8 @@ export const policySchema = z.object({
   workspaceRoot: remotePath,
   additionalWritableRoots: z.array(remotePath).optional(),
   sessionId: z.string().optional(),
+  network: z.enum(['inherit', 'none']).optional(),
+  denyReadPaths: z.array(remotePath).optional(),
 }).strict()
 /** Complete directory entries. */
 export const entriesSchema = z.array(z.object({ name: z.string(), type: z.enum(['file', 'directory', 'other']), target: targetSchema, version: z.string().optional(), size: z.number().nonnegative().optional() }).strict())

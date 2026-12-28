@@ -115,13 +115,14 @@ Windows 版 `.exe` 内含沙箱所需的 `koffi` 库，运行时会将其解压�
 在项目目录中运行以下命令。容器可以写入该目录。
 
 ```sh
-docker run -d --name dsh -p 127.0.0.1:3080:3080 \
+docker run -it --rm --name dsh -p 127.0.0.1:3080:3080 \
   -v dsh-home:/home/dsh -v "$PWD:/workspace" \
   followthewhit3rabbit/dsh-bun:latest
-docker logs dsh
 ```
 
-打开日志中的登录网址并妥善保管。每次重启后网址都会变化。命名卷会保留会话、设置和凭据。两个版本应使用不同的卷。
+打开终端中显示的登录网址并妥善保管。每次重启后网址都会变化。命名卷会保留会话、设置和凭据。两个版本应使用不同的卷。
+
+**在 Mac 上，Docker Desktop 需要[另外两个选项](docker/#on-a-mac)**，否则代理的 shell 命令无法访问你的项目。
 
 | 版本 | Web 界面 | 含 Chromium 和 Playwright |
 | --- | --- | --- |
@@ -145,6 +146,14 @@ Tauri v2 在原生窗口中打开 Web 界面，并管理本地 Bun 服务器。�
 | Linux x64 | `.AppImage`、`.deb` 或 `.rpm` |
 
 macOS 和 Windows 可能会提示安装包未签名。打开前请确认发行来源和版本。
+
+其他产品可以将此窗口与自己的引擎和设置一起使用。每个发行版都单独提供该窗口，文件名为 `dsh-desktop-<target>`。使用 `--launch <file> [arguments...]` 启动它，或将该文件放入 macOS 应用，路径为 `Contents/Resources/launch.json`：
+
+```json
+{ "command": ["/path/to/program", "argument"], "env": { "PATH": "/usr/bin:/bin" }, "title": "My product" }
+```
+
+窗口会依次附加这些参数和 `--no-open --port <number>`，在当前目录中运行该程序，并打开其输出中 `dsh web: ` 之后的地址。端口号由标题决定，使页面能保留其存储的数据；该端口被占用时为 0。只有 `command` 是必填项。标准输入关闭时，该程序必须结束。
 
 <a id="run-from-source"></a>
 

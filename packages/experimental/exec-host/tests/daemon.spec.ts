@@ -779,6 +779,9 @@ describe('execution host sandbox', () => {
       ...request, ...shipped(roots.toString(), []),
       sandbox: { mode: 'workspace-write', workspaceRoot: directory, additionalWritableRoots: [directory] },
     })).resolves.toEqual([directory])
+    await expect(peer.request('run', {
+      ...request, sandbox: { mode: 'workspace-write', workspaceRoot: directory, network: 'some' },
+    })).rejects.toThrow(/network/)
   })
 
   it.skipIf(!bwrapUsable)('runs a confined command wrapped, reporting its denial and its enforcement', async () => {
