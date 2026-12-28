@@ -921,6 +921,7 @@ export const BUILTIN_MODULES = {
   '@deepseek-ai/dsh-tools': () => require('../../../packages/core/tools/src/index.ts'),
   '@deepseek-ai/dsh-tools/pipeline': () => require('../../../packages/core/tools/src/pipeline.ts'),
   '@deepseek-ai/dsh-tools/types': () => require('../../../packages/core/tools/src/types.ts'),
+  '@deepseek-ai/dsh-trusted-path': () => require('../../../packages/util/trusted-path/src/index.ts'),
   '@deepseek-ai/dsh-typert-loader': () => require('../../../packages/typert/loader/src/index.ts'),
   '@deepseek-ai/dsh-typert-protocol': () => require('../../../packages/typert/protocol/src/index.ts'),
   '@deepseek-ai/dsh-typert-protocol/remote-info': () => require('../../../packages/typert/protocol/src/remote-info.ts'),
