@@ -21,9 +21,25 @@ describe('system Documents directory', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
-  it.each(['', '\r\n', '/home/a\n'])('rejects an unavailable XDG directory %j', async (stdout) => {
+  it.each(['', '\r\n', '/home/a\n'])('uses the home directory when XDG has no Documents directory: %j', async (stdout) => {
     const run: NativeCommandRunner = async () => ({ stdout, stderr: '' })
     await expect(defaultWorkspaceDirectory(undefined, new AbortController().signal, { platform: 'linux', home: '/home/a', run }))
+      .resolves.toBe('/home/a/deepseek-harness/default-workspace')
+  })
+
+  it('uses the home directory on Linux without xdg-user-dir, but not after a cancellation', async () => {
+    const controller = new AbortController()
+    const missing: NativeCommandRunner = async () => { throw new Error('Executable not found in $PATH: "xdg-user-dir"') }
+    await expect(defaultWorkspaceDirectory(undefined, controller.signal, { platform: 'linux', home: '/home/a', run: missing }))
+      .resolves.toBe('/home/a/deepseek-harness/default-workspace')
+    const cancelled: NativeCommandRunner = async () => { controller.abort(); throw new Error('killed') }
+    await expect(defaultWorkspaceDirectory(undefined, controller.signal, { platform: 'linux', home: '/home/a', run: cancelled }))
+      .rejects.toThrow('aborted')
+  })
+
+  it('rejects an empty Documents directory on macOS', async () => {
+    const run: NativeCommandRunner = async () => ({ stdout: '\n', stderr: '' })
+    await expect(defaultWorkspaceDirectory(undefined, new AbortController().signal, { platform: 'darwin', home: '/Users/a', run }))
       .rejects.toThrow('unavailable')
   })
 
