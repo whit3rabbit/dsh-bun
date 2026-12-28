@@ -36,6 +36,8 @@ export interface TerminalSpawnRequest {
   name?: string
   /** Optional initial working directory interpreted by the backend. */
   cwd?: string
+  /** Ordinary variables for the session's shell; the backend's own variables win over them. */
+  env?: Readonly<Record<string, string>>
 }
 
 /** Fully identified request handed from the registry to a backend. */
