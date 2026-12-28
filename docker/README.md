@@ -22,7 +22,7 @@ Ctrl+C stops it, and the same command starts it again. To run it in the backgrou
 
 ### On a Mac
 
-With Docker Desktop, add two options. Without them, the agent's shell commands get "Permission denied" for everything in `/workspace`:
+With Docker Desktop, add two options to the plain images. Without them, the agent's shell commands get "Permission denied" for everything in `/workspace`:
 
 ```sh
 docker run -it --rm --name dsh --security-opt seccomp=unconfined --security-opt systempaths=unconfined \
@@ -30,6 +30,8 @@ docker run -it --rm --name dsh --security-opt seccomp=unconfined --security-opt 
 ```
 
 Landlock does not work on the folders that Docker Desktop shares from a Mac, and these options let `dsh` use [`bwrap`](#full-bubblewrap-bwrap-in-docker) instead. Without them, only a project in a Docker volume works.
+
+**Do not add them to a `browser` image unless you open only trusted pages.** Chromium runs there without its own sandbox, and `seccomp=unconfined` lets a web page that breaks out of it make more system calls. Keep the project in a Docker volume instead, which needs neither option: replace `"$PWD:/workspace"` with `dsh-project:/workspace` and clone the project in the container.
 
 ### Data and arguments
 
@@ -96,11 +98,11 @@ The image needs no special permissions: it runs as user 1000, without capabiliti
 - **Volumes:** mount one at `/home/dsh` and one at `/workspace`, and set `fsGroup: 1000` so that the user can write to them.
 - **`kubectl port-forward`** reaches only `localhost` in the pod. Set `args: ["--host", "127.0.0.1"]` for it. Leave that out if you use a Service, and set `DSH_PUBLIC_URL` and `DSH_TRUSTED_HOSTS` instead.
 
-If neither Landlock nor `bwrap` can run, `dsh` still starts, but refuses the agent's shell commands. If you cannot change the container's permissions, set `DSH_PERMISSION_MODE=danger-full-access`. This also works on a Mac, instead of the two options. **The agent then runs commands without a sandbox and without asking**, and can change everything that the container's user can, its settings and API keys included. Mount only what it may damage.
+If neither Landlock nor `bwrap` can run, `dsh` still starts, but refuses the agent's shell commands. If you cannot change the container's permissions, set `DSH_PERMISSION_MODE=danger-full-access`. This also works on a Mac, instead of the two options, and keeps Docker's seccomp profile. **The agent then runs commands without a sandbox and without asking**, and can change everything that the container's user can, its settings and API keys included. Mount only what it may damage.
 
 ### Browser images
 
-Avoid `--security-opt seccomp=unconfined` on the `browser` image unless you browse only trusted pages: Chromium runs with `--no-sandbox` there, so relaxing seccomp widens the syscall surface available to web page renderers. Prefer Docker's default seccomp + Landlock on `browser` images (and keep `--cap-drop=ALL --security-opt no-new-privileges:true` on both variants).
+Avoid `--security-opt seccomp=unconfined` on the `browser` image unless you browse only trusted pages: Chromium runs with `--no-sandbox` there, so relaxing seccomp widens the syscall surface available to web page renderers. Prefer Docker's default seccomp + Landlock on `browser` images (and keep `--cap-drop=ALL --security-opt no-new-privileges:true` on both variants). On a Mac, that needs [a project in a Docker volume](#on-a-mac).
 
 Chromium runs without its own sandbox, because Docker's default seccomp profile blocks the namespaces it needs. A page that breaks out of Chromium could read the files of the container's user, including saved credentials. Use the plain tags when you do not need a browser. All sessions share one browser.
 
