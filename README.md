@@ -171,7 +171,7 @@ The port keeps the [Cordis kernel and plugin interfaces](docs/architecture.md). 
 | --- | --- |
 | Workspaces | Bun workspaces and `bun.lock` replace pnpm for the fork build. Package exports point Bun to TypeScript sources. |
 | Workers and loading | `Bun.Transpiler` handles TypeScript in the PTC runtime. Boot skips Node loader hooks on Bun’s virtual paths. Hot reload replaces plugins through `require.cache`, which on Bun also holds ES modules. |
-| [Web server](packages/host/webserver/src/index.ts) | Elysia handles HTTP through `ctx.webServer`. Socket upgrades keep the interface used by the RPC gateway, terminals and hot reload. |
+| [Web server](packages/host/webserver/src/index.ts) | Bun runs the upstream server, which listens through `node:http`, so plugins, the RPC gateway, terminals and hot reload keep their interfaces. An Elysia instance is attached, but no package in this repository adds routes to it. |
 | [Compiled CLI](scripts/compile-binary.ts) | The CLI and desktop sidecar use ESM bytecode. They embed the Web UI, built-in plugins and TypeRT manifests. Automatic loading of local `bunfig.toml` and `.env*` is off. |
 | RPC | The gateway handles JavaScriptCore method signatures. Never add `--minify` to binary builds. RPC binding reads parameter names from function source. |
 | [Plugin installs](packages/boot/plugin-manager) | `BUN_BE_BUN=1` runs Bun’s package manager from the executable. Both `--trim` and `--aot` remove that capability. Registry selection uses `--registry`. |
@@ -184,7 +184,7 @@ The port keeps the [Cordis kernel and plugin interfaces](docs/architecture.md). 
 | --- | --- |
 | `bun run lint` | Generate TypeRT sources, then run `bun lint --no-script`. Use `bun run lint:fix` to apply fixes. |
 | `bun run check:types` | Run `bun check` on host and client sources. New diagnostics above the per-file baseline fail the check. |
-| `bun run test:boot` | Start Cordis and Elysia and test the login token and authenticated page. |
+| `bun run test:boot` | Start Cordis and the web server, then test the login token and authenticated page. |
 | `bun run test:plugins` | Refresh the [plugin compatibility report](https://github.com/whit3rabbit/dsh-bun/blob/master/docs/PLUGIN_COMPATIBILITY.md). |
 | `bun run benchmark` | Measure the local build after `build:binary`. |
 

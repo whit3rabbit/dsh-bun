@@ -23,7 +23,7 @@ Vitest runs on Node, so code in `packages/` checks for Bun at run time and keeps
 | `Bun.gc` | Collects startup garbage 1.5 seconds after the web server starts | [web server](packages/host/webserver/src/index.ts) |
 | `BUN_BE_BUN=1` | Runs the Bun package manager inside the executable to install plugins | [operations.ts](packages/boot/plugin-manager/src/operations.ts) |
 
-The web server listens through `node:http`, not `Bun.serve`. Elysia is mounted for routes added to `ctx.webServer.elysia`, but no package in this repository adds one, so requests skip it.
+The web server listens through `node:http`, not `Bun.serve`. An Elysia instance is attached as `ctx.webServer.elysia`, but no package in this repository adds a route to it, so requests skip it. A route added there would run without the login check that `ctx.webServer` routes get, and would not receive the request body.
 
 ### Build and checks
 

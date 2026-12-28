@@ -173,7 +173,7 @@ bun run build:binary
 | --- | --- |
 | 工作区 | 分支构建用 Bun 工作区和 `bun.lock` 取代 pnpm。包导出将 Bun 指向 TypeScript 源码。 |
 | 工作线程与加载 | PTC 运行时用 `Bun.Transpiler` 处理 TypeScript。启动时会跳过 Bun 虚拟路径上的 Node 加载钩子。热重载通过 `require.cache` 替换插件；在 Bun 上，它也包含 ES 模块。 |
-| [Web 服务器](packages/host/webserver/src/index.ts) | Elysia 通过 `ctx.webServer` 处理 HTTP。套接字升级保留 RPC 网关、终端和热重载使用的接口。 |
+| [Web 服务器](packages/host/webserver/src/index.ts) | Bun 运行上游服务器，该服务器通过 `node:http` 监听，因此插件、RPC 网关、终端和热重载的接口保持不变。服务器附带一个 Elysia 实例，但本仓库中没有软件包向其添加路由。 |
 | [编译后的 CLI](scripts/compile-binary.ts) | CLI 和桌面辅助进程使用 ESM 字节码，内嵌 Web 界面、内置插件和 TypeRT 清单。默认不自动加载本地 `bunfig.toml` 和 `.env*`。 |
 | RPC | 网关可解析 JavaScriptCore 的方法签名。构建可执行文件时禁止添加 `--minify`，因为 RPC 绑定需要读取函数源码中的参数名。 |
 | [插件安装](packages/boot/plugin-manager) | `BUN_BE_BUN=1` 让可执行文件运行 Bun 包管理器。`--trim` 和 `--aot` 均会移除该功能。用 `--registry` 选择注册表。 |
@@ -186,7 +186,7 @@ bun run build:binary
 | --- | --- |
 | `bun run lint` | 先生成 TypeRT 源码，再运行 `bun lint --no-script`。可用 `bun run lint:fix` 应用修复。 |
 | `bun run check:types` | 对主机和客户端源码运行 `bun check`。诊断数量超过各文件基线时检查失败。 |
-| `bun run test:boot` | 启动 Cordis 和 Elysia，测试登录令牌和验证后的页面。 |
+| `bun run test:boot` | 启动 Cordis 和 Web 服务器，然后测试登录令牌和验证后的页面。 |
 | `bun run test:plugins` | 更新[插件兼容性报告](https://github.com/whit3rabbit/dsh-bun/blob/master/docs/PLUGIN_COMPATIBILITY.md)。 |
 | `bun run benchmark` | 在 `build:binary` 后测量本地构建。 |
 
