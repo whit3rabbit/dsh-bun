@@ -11,7 +11,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包让用户浏览分组或扁平的 Session 列表、为新 Session 选择 Workspace，并通过添加、编辑（名称和目录）、重排序、搜索、fork、归档和删除 Workspace 来管理 Workspace 与 Session。客户端插件通过 slot 列表扩展 Session 行菜单及其悬停按钮。待处理交互显示为警告点，subagent 与 side 来源的 Session 保持隐藏。处于空闲状态且未归档、其 Session 有活动定时任务的 Session 行会显示时钟标记，其悬浮卡片会列出这些任务。规范化后仍有差异的路径会保留为独立 Workspace。添加 Workspace 或目录需要组合目录选择器。
+本包让用户浏览分组或扁平的 Session 列表、为新 Session 选择 Workspace，并通过添加、编辑（名称和目录）、重排序、搜索、fork、归档和删除 Workspace 来管理 Workspace 与 Session。客户端插件通过 slot 列表扩展 Session 行菜单及其悬停按钮。待处理交互显示为警告点。Fork 和 subagent 嵌套在其来源 Session 之下；side 来源的 Session 保持隐藏。处于空闲状态且未归档、其 Session 有活动定时任务的 Session 行会显示时钟标记，其悬浮卡片会列出这些任务。规范化后仍有差异的路径会保留为独立 Workspace。添加 Workspace 或目录需要组合目录选择器。
 
 ## 目录
 
@@ -265,7 +265,9 @@ Workspace 与 Session 行高均为 32px，共用 16px 前置单元和 6px 标签
 
 Workspace 基线就绪后，浏览器持久化的展开状态和 Session 顺序记录只保留当前 Workspace id、Ungrouped 和单列表记账。`WorkspaceView.sessionIds` 提供真实 Workspace 的成员关系，而不提供 Session 显示顺序。视图操作接收完整记账顺序，而不是筛选后的行。尚无 Session 摘要的新成员会等待摘要，已保存的位置则在摘要暂时缺失时保留。归档显隐仅在派生行时应用。置顶和拖拽写入完整顺序，普通派生不执行写入。当前选中的空白 Session 仍是一次显式位置写入；Workspace 重连时同样如此，此时保留其他已保存成员，直到基线确定成员关系。侧边栏收成窄栏或搜索替代列表主体时，排序仍保持挂载。最近更新从当前摘要派生，不读取已保存位置；时间相同时按 Session id 稳定排序。
 
-侧边栏隐藏持久化摘要中带有 `origin: 'subagent'` 或 `origin: 'side'` 的行。主视图显示这类 Session 时，选中的行是沿 `parentId` 经过 subagent 创建者和侧栏来源到达的最近一个被列出的祖先。可见普通行的共享 ongoing loading 来自其已加载 parent 目录中正在运行的直接 child，绝不来自摘要谱系。Child 活动状态使用最新 UI status，尚无该状态时使用 Session 摘要。
+[嵌套规则](src/client/nesting.ts)在所有布局中将普通 fork 置于其 `parentId` 之下，将 subagent 置于其创建者之下。Fork 按列表顺序在前，subagent 按最近更新在后。已置顶的 fork，以及来源未在同一分组中显示的 fork，保留在顶层；侧边对话或已回退 Session 的 fork 置于代表该来源的行之下。按最近更新排序时，来源按其最新的嵌套 fork 排位。有嵌套行的来源在前置单元显示箭头，其状态标记移到标题之后。箭头可隐藏嵌套行并持久化该选择，此时该行显示被隐藏行中最紧急的状态。每个来源显示五个嵌套行，另加正在工作、需要处理或正在查看的行；其余通过“展开其余”列出。只有顶层行可以重排序。Subagent 行采用其创建者目录中的名称，不提供重命名、置顶或归档。
+
+侧边栏隐藏持久化摘要中带有 `origin: 'side'` 的行。主视图显示没有对应行的 Session 时，选中的行是沿 `parentId` 经过 subagent 创建者和侧栏来源到达的最近一个被列出的祖先；折叠的行代表它隐藏的 Session。可见普通行的共享 ongoing loading 来自其已加载 parent 目录中正在运行的直接 child，绝不来自摘要谱系。Child 活动状态使用最新 UI status，尚无该状态时使用 Session 摘要。
 
 行动画由 [AnimatedRows](../ui-primitives/src/client/AnimatedRows.tsx) 负责。它仅在 React 提交改变行成员或顺序时读取更新前后的位置，并使用浏览器原生位移与透明度动画。被移除的行以不可交互的副本在列表旁经过裁剪的覆盖层中淡出，不会延迟 React 卸载，也不会扩大滚动范围。初始加载、拖拽提交、展开其余会话和视图选项变化直接完成。动画组件不使用布局观察器或轮询，也不会因仅内容更新或滚动而测量位置。
 

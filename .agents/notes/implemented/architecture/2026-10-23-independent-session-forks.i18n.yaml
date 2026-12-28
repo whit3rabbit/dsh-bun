@@ -2,21 +2,21 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-10-23-independent-session-forks.md
-/agent-note-ordinary-forks-have-no-durable-creator-relationship:
-  en: 543a84d51e8aea24
-  zh: 24aeec7c3cdf5900
-/agent-note-ordinary-forks-have-no-durable-creator-relationship/problem:
+/agent-note-ordinary-forks-name-their-source-but-are-not-its-children:
+  en: 5f318b866247fade
+  zh: 6a1fd2485f8d5ac7
+/agent-note-ordinary-forks-name-their-source-but-are-not-its-children/problem:
   en: d2edaafdd83e5974
   zh: 57ce9ad368c404c2
-/agent-note-ordinary-forks-have-no-durable-creator-relationship/decision:
-  en: ab0abd9a85056513
-  zh: 500f56c4b291dd03
-/agent-note-ordinary-forks-have-no-durable-creator-relationship/compatibility:
+/agent-note-ordinary-forks-name-their-source-but-are-not-its-children/decision:
+  en: 091047f36074eb17
+  zh: 0176967aa5cfee42
+/agent-note-ordinary-forks-name-their-source-but-are-not-its-children/compatibility:
   en: 8393e8526f927134
   zh: c957cbde9dc6712d
-/agent-note-ordinary-forks-have-no-durable-creator-relationship/alternatives-considered:
-  en: 748aa21283186e02
-  zh: 51d3b0207b250784
-/agent-note-ordinary-forks-have-no-durable-creator-relationship/consequences:
-  en: cbc5d493a91410d0
-  zh: 76a18fb092cf699d
+/agent-note-ordinary-forks-name-their-source-but-are-not-its-children/alternatives-considered:
+  en: cabe05c0cf5d49fe
+  zh: 25a56c6e954ebeec
+/agent-note-ordinary-forks-name-their-source-but-are-not-its-children/consequences:
+  en: 564db57ed80b2971
+  zh: d375705cae254dbd

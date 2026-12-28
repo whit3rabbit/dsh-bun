@@ -380,7 +380,7 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     ).toBeDefined()
     const child = scaffold.ctx.agents.list().find(agent =>
       !existing.has(agent.id))!
-    expect(child.session.header.parentSession).toBeUndefined()
+    expect(child.session.header.parentSession).toBe(SEED_ID)
     expect(child.inbox.nextTurn).toEqual([])
     expect(child.session.snapshotEvents().some(event => event.type === 'agent/inbox/spliced'
       && event.data.inserted.some(message => message.content.some(part =>
@@ -414,7 +414,7 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
       () => scaffold.ctx.agents.list().filter(agent => !beforeNested.has(agent.id)).length,
       { timeout: 15_000 },
     ).toBe(1)
-    expect(scaffold.ctx.agents.list().find(agent => !beforeNested.has(agent.id))!.session.header.parentSession).toBeUndefined()
+    expect(scaffold.ctx.agents.list().find(agent => !beforeNested.has(agent.id))!.session.header.parentSession).toBe(child.id)
     await expect.poll(
       () => page.locator('[role="treeitem"]').count(),
       { timeout: 10_000 },
@@ -453,7 +453,7 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     const existing = new Set(scaffold.ctx.agents.list().map(agent => agent.id))
     await page.getByRole('menuitem', { name: 'Fork session', exact: true }).click()
     await expect.poll(() => scaffold.ctx.agents.list().some(agent => !existing.has(agent.id))).toBe(true)
-    expect(scaffold.ctx.agents.list().find(agent => !existing.has(agent.id))!.session.header.parentSession).toBeUndefined()
+    expect(scaffold.ctx.agents.list().find(agent => !existing.has(agent.id))!.session.header.parentSession).toBe(id)
     expect(scaffold.ctx.agents.get(id)).toBeUndefined()
     expect(await row.getAttribute('aria-selected')).not.toBe('true')
   })

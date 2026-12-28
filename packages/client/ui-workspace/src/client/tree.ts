@@ -14,6 +14,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { foldText, TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { listedWorkingDirectory, workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
+import { sessionNester } from './nesting.ts'
 
 /** Group key for Sessions outside every Workspace. */
 export const UNGROUPED_KEY = ''
@@ -54,7 +55,7 @@ export function currentRowSessionId(list: SessionListState): SessionId | undefin
   return session?.id
 }
 
-/** One top-level session row in a group or the flat list. */
+/** One session row in a group or the flat list, with the rows nested beneath it. */
 export interface SessionNode {
   id: SessionId
   /** Stored title, or empty; the renderer localizes blank and unnamed row labels. */
@@ -77,6 +78,10 @@ export interface SessionNode {
   updatedAt: number
   /** Workspace root the Session works in; absent when the Host reports none or an empty path. */
   cwd?: string
+  /** A subagent, which is listed only beneath its creator; absent on every other row. */
+  subagent?: true
+  /** Forks and then subagents of this Session; absent when it has none to show. */
+  children?: readonly SessionNode[]
 }
 
 /** Session order selected by the Workspace browser. */
@@ -97,7 +102,7 @@ export interface GroupNode {
   expanded: boolean
   /** The group contains the selected session (active folder tint; supplied here so the renderer never scans). */
   containsCurrent: boolean
-  /** Visible session rows (empty while the group is folded). */
+  /** Visible top-level session rows (empty while the group is folded). */
   sessions: readonly SessionNode[]
 }
 
@@ -232,8 +237,8 @@ export type ArchivedFilter = 'default' | 'show' | 'only'
 
 /**
  * Ordinary sessions are visible; among blank sessions, only the current one
- * is visible. Subagent children use their parent header catalog, and side
- * conversations open from their source Session's right Sidebar; archived
+ * is visible. Subagents are no members of a list: they nest beneath their
+ * creator (see `sessionNester`). Side conversations open from their source Session's right Sidebar; archived
  * sessions follow the archived filter, while their accounting slots remain
  * either way so unarchiving restores position.
  */
@@ -298,7 +303,7 @@ function sessionTitle(session: SessionSummary): string {
   return session.blank ? '' : (session.title?.trim() ?? '')
 }
 
-/** Build one group without projecting session lineage into presentation. */
+/** Build one group from its members; nesting them is the derivation's last step. */
 function buildGroup(
   key: string,
   workspaceId: WorkspaceId | undefined,
@@ -396,6 +401,15 @@ function runningChildCount(list: SessionListState, parentId: SessionId, statuses
   ) ?? 0
 }
 
+/** A subagent is named as in its creator's catalog; its own title repeats the conversation it was forked from. */
+function subagentTitle(s: SessionSummary, list: SessionListState): string {
+  const entry = s.parentId === undefined
+    ? undefined
+    : list.projectionsBySession[s.parentId]?.values.subagentCatalog?.find(child => child.id === s.id)
+  const name = entry !== undefined && 'name' in entry ? entry.name : undefined
+  return entry?.label?.trim() || name || sessionTitle(s)
+}
+
 function sessionNode(
   s: SessionSummary,
   list: SessionListState,
@@ -409,8 +423,9 @@ function sessionNode(
   const root = listedWorkingDirectory(list, s.id)
   return {
     id: s.id,
-    title: sessionTitle(s),
-    blank: s.blank,
+    title: s.origin === 'subagent' ? subagentTitle(s, list) : sessionTitle(s),
+    // A subagent that has not started yet is no New Session placeholder.
+    blank: s.blank && s.origin !== 'subagent',
     running: status?.running ?? s.running,
     runningSubagentCount: runningChildCount(list, s.id, statuses),
     completed: status?.completionUnread === true,
@@ -420,11 +435,12 @@ function sessionNode(
     updatedAt: s.updatedAt,
     ...(root === undefined || root === '' ? {} : { cwd: root }),
     ...(pendingInteraction === undefined ? {} : { pendingInteraction }),
+    ...(s.origin === 'subagent' ? { subagent: true } : {}),
   }
 }
 
 /**
- * Derive the workspace browser groups with every session as a top-level row.
+ * Derive the workspace browser groups with forks and subagents nested beneath their source.
  *
  * Every group shows, except that the archived-only filter drops groups
  * without visible members; sessions populate under expanded groups with
@@ -453,6 +469,7 @@ export function deriveGroups(
   const currentGroup = current === undefined
     ? undefined
     : owningGroupKey(workspaces, current)
+  const nest = sessionNester(list, rowState, session => sessionNode(session, list, statuses, pinned, archived))
   const groups: GroupNode[] = []
   for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder)) {
     const expanded = expandedGroups.has(g.key)
@@ -465,10 +482,7 @@ export function deriveGroups(
       sessionCount: g.sessions.length,
       expanded,
       containsCurrent: g.key === currentGroup,
-      sessions: expanded
-        ? sectionMembers(g.sessions, pinned, archived)
-          .map(session => sessionNode(session, list, statuses, pinned, archived))
-        : [],
+      sessions: expanded ? nest(sectionMembers(g.sessions, pinned, archived)) : [],
     })
   }
   return groups
@@ -510,7 +524,7 @@ export function visibleSessionIds(
  * @param sessionIds - complete account members in the selected order, including hidden archives.
  * @param rowState - registry-global pin and archive sets plus the archived filter.
  * @param statuses - unified UI status by Session.
- * @returns flat rows in sectioned order with current status indicators.
+ * @returns top-level rows in sectioned order with nested rows and current status indicators.
  */
 export function deriveFlat(
   list: SessionListState,
@@ -527,8 +541,8 @@ export function deriveFlat(
       ? [session]
       : []
   })
-  return sectionMembers(members, pinned, archived)
-    .map(session => sessionNode(session, list, statuses, pinned, archived))
+  const nest = sessionNester(list, rowState, session => sessionNode(session, list, statuses, pinned, archived))
+  return nest(sectionMembers(members, pinned, archived))
 }
 
 /** Display label of each Session's Workspace: its first Workspace's title, else its cwd label. */

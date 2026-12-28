@@ -41,15 +41,19 @@ export function registerSessionMenus(ctx: Context, actions: Actions): void {
     ctx.remoteAccess.source('session', target.sessionId, action).getSnapshot()
   const archived = (target: ContextMenuTargetMap['session']): boolean =>
     ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(target.sessionId)
+  // A subagent is listed and named through its creator: it has no list position to pin or archive, and
+  // renaming its Session would not change the name its row shows.
+  const subagent = (target: ContextMenuTargetMap['session']): boolean =>
+    ctx.sessions.list.getSnapshot().byId[target.sessionId]?.origin === 'subagent'
   register('pin', 100, ['workspace/pinSession', 'workspace/unpinSession'], (target) => {
     const pinned = ctx.workspaces.list.getSnapshot().pinnedSessionIds.includes(target.sessionId)
-    if (archived(target) || !allowed(target, pinned ? 'workspace/unpinSession' : 'workspace/pinSession')) return []
+    if (archived(target) || subagent(target) || !allowed(target, pinned ? 'workspace/unpinSession' : 'workspace/pinSession')) return []
     return [{
       id: 'pin', label: t(pinned ? 'menu.unpinSession' : 'menu.pinSession'), icon: { key: pinned ? 'workspace.unpin' : 'workspace.pin' },
       run: () => { (pinned ? actions.unpinSession : actions.pinSession)(target.sessionId) },
     }]
   })
-  register('rename', 200, ['session/rename'], target => allowed(target, 'session/rename') ? [{
+  register('rename', 200, ['session/rename'], target => !subagent(target) && allowed(target, 'session/rename') ? [{
     id: 'rename', label: t('rename'), icon: { key: 'workspace.rename' }, commandId: 'session.rename' as ShortcutCommandId,
     run: () => { actions.requestSessionRename(target.sessionId, target.displayTitle) },
   }] : [])
@@ -80,7 +84,7 @@ export function registerSessionMenus(ctx: Context, actions: Actions): void {
   }), 'ui-workspace: header id menu')
   register('archive', 600, ['workspace/archiveSession', 'workspace/unarchiveSession'], (target) => {
     const restoring = archived(target)
-    if (!allowed(target, restoring ? 'workspace/unarchiveSession' : 'workspace/archiveSession')) return []
+    if (subagent(target) || !allowed(target, restoring ? 'workspace/unarchiveSession' : 'workspace/archiveSession')) return []
     return [{
       id: 'archive', label: t(restoring ? 'menu.unarchiveSession' : 'menu.archiveSession'),
       icon: { key: restoring ? 'workspace.unarchive' : 'workspace.archive' }, separatorBefore: true, afterContent: true,

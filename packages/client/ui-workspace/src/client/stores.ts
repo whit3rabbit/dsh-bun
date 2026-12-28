@@ -28,6 +28,8 @@ type WorkspaceViewState = {
   sessionOrderByAccount: Record<string, string[]>
   /** Archived-row visibility; omitted in pre-filter v5 snapshots and read as 'default'. */
   archivedFilter?: ArchivedFilter
+  /** Sessions whose nested rows are hidden; omitted in earlier v5 snapshots and read as none. */
+  collapsedSessions?: string[]
 }
 
 type SessionOrderSource = {
@@ -73,6 +75,8 @@ type WorkspaceViewActions = {
     source: SessionOrderSource,
   ) => void
   setArchivedFilter: (draft: WorkspaceViewState, filter: ArchivedFilter) => void
+  setSessionsCollapsed: (draft: WorkspaceViewState, sessionIds: readonly string[], collapsed: boolean) => void
+  retainCollapsedSessions: (draft: WorkspaceViewState, sessionIds: readonly string[]) => void
 }
 
 /** Copy read-only projections into the persisted mutable store representation. */
@@ -94,6 +98,7 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
       groupExpansion: {},
       sessionOrderByAccount: {},
       archivedFilter: 'default',
+      collapsedSessions: [],
     }),
     persist: 'dsh.workspace.view.v5',
     actions: {
@@ -144,6 +149,14 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
         }
       },
       setArchivedFilter: (d, filter: ArchivedFilter) => { d.archivedFilter = filter },
+      setSessionsCollapsed: (d, sessionIds, collapsed) => {
+        const others = (d.collapsedSessions ?? []).filter(id => !sessionIds.includes(id))
+        d.collapsedSessions = collapsed ? [...others, ...sessionIds] : others
+      },
+      retainCollapsedSessions: (d, sessionIds) => {
+        const listed = new Set(sessionIds)
+        d.collapsedSessions = (d.collapsedSessions ?? []).filter(id => listed.has(id))
+      },
     },
   })
 }
