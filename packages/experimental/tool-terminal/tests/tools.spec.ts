@@ -14,10 +14,9 @@ import { renderToolsSdk } from '@deepseek-ai/dsh-tool-registry-ptc'
 import type { ToolSdkSchema } from '@deepseek-ai/dsh-tool-registry-ptc/src/ts-types.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import TerminalSessionService, { type TerminalSessionId } from '@deepseek-ai/dsh-terminal'
-import type { TerminalBackend, TerminalBackendSession, TerminalBackendSpawnSpec, TerminalSendOperation, TerminalSendRead, TerminalSendRequest, TerminalSessionStatus, TerminalSignal } from '@deepseek-ai/dsh-terminal'
+import type { TerminalBackend, TerminalBackendSession, TerminalSendOperation, TerminalSendRead, TerminalSendRequest, TerminalSessionStatus, TerminalSignal } from '@deepseek-ai/dsh-terminal'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
-import * as ShellEnv from '@deepseek-ai/dsh-shell-env'
 import * as ToolPty from '@deepseek-ai/dsh-tool-terminal'
 import { sendSource } from '../src/background.ts'
 
@@ -100,17 +99,15 @@ class StubSession implements TerminalBackendSession {
 
 function stubBackend() {
   const sessions: StubSession[] = []
-  const specs: TerminalBackendSpawnSpec[] = []
   const backend: TerminalBackend = {
     type: 'stub',
-    async spawn(spec) {
-      specs.push(spec)
+    async spawn() {
       const session = new StubSession()
       sessions.push(session)
       return session
     },
   }
-  return { backend, sessions, specs }
+  return { backend, sessions }
 }
 
 async function setup(jobs: boolean, config: ToolPty.Config = {}) {
@@ -176,31 +173,6 @@ describe('tool-terminal foreground API', () => {
     const reopened = await call(ctx, 'terminal_open', { type: 'stub' }, agent)
     expect(reopened).toMatchObject({ isError: false })
     expect(reopened).not.toHaveProperty('value.control')
-  })
-
-  it('opens each session with the variables contributed at that moment', async () => {
-    const { ctx, agent, stub } = await setup(false)
-    await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    expect(stub.specs[0]).not.toHaveProperty('env')
-
-    await ctx.plugin(ShellEnv)
-    await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    expect(stub.specs[1]).not.toHaveProperty('env')
-
-    let value = 'first'
-    const dispose = ctx.shellEnv.registerVariables({
-      name: 'proxy',
-      variables: { HTTPS_PROXY: { description: 'Test proxy.' } },
-      resolve: exec => ({ HTTPS_PROXY: `${value}:${exec.agent?.id}` }),
-    })
-    await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    value = 'second'
-    await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    dispose()
-    await call(ctx, 'terminal_open', { type: 'stub' }, agent)
-    expect(stub.specs.slice(2).map(spec => spec.env)).toEqual([
-      { HTTPS_PROXY: `first:${agent.id}` }, { HTTPS_PROXY: `second:${agent.id}` }, undefined,
-    ])
   })
 
   it('registers exactly six schemas and drives the full owner-scoped lifecycle', async () => {

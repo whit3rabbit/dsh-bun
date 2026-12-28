@@ -3,7 +3,6 @@
  * @module @deepseek-ai/dsh-tool-bash-persistent
  */
 
-import type {} from '@deepseek-ai/dsh-shell-env'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
@@ -14,7 +13,6 @@ import { TerminalError } from '@deepseek-ai/dsh-terminal'
 import type { TerminalReadResult, TerminalSessionId } from '@deepseek-ai/dsh-terminal'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
-import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 
 // TODO: Replace the file-search advice; arbitrary command output need not come from a searchable file.
 const TRUNCATED_MESSAGE = '<response clipped><NOTE>To save on context only part of this file has been shown to you. You should retry this tool after you have searched inside the file with `grep -n` in order to find the line numbers of what you are looking for.</NOTE>'
@@ -55,7 +53,7 @@ interface CapturedOutput {
 }
 
 interface PersistentShells {
-  get(owner: Agent, exec: ToolExecution, signal: AbortSignal): Promise<TerminalSessionId>
+  get(owner: Agent, signal: AbortSignal): Promise<TerminalSessionId>
   reset(owner: Agent, reason: string): Promise<void>
 }
 
@@ -251,19 +249,16 @@ function persistentShells(ctx: Context, config: ResolvedConfig): PersistentShell
     if (id !== undefined) await close(owner, id, reason)
   }
 
-  const get = (owner: Agent, exec: ToolExecution, signal: AbortSignal): Promise<TerminalSessionId> => {
+  const get = (owner: Agent, signal: AbortSignal): Promise<TerminalSessionId> => {
     const existing = pending.get(owner)
     if (existing !== undefined) return existing
     const combinedSignal = AbortSignal.any([signal, lifecycle.signal])
     const creation = (async () => {
       try {
         const cwd = await ctx.workingDirectory.ensure(owner, combinedSignal)
-        // The shell keeps these for its whole life, so later changes reach only a new shell.
-        const env = ctx.get('shellEnv')?.collectVariables(exec)
         const spawned = await ctx.terminals.spawn(owner, {
           type: config.backendType,
           cwd,
-          ...env !== undefined ? { env } : {},
         }, combinedSignal)
         live.set(owner, spawned.sessionId)
         if (!ownerCleanupInstalled.has(owner)) {
@@ -309,15 +304,15 @@ async function executeCommand(
   owner: Agent,
   command: string,
   config: ResolvedConfig,
-  exec: ToolExecution,
+  upstream: AbortSignal,
 ): Promise<string> {
-  using commandDeadline = deadline(exec.signal, config.timeoutMs, TIMEOUT_CODE)
+  using commandDeadline = deadline(upstream, config.timeoutMs, TIMEOUT_CODE)
   let id: TerminalSessionId
   try {
-    id = await shells.get(owner, exec, commandDeadline.signal)
+    id = await shells.get(owner, commandDeadline.signal)
   } catch (error: unknown) {
     // Initialization owns rollback; only this caller's cancellation becomes ABORTED.
-    if (exec.signal.aborted && error === exec.signal.reason) return ''
+    if (upstream.aborted && error === upstream.reason) return ''
     throw error
   }
   const marker = markers()
@@ -439,7 +434,7 @@ function registerPersistentBash(ctx: Context, config: ResolvedConfig): void {
       if (owner === undefined) throw new ToolContextUnavailableError('bash requires an owning agent session')
       return serialized(owner, async () => {
         if (exec.signal.aborted) return '' // ToolRuntime publishes ABORTED after settlement.
-        return executeCommand(ctx, shells, owner, args.command, config, exec)
+        return executeCommand(ctx, shells, owner, args.command, config, exec.signal)
       })
     },
     presentCall: args => ({ card: 'terminal', title: args.command }),
