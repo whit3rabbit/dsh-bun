@@ -14,12 +14,12 @@
 /deepseek-harness-for-bun/benchmarks:
   en: 66b07a5809ebd8c5
   zh: 75d878e9d3b612f4
+/deepseek-harness-for-bun/benchmarks/macos-27-2-1-dsh-0-4-0-rc-1-bun-1-5-0:
+  en: d4f1602cbae09dfe
+  zh: 3e15800c5de704a3
 /deepseek-harness-for-bun/benchmarks/windows-11-dsh-0-3-0-rc-5-bun-1-5-0:
-  en: 7f2ff25d6d66c2f6
-  zh: 278e72e398e9f2ee
-/deepseek-harness-for-bun/benchmarks/macos-27-2-dsh-0-3-0-rc-4-bun-1-5-0:
-  en: 1c356e87ed241ae8
-  zh: 4eb534f1d99dc566
+  en: 5029f0729ac9c97a
+  zh: 3518334dd4fe16a5
 /deepseek-harness-for-bun/docker:
   en: 3bafbdb0733685fa
   zh: 80fa70d57dcec4d8
