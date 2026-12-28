@@ -45,6 +45,7 @@ export async function defaultWorkspaceDirectory(
   let directory = documentsDirectory
   if (directory === undefined) {
     const run = internals.run ?? runNativeCommand
+    const home = internals.home ?? homedir()
     let stdout: string
     switch (platform) {
       case 'darwin':
@@ -61,15 +62,22 @@ export async function defaultWorkspaceDirectory(
         ], signal, 'hidden'))
         break
       case 'linux':
-        ({ stdout } = await run('xdg-user-dir', ['DOCUMENTS'], signal, 'hidden'))
+        try {
+          ({ stdout } = await run('xdg-user-dir', ['DOCUMENTS'], signal, 'hidden'))
+        } catch {
+          // Servers and minimal installations often lack the program. Like XDG itself, fall back to the home directory.
+          signal.throwIfAborted()
+          stdout = home
+        }
         break
       default:
         throw new Error(`system Documents directory is unavailable on ${platform}`)
     }
     directory = stdout.replace(/[\r\n]+$/, '')
-    // XDG reports the home directory when this user directory is disabled.
-    if (directory === '' || (platform === 'linux' && paths.normalize(directory) === (internals.home ?? homedir()))) {
-      throw new Error('system Documents directory is unavailable')
+    if (directory === '') {
+      // XDG reports the home directory when this user directory is disabled, so an empty answer means the same.
+      if (platform !== 'linux') throw new Error('system Documents directory is unavailable')
+      directory = home
     }
   }
   directory = validateDocumentsDirectory(directory, platform)
