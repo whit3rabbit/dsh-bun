@@ -115,13 +115,12 @@ Windows 版 `.exe` 内含沙箱所需的 `koffi` 库，运行时会将其解压�
 在项目目录中运行以下命令。容器可以写入该目录。
 
 ```sh
-docker run -d --name dsh -p 127.0.0.1:3080:3080 \
+docker run -it --rm --name dsh -p 127.0.0.1:3080:3080 \
   -v dsh-home:/home/dsh -v "$PWD:/workspace" \
   followthewhit3rabbit/dsh-bun:latest
-docker logs dsh
 ```
 
-打开日志中的登录网址并妥善保管。每次重启后网址都会变化。命名卷会保留会话、设置和凭据。两个版本应使用不同的卷。
+打开终端中显示的登录网址并妥善保管。**在 Mac 上，Docker Desktop 需要[另外两个选项](docker/README.md#on-a-mac)**，否则代理的 shell 命令无法访问你的项目。每次重启后网址都会变化。命名卷会保留会话、设置和凭据。两个版本应使用不同的卷。
 
 | 版本 | Web 界面 | 含 Chromium 和 Playwright |
 | --- | --- | --- |
