@@ -6,7 +6,8 @@ import type { ImageMediaType } from '@deepseek-ai/dsh-attachment'
 import { encodeFirstWithinLimit, encodingLadder, isExhaustedEncoding } from './encoding.ts'
 import { detectImage, encodedAlphaIsCompatible } from './image.ts'
 import type { DetectedImage } from './image.ts'
-import { requireSharp } from './sharp.ts'
+import type { requireSharp } from './sharp.ts'
+import { bunEncodingLadder, loadSharp } from './bun-image.ts'
 
 /** Deployment-resolved policy for the persisted normalized attachment. */
 export interface NormalizationPolicy {
@@ -114,11 +115,13 @@ export async function normalizeImage(
   if (canPassThroughNormalization(detected, data.byteLength, policy)) {
     return { data, mediaType: detected.mediaType, width: detected.width, height: detected.height }
   }
-  const sharp = requireSharp()
+  const sharp = loadSharp()
   try {
     const { width, height } = initialDimensions(detected, policy)
     const encoded = await encodeFirstWithinLimit(
-      encodingLadder(preparedPipeline(sharp, data, width, height), detected.hasAlpha),
+      sharp === undefined
+        ? bunEncodingLadder(data, { width, height }, detected.hasAlpha)
+        : encodingLadder(preparedPipeline(sharp, data, width, height), detected.hasAlpha),
       policy.maxBytes,
     )
     const chosen = isExhaustedEncoding(encoded) ? encoded.smallest : encoded

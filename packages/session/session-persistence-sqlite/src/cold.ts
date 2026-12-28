@@ -2,9 +2,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { link, open, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { setImmediate } from 'node:timers/promises'
 import { promisify } from 'node:util'
-import { constants, zstdCompress, zstdDecompress } from 'node:zlib'
+import { constants, createZstdCompress, zstdDecompress } from 'node:zlib'
 import { z } from 'zod'
 import { KNOWN_SESSION_EVENT_TYPES, SESSION_FORMAT_VERSION, SessionLogOffset as logOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -22,7 +23,8 @@ export const EVENT_CODEC_COLD = 254
 const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
 const MAX_COMPRESSED_BYTES = MAX_ARCHIVE_BYTES + 1024 * 1024
 const DECODE_YIELD_EVENTS = 256
-const compress = promisify(zstdCompress)
+/** Plaintext handed to the compressor at once: each write costs a thread-pool round trip, and one event is often under 1 KiB. */
+const COMPRESS_BATCH_BYTES = 256 * 1024
 const decompress = promisify(zstdDecompress)
 const archiveHeader = z.object({ id: z.unknown(), version: z.number().int(), inheritedEventCount: z.unknown().optional() }).loose()
 
@@ -40,7 +42,8 @@ export interface ColdSnapshot {
   readonly events: (SessionFormatEvent & SessionEvent)[]
 }
 
-/** Publish a synced archive before the database can refer to it.
+/** Publish a synced archive before the database can refer to it. Compression and writing run while the history is
+ * read, so memory use does not grow with the Session.
  * @param directory - the already durable archive directory.
  * @param header - the Session header to encode.
  * @param inheritedCount - the exact fork prefix length stored in the header.
@@ -53,28 +56,44 @@ export async function archiveSession(directory: string, header: SessionHeader, i
   history: AsyncIterable<SessionEvent>, eventCount: number, signal: AbortSignal): Promise<ColdArchive | undefined> {
   const storedHeader = materializeHeader(header, inheritedCount)
   const first = Buffer.from(`${JSON.stringify({ ...storedHeader, ...storedHeader.isSeeded ? { inheritedEventCount: inheritedCount } : {} })}\n`, 'utf8')
-  const chunks = [first]
   let bytes = first.length, count = 0
-  for await (const event of history) {
-    signal.throwIfAborted()
-    const chunk = Buffer.from(`${JSON.stringify(event)}\n`, 'utf8')
-    bytes += chunk.length
-    if (bytes > MAX_ARCHIVE_BYTES) return undefined
-    chunks.push(chunk)
-    count++
+  async function* plaintext(): AsyncGenerator<Buffer> {
+    let batch = [first], batched = first.length
+    for await (const event of history) {
+      signal.throwIfAborted()
+      const line = Buffer.from(`${JSON.stringify(event)}\n`, 'utf8')
+      bytes += line.length
+      if (bytes > MAX_ARCHIVE_BYTES) return
+      batch.push(line)
+      batched += line.length
+      count++
+      if (batched < COMPRESS_BATCH_BYTES) continue
+      yield Buffer.concat(batch, batched)
+      batch = []
+      batched = 0
+    }
+    if (batched > 0) yield Buffer.concat(batch, batched)
   }
-  if (count !== eventCount) return undefined
-  const text = Buffer.concat(chunks, bytes)
-  chunks.length = 0
-  const compressed = await compress(text, { params: {
-    [constants.ZSTD_c_compressionLevel]: 12, [constants.ZSTD_c_checksumFlag]: 1,
-  } })
-  signal.throwIfAborted()
+  const hash = createHash('sha256')
+  let compressedBytes = 0
   const archive = randomUUID(), destination = join(directory, `${archive}.jsonl.zst`)
   const staging = join(directory, `${archive}.tmp`)
   const file = await open(staging, 'wx', 0o600)
   try {
-    try { await file.writeFile(compressed); await file.sync() } finally { await file.close() }
+    try {
+      await pipeline(plaintext(), createZstdCompress({ params: {
+        [constants.ZSTD_c_compressionLevel]: 12, [constants.ZSTD_c_checksumFlag]: 1,
+      } }), async (compressed: AsyncIterable<Buffer>) => {
+        for await (const chunk of compressed) {
+          hash.update(chunk)
+          compressedBytes += chunk.length
+          await file.writeFile(chunk)
+        }
+      })
+      if (bytes > MAX_ARCHIVE_BYTES || count !== eventCount) return undefined
+      signal.throwIfAborted()
+      await file.sync()
+    } finally { await file.close() }
     /* v8 ignore start -- Windows uses write-through MoveFileExW instead of link and directory fsync. */
     if (process.platform === 'win32') await publishNewFileWin32(staging, destination)
     /* v8 ignore stop */
@@ -91,7 +110,7 @@ export async function archiveSession(directory: string, header: SessionHeader, i
     }
     /* v8 ignore stop */
   } finally { await rm(staging, { force: true }) }
-  return { archive, sha256: createHash('sha256').update(compressed).digest('hex'), bytes: compressed.length }
+  return { archive, sha256: hash.digest('hex'), bytes: compressedBytes }
 }
 
 /** Verify and decode the complete archive. A recoverable JSONL suffix is not allowed here.

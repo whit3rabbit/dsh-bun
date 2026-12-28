@@ -14,7 +14,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix, resolve } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Win32Error } from '@deepseek-ai/dsh-win32-process'
 import type {
   CurrentTokenProcessBindings,
@@ -414,6 +414,9 @@ describe('runner launch inputs', () => {
   })
 
   it('resolves Windows executables with target-cwd and PATH search semantics', () => {
+    // The default runner environment is this process, where a launcher can have set this variable.
+    vi.stubEnv('NoDefaultCurrentDirectoryInExePath', undefined)
+    onTestFinished(() => { vi.unstubAllEnvs() })
     const probed: string[] = []
     const exists = (candidate: string): boolean => {
       probed.push(candidate)

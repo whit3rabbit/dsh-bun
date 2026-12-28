@@ -382,9 +382,11 @@ async function writeResponse(res: ServerResponse, response: Response, head: bool
     await body?.cancel()
     return
   }
-  // Send the status and headers before the first body chunk arrives. The Web
-  // Worker tunnel has no socket and sends them with the first chunk.
-  if ((res as { socket?: unknown }).socket !== undefined) res.flushHeaders()
+  // Send the status and headers of a stream before its first chunk arrives. A
+  // response of declared length is a finite file or document: its headers leave
+  // with the first chunk, which saves a packet. The Web Worker tunnel has no
+  // socket and always sends them with the first chunk.
+  if ((res as { socket?: unknown }).socket !== undefined && !response.headers.has('content-length')) res.flushHeaders()
   const reader = body.getReader()
   const cancel = (): void => {
     // A rejected cancel means the body already failed; the pending read rejects with the same error.
@@ -651,24 +653,26 @@ export class WebServer extends Service {
         await dispatchResponder(route)
         return
       }
-      try {
-        const fullUrl = new URL(req.url ?? '/', this.getOriginSafe())
-        const elysiaReq = new Request(fullUrl.href, {
-          method: req.method ?? 'GET',
-          headers: req.headers as Record<string, string>,
-        })
-        const elysiaRes = await this.elysia.handle(elysiaReq)
-        if (elysiaRes.status !== 404) {
-          res.writeHead(elysiaRes.status, Object.fromEntries(elysiaRes.headers.entries()))
-          if (elysiaRes.body) {
-            const buf = Buffer.from(await elysiaRes.arrayBuffer())
-            res.end(buf)
-          } else {
-            res.end()
+      if (this.elysia.routes.length > 0) {
+        try {
+          const fullUrl = new URL(req.url ?? '/', this.getOriginSafe())
+          const elysiaReq = new Request(fullUrl.href, {
+            method: req.method ?? 'GET',
+            headers: req.headers as Record<string, string>,
+          })
+          const elysiaRes = await this.elysia.handle(elysiaReq)
+          if (elysiaRes.status !== 404) {
+            res.writeHead(elysiaRes.status, Object.fromEntries(elysiaRes.headers.entries()))
+            if (elysiaRes.body) {
+              const buf = Buffer.from(await elysiaRes.arrayBuffer())
+              res.end(buf)
+            } else {
+              res.end()
+            }
+            return
           }
-          return
-        }
-      } catch {}
+        } catch {}
+      }
       if (this.fallback !== undefined) {
         await dispatchResponder(this.fallback)
         return

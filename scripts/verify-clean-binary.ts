@@ -16,6 +16,7 @@ import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { composeEntries, parsePatchList } from '../packages/boot/app-boot/src/index.ts'
 import { EMBEDDED_OPTIONAL_BUNDLES } from '../packages/boot/app-boot/src/optional-bundles.generated.ts'
 import { PROFILE_TEMPLATES } from '../packages/util/official-bundles/src/bundles.ts'
+import { checkTerminal } from './check-terminal.ts'
 
 console.log('='.repeat(70))
 console.log(' DeepSeek Harness — Clean-Machine Standalone Binary Verification')
@@ -101,11 +102,21 @@ async function verifyPageFiles(pageOrigin: string, html: string, cookie: string)
   const image = readdirSync(resolve(images))[0]
   if (image === undefined) throw new Error(`${images} is empty`)
   urls.push(`plugins/@deepseek-ai/dsh-client-ui-brand-official/assets/${image}`)
+  let encoded = 0
   await Promise.all(urls.map(async (url) => {
-    const response = await fetch(new URL(url, `${pageOrigin}/`), { headers: { Cookie: cookie } })
-    const bytes = (await response.arrayBuffer()).byteLength
-    if (response.status !== 200 || bytes === 0) throw new Error(`HTTP ${response.status}, ${bytes} bytes for ${url.slice(0, 120)}`)
+    const [plain, compressed] = await Promise.all(['identity', 'gzip, deflate, br, zstd'].map(async (accepted) => {
+      const response = await fetch(new URL(url, `${pageOrigin}/`), { headers: { Cookie: cookie, 'Accept-Encoding': accepted } })
+      const body = Buffer.from(await response.arrayBuffer())
+      if (response.status !== 200 || body.length === 0) throw new Error(`HTTP ${response.status}, ${body.length} bytes for ${url.slice(0, 120)}`)
+      return { body, encoding: response.headers.get('content-encoding') }
+    }))
+    if (plain === undefined || compressed === undefined) return
+    if (plain.encoding === 'zstd') throw new Error(`${url.slice(0, 120)} is compressed for a client that does not accept it`)
+    if (compressed.encoding === 'zstd') encoded++
+    // fetch() decodes the response.
+    if (!plain.body.equals(compressed.body)) throw new Error(`${url.slice(0, 120)} differs when compressed`)
   }))
+  if (encoded === 0) throw new Error('No embedded file was served as its Zstandard copy')
   return urls.length
 }
 
@@ -503,8 +514,11 @@ try {
   const buildSidecarSrc = readFileSync(resolve('scripts', 'build-sidecar.ts'), 'utf8')
   const compileFlags = /COMPILE_FLAGS = \[([^\]]*)\]/.exec(readFileSync(resolve('scripts', 'compile-binary.ts'), 'utf8'))?.[1]
   if (compileFlags === undefined) throw new Error('COMPILE_FLAGS not found in scripts/compile-binary.ts')
-  if ([rootPkg.scripts?.['build:binary'], rootPkg.scripts?.['build:binary:prebuilt'], buildSidecarSrc, compileFlags].some(source => source?.includes('--minify'))) {
-    throw new Error('CRITICAL: --minify detected in binary compile scripts. Typert RPC parameter reflection requires unminified code!')
+  // Only `--minify`, `--minify-identifiers`, and `--minify-restructure` rename or drop parameter names that Typert reads.
+  // `--minify-whitespace` and `--minify-syntax` rename nothing.
+  const forbiddenMinify = /--minify(?:-(?:identifiers|restructure))?(?![-\w])/
+  if ([rootPkg.scripts?.['build:binary'], rootPkg.scripts?.['build:binary:prebuilt'], buildSidecarSrc, compileFlags].some(source => source !== undefined && forbiddenMinify.test(source))) {
+    throw new Error('CRITICAL: forbidden identifier-mangling --minify flag detected in binary compile scripts. Typert RPC parameter reflection requires preserved parameter names!')
   }
   pass(1, `Isolated environment initialized (stripped PATH, isolated temp DSH_HOME: ${tempHome}, verified no --minify regressions)`)
 } catch (e) {
@@ -625,9 +639,11 @@ try {
   })
 
   await wsPromise
-  pass(5, 'WebSocket connection to /api/remote.mux opened and upgraded successfully')
+  // Windows terminals need the console host that ships beside the installed executable.
+  if (!isWin) await checkTerminal(tokenUrl)
+  pass(5, `WebSocket connection to /api/remote.mux opened${isWin ? '' : ', and the executable alone ran a terminal'}`)
 } catch (e) {
-  fail(5, 'Failed WebSocket connection to /api/remote.mux', e)
+  fail(5, 'Failed WebSocket connection or terminal', e)
 }
 
 // STEP 6: Subprocess command execution
