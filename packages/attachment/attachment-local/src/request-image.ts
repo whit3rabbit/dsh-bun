@@ -23,6 +23,7 @@ import {
 } from './encoding.ts'
 import { detectImage, encodedAlphaIsCompatible, probeImage } from './image.ts'
 import { requireSharp } from './sharp.ts'
+import { bunEncodingLadder, loadSharp } from './bun-image.ts'
 
 /** Transform version included in every cache and upload-index identity. */
 export const REQUEST_IMAGE_TRANSFORM_VERSION = 'request-image-v7'
@@ -102,10 +103,12 @@ export function requestImageVariantId(
 }
 
 /** Resize by the source long edge only, so the encoder derives the short edge as the route predicts. */
+function resizing(attachment: StoredImageAttachment, target: Pick<ImageRequestTarget, 'width' | 'height'>): { width: number } | { height: number } {
+  return attachment.ref.width >= attachment.ref.height ? { width: target.width } : { height: target.height }
+}
+
 function pipeline(attachment: StoredImageAttachment, target: Pick<ImageRequestTarget, 'width' | 'height'>): Sharp {
-  const byWidth = attachment.ref.width >= attachment.ref.height
-  return sourcePipeline(attachment)
-    .resize({ ...byWidth ? { width: target.width } : { height: target.height }, withoutEnlargement: true })
+  return sourcePipeline(attachment).resize({ ...resizing(attachment, target), withoutEnlargement: true })
 }
 
 function sourcePipeline(attachment: StoredImageAttachment): Sharp {
@@ -138,7 +141,9 @@ async function createRequestImage(
   for (;;) {
     signal?.throwIfAborted()
     const encoded = await encodeFirstWithinLimit(
-      encodingLadder(pipeline(attachment, dimensions), hasAlpha),
+      loadSharp() === undefined
+        ? bunEncodingLadder(attachment.data, resizing(attachment, dimensions), hasAlpha)
+        : encodingLadder(pipeline(attachment, dimensions), hasAlpha),
       target.imageTargetBytes,
     )
     signal?.throwIfAborted()

@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path'
+import { zstdDecompressSync } from 'node:zlib'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { PeerScope } from '@deepseek-ai/dsh-client-connection'
@@ -53,6 +54,52 @@ const STATIC_MISS_CODES: ReadonlySet<string | undefined> = new Set([
   'ENOTDIR',
 ])
 
+/** File names Vite derives from the content, so one URL never changes its bytes. */
+const HASHED_ASSET = /^assets\/.+-[\w-]{8}\.\w+$/
+
+/** A dist file held in memory. */
+interface DistFile {
+  /** The stored bytes, a Zstandard frame when `compressed`. */
+  bytes: Uint8Array<ArrayBuffer>
+  compressed: boolean
+  etag: string
+}
+
+/** Whether an `Accept-Encoding` value names zstd with a weight above zero. */
+function acceptsZstd(header: string | null): boolean {
+  return header?.split(',').some(coding => /^\s*zstd\s*(?:;\s*q=(?!0(?:\.0*)?\s*$).*)?$/i.test(coding)) ?? false
+}
+
+/** Whether the dist is inside a standalone executable, where files never change and large ones have only a `.zst` copy. */
+function isEmbeddedDist(distRoot: string): boolean {
+  const { Bun: bun } = globalThis as { Bun?: { isStandaloneExecutable?: boolean } }
+  return bun?.isStandaloneExecutable === true && /[\\/](?:\$bunfs|~BUN)[\\/]/.test(distRoot)
+}
+
+/**
+ * Read a dist file and compute its weak ETag, a SHA-1 of the uncompressed bytes: compression changes the transferred ones.
+ * @param target - absolute path of the requested file.
+ * @param embedded - files already read from the executable; omitted for a dist on disk.
+ * @returns the file.
+ */
+async function readDist(target: string, embedded: Map<string, DistFile> | undefined): Promise<DistFile> {
+  const known = embedded?.get(target)
+  if (known !== undefined) return known
+  let compressed = false
+  let bytes: Uint8Array<ArrayBuffer>
+  try {
+    bytes = await readFile(target)
+  } catch (error) {
+    if (embedded === undefined || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    bytes = await readFile(`${target}.zst`)
+    compressed = true
+  }
+  const etag = `W/"${createHash('sha1').update(compressed ? zstdDecompressSync(bytes) : bytes).digest('base64url')}"`
+  const file = { bytes, compressed, etag }
+  embedded?.set(target, file)
+  return file
+}
+
 /** A Response body that is `bytes` itself, without the copy a buffer body gets. */
 function bytesBody(bytes: Uint8Array): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
@@ -67,18 +114,21 @@ function bytesBody(bytes: Uint8Array): ReadableStream<Uint8Array> {
  * Answer one GET or HEAD dist request; the webserver answers any other method
  * with 405 before a resource runs. A malformed percent-escape or a filesystem
  * failure other than a missing or non-file target rejects.
- * @param request - the request; only its method and URL path are read.
+ * @param request - the request; its method, URL path, `If-None-Match` and `Accept-Encoding` are read.
  * @param distRoot - absolute dist root directory (resolved by the caller).
  * @param distIndex - absolute path of index.html inside distRoot.
+ * @param embedded - cache for a dist inside the executable; omitted for a dist on disk.
  * @param renderIndex - present for index requests to turn the raw index.html
  * into the served document; omitted for ordinary static files.
  * @returns the dist response; a HEAD response carries the GET status and
- * headers without a body. A file other than the index carries
- * `cache-control: no-cache` and a weak ETag from a SHA-1 of its bytes, and a
- * request whose `If-None-Match` equals that ETag receives an empty 304.
+ * headers without a body. A file other than the index carries a weak ETag, and
+ * a request whose `If-None-Match` equals it receives an empty 304. Such files
+ * carry `cache-control: no-cache`, except that embedded files with a content
+ * hash in their name are immutable. An embedded Zstandard copy is sent as it is
+ * to a client that accepts it and decompressed for any other.
  */
 async function serveStatic(
-  request: Request, distRoot: string, distIndex: string,
+  request: Request, distRoot: string, distIndex: string, embedded: Map<string, DistFile> | undefined,
   renderIndex?: (html: string) => string,
 ): Promise<Response> {
   const target = resolve(normalize(join(distRoot, decodeURIComponent(new URL(request.url).pathname))))
@@ -93,13 +143,24 @@ async function serveStatic(
       const html = await readFile(distIndex, 'utf8')
       request.signal.throwIfAborted()
       body = renderIndex(html)
-      headers = { 'content-type': HTML_MIME }
+      headers = { 'content-type': HTML_MIME, 'content-length': String(Buffer.byteLength(body)) }
     } else {
-      body = await readFile(target)
-      // Weak: gzip changes the transferred bytes.
-      const cache = { 'cache-control': 'no-cache', etag: `W/"${createHash('sha1').update(body).digest('base64url')}"` }
+      const file = await readDist(target, embedded)
+      const immutable = embedded !== undefined && HASHED_ASSET.test(target.slice(distRoot.length + 1).replaceAll(sep, '/'))
+      const cache = {
+        'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+        etag: file.etag,
+        ...file.compressed ? { vary: 'Accept-Encoding' } : {},
+      }
       if (request.headers.get('if-none-match') === cache.etag) return new Response(null, { status: 304, headers: cache })
-      headers = { 'content-type': MIME[extname(target)] ?? 'application/octet-stream', ...cache }
+      const encoded = file.compressed && acceptsZstd(request.headers.get('accept-encoding'))
+      body = file.compressed && !encoded ? new Uint8Array(zstdDecompressSync(file.bytes)) : file.bytes
+      headers = {
+        'content-type': MIME[extname(target)] ?? 'application/octet-stream',
+        'content-length': String(body.byteLength),
+        ...encoded ? { 'content-encoding': 'zstd' } : {},
+        ...cache,
+      }
     }
   } catch (error) {
     // Only absent or non-file targets are 404; other filesystem failures reach
@@ -119,6 +180,7 @@ async function serveStatic(
 export function apply(ctx: Context, config: Config): void {
   const distIndex = config.distIndex
   const distRoot = dirname(distIndex)
+  const embedded = isEmbeddedDist(distRoot) ? new Map<string, DistFile>() : undefined
   ctx.effect(() => ctx.webServer.registerFallback({
     auth: (request) => {
       const target = resolve(normalize(join(distRoot, decodeURIComponent(request.url.pathname))))
@@ -127,7 +189,7 @@ export function apply(ctx: Context, config: Config): void {
     resource: (request, peer) => {
       request.signal.throwIfAborted()
       const target = resolve(normalize(join(distRoot, decodeURIComponent(new URL(request.url).pathname))))
-      if (target !== distRoot && target !== distIndex) return serveStatic(request, distRoot, distIndex)
+      if (target !== distRoot && target !== distIndex) return serveStatic(request, distRoot, distIndex, embedded)
       // WebServer admits every index request before invoking this resource.
       const pagePeer = peer as PeerScope
       const render = (html: string): string => {
@@ -136,7 +198,7 @@ export function apply(ctx: Context, config: Config): void {
         return ctx.webServer.renderIndex(html, pagePeer)
           .replace(/<head(?:\s[^>]*)?>/i, open => `${open}<base href="./">`)
       }
-      return serveStatic(request, distRoot, distIndex, render)
+      return serveStatic(request, distRoot, distIndex, embedded, render)
     },
   }), 'frontend-static: fallback seat')
 }

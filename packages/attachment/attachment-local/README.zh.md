@@ -105,6 +105,7 @@ kind: "package-reference"
 | [`src/store.ts`](src/store.ts) | 内容寻址写入与校验读取：暂存、硬链接发布、fsync 链、摘要校验 |
 | [`src/file-store.ts`](src/file-store.ts) | 原样文件的流式写入、校验式流式读取与安全存储文件名 |
 | [`src/normalization.ts`](src/normalization.ts) + [`src/encoding.ts`](src/encoding.ts) | 提供方无关的规范化与有界格式／质量候选 |
+| [`src/bun-image.ts`](src/bun-image.ts) | 加载 Sharp，以及 `Bun.Image` 回退实现 |
 | [`src/request-image.ts`](src/request-image.ts) | 路由专用请求变换、缓存身份与 singleflight |
 | [`src/image.ts`](src/image.ts) | 完整光栅解码与元数据校验 |
 
@@ -144,6 +145,7 @@ kind: "package-reference"
 - **仅限本机**——图片存放在运行 harness 的机器上；其他主机无法读取。
 - **动态 GIF 变为静态**——规范化只保留第一帧；动画不属于第一版图片约定。
 - **编码器输出带版本**——已安装的 Sharp/libvips 构建会固定规范化结果与请求字节；编码器或变换版本升级会让未来变体产生新地址，已有对象继续有效。
+- **没有 Sharp 时图片使用 `Bun.Image`**——宿主由 Bun 运行且 Sharp 无法加载时，由 `Bun.Image` 生成图片。其字节与 Sharp 的不同，并且不会把广色域颜色转换为 sRGB，因此这类图片的颜色可能不同。
 
 <a id="dev-note"></a>
 ### 开发备注

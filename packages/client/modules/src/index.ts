@@ -15,6 +15,7 @@ import { dirname, isAbsolute, join, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
+import { zstdDecompressSync } from 'node:zlib'
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Entry } from '@deepseek-ai/cordis-plugin-loader'
@@ -237,17 +238,43 @@ function isEmbedded(path: string): boolean {
 }
 
 /**
+ * Find the stored copy of a package file. `scripts/embedded-web.ts` keeps only a Zstandard copy of large embedded files.
+ * @param path - path of the uncompressed file.
+ * @returns `path`, or its `.zst` neighbor when the executable embeds only that.
+ */
+function storedFile(path: string): string {
+  const compressed = `${path}.zst`
+  return isEmbedded(path) && !existsSync(path) && existsSync(compressed) ? compressed : path
+}
+
+/** The uncompressed content of bytes read from `stored`, a path returned by {@link storedFile} for `path`. */
+function inflate(path: string, stored: string, bytes: Buffer): Buffer {
+  return stored === path ? bytes : zstdDecompressSync(bytes)
+}
+
+/** Read a package file, decompressing an embedded copy. */
+function readStoredSync(path: string): Buffer {
+  const stored = storedFile(path)
+  return inflate(path, stored, readFileSync(stored))
+}
+
+/** Whether an `Accept-Encoding` value names zstd with a weight above zero. */
+function acceptsZstd(header: string | null): boolean {
+  return header?.split(',').some(coding => /^\s*zstd\s*(?:;\s*q=(?!0(?:\.0*)?\s*$).*)?$/i.test(coding)) ?? false
+}
+
+/**
  * Locate a package asset the executable embeds. Package `exports` do not resolve inside an executable, so this applies
  * the `./assets/*` export that `scripts/embedded-web.ts` requires of every embedded package.
  * @param manifestPath - manifest of the embedded package.
  * @param assetPath - decoded path below the package's assets.
- * @returns the path of an embedded file.
+ * @returns the path of the uncompressed file, which may exist only as its {@link storedFile}.
  * @throws when the path leaves the asset directory or names no file.
  */
 function embeddedAsset(manifestPath: string, assetPath: string): string {
   const assets = join(dirname(manifestPath), 'lib', 'assets')
   const file = join(assets, assetPath)
-  if (!file.startsWith(assets + sep) || !statSync(file).isFile()) throw new Error(`no embedded asset ${assetPath}`)
+  if (!file.startsWith(assets + sep) || !statSync(storedFile(file)).isFile()) throw new Error(`no embedded asset ${assetPath}`)
   return file
 }
 
@@ -789,7 +816,9 @@ export class ClientModuleRegistry extends Service {
    * @returns the exact response also exposed by the optional Web route.
    */
   async fetchBundle(request: Request): Promise<Response> {
-    const resource = await this.bundleResource(request.method, request.url, request.headers.get('if-none-match') ?? undefined)
+    const resource = await this.bundleResource(
+      request.method, request.url, request.headers.get('if-none-match') ?? undefined, request.headers.get('accept-encoding'),
+    )
     const body = resource.body === undefined ? null
       : resource.body instanceof Readable ? transforStreamBody(resource.body) : heldBody(resource.body)
     return new Response(body, {
@@ -824,7 +853,7 @@ export class ClientModuleRegistry extends Service {
     const baseline = this.captureArtifactBaseline(record.meta.clientPath)
     const rev = artifactRevision(baseline)
     if (rev === record.entry.rev) return rev
-    const bundle = readFileSync(record.meta.clientPath)
+    const bundle = readStoredSync(record.meta.clientPath)
     record.baseline = baseline
     record.entry = { ...record.entry, rev, url: comboReference([id], rev) }
     record.bundle = bundle
@@ -1078,7 +1107,7 @@ export class ClientModuleRegistry extends Service {
 
   /** Capture the bundle stats before reading its bytes. */
   private captureArtifactBaseline(clientPath: string): ClientArtifactBaseline {
-    const bundle = statSync(clientPath)
+    const bundle = statSync(storedFile(clientPath))
     return {
       path: clientPath,
       mtimeMs: bundle.mtimeMs,
@@ -1203,7 +1232,7 @@ export class ClientModuleRegistry extends Service {
       loaderName: source.loaderName,
       sourceKey: source.sourceKey,
       meta: source.meta,
-      bundle: this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath)),
+      bundle: this.readClientBundle(packageName, clientPath, () => readStoredSync(clientPath)),
       baseline,
     })
     return true
@@ -1281,7 +1310,8 @@ export class ClientModuleRegistry extends Service {
     if (request === undefined) return undefined
     const { record, fileName, sourceMap, resourceUrl } = request
     const clientPath = join(dirname(record.meta.clientPath), fileName)
-    if (!existsSync(clientPath)) return undefined
+    const stored = storedFile(clientPath)
+    if (!existsSync(stored)) return undefined
     const sourceMapUrl = chunkMapReference(fileName, record.entry.rev)
     // An on-demand chunk is read asynchronously: a host whose filesystem fetches
     // lazily requested files on first read can serve it without a blocking read.
@@ -1290,7 +1320,7 @@ export class ClientModuleRegistry extends Service {
       rev: record.entry.rev,
       clientPath,
       fileName,
-      bundle: await readFile(clientPath),
+      bundle: inflate(clientPath, stored, await readFile(stored)),
     })
     const response: LazyResponse = sourceMap
       ? {
@@ -1323,10 +1353,11 @@ export class ClientModuleRegistry extends Service {
     record: WebPluginRecord | undefined,
     assetPath: string,
     ifNoneMatch: string | undefined,
+    acceptEncoding: string | null,
   ): {
     status: number
     headers?: Record<string, string>
-    body?: Readable
+    body?: Buffer | Readable
   } {
     if (record === undefined || assetPath === '') return { status: 404 }
     let file: string
@@ -1342,6 +1373,8 @@ export class ClientModuleRegistry extends Service {
     // The resolved file decides the type: Node reads `#` and `?` in the subpath as URL syntax.
     const mediaType = packageAssetMediaType(file)
     if (mediaType === undefined) return { status: 404 }
+    const stored = storedFile(file)
+    const encoded = stored !== file && acceptsZstd(acceptEncoding)
     const headers: Record<string, string> = {
       'content-type': mediaType,
       'cache-control': IMMUTABLE_CACHE,
@@ -1349,11 +1382,14 @@ export class ClientModuleRegistry extends Service {
       'x-content-type-options': 'nosniff',
       // A directly opened SVG document runs no script.
       ...(mediaType === 'image/svg+xml' ? { 'content-security-policy': "script-src 'none'" } : {}),
+      ...(stored === file ? {} : { vary: 'Accept-Encoding' }),
     }
     if (ifNoneMatch === headers.etag) return { status: 304, headers }
+    if (encoded) headers['content-encoding'] = 'zstd'
     if (method === 'HEAD') return { status: 200, headers }
     // A read stream over a file embedded in an executable ends without data.
-    return { status: 200, headers, body: isEmbedded(file) ? Readable.from([readFileSync(file)]) : createReadStream(file) }
+    if (!isEmbedded(file)) return { status: 200, headers, body: createReadStream(file) }
+    return { status: 200, headers, body: encoded ? readFileSync(stored) : readStoredSync(file) }
   }
 
   /**
@@ -1362,7 +1398,9 @@ export class ClientModuleRegistry extends Service {
    * combo or its map, a prior startup generation, or a current-revision
    * package-local chunk, in that order, and otherwise 404.
    */
-  private async bundleResource(method: string | undefined, url: string, ifNoneMatch: string | undefined): Promise<{
+  private async bundleResource(
+    method: string | undefined, url: string, ifNoneMatch: string | undefined, acceptEncoding: string | null,
+  ): Promise<{
     status: number
     headers?: Record<string, string>
     body?: Buffer | Readable
@@ -1372,7 +1410,7 @@ export class ClientModuleRegistry extends Service {
     const asset = PACKAGE_ASSET_PATH.exec(requestUrl.pathname)
     if (asset !== null) {
       const [, packageName = '', assetPath = ''] = asset
-      return this.assetResponse(method, this.table.get(packageName), assetPath, ifNoneMatch)
+      return this.assetResponse(method, this.table.get(packageName), assetPath, ifNoneMatch, acceptEncoding)
     }
     const resourceUrl = `${requestUrl.pathname}${requestUrl.search}`
     const response = this.responses.get(resourceUrl)

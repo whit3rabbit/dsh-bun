@@ -50,15 +50,23 @@ import { targetEnvironment } from './runner-launch.ts'
 import { createProcessInspector } from './process-inspector.ts'
 import type { ProcessInspector } from './process-inspector.ts'
 import { LocalTerminalHandle } from './terminal.ts'
+import { hasBunTerminal, spawnBunTerminal } from './bun-terminal.ts'
 import { prepareShellActivity } from './shell-activity.ts'
 
 const requireNodePty = createLazyRequire<typeof NodePty>('node-pty', import.meta.url)
 
-/** Load node-pty, reporting a missing or unloadable native module as `SUBPROCESS_PTY_UNAVAILABLE`. */
-function loadNodePty(): typeof NodePty {
+/**
+ * Load the PTY implementation, reporting a missing or unloadable one as `SUBPROCESS_PTY_UNAVAILABLE`.
+ * An executable copied away from its `node_modules` has no node-pty and uses Bun's PTY, except on Windows, where the
+ * system console host breaks prompt detection (see `spawnTerminal`). node-pty comes first because Bun's PTY cannot stop
+ * reading while a consumer is behind.
+ * @returns the `spawn` function of the available implementation.
+ */
+function loadPty(): Pick<typeof NodePty, 'spawn'> {
   try {
     return requireNodePty()
   } catch (error) {
+    if (process.platform !== 'win32' && hasBunTerminal()) return { spawn: spawnBunTerminal }
     throw new SubprocessError(
       `subprocess-local: terminals are unavailable because node-pty cannot be loaded: ${String(error)}`,
       'SUBPROCESS_PTY_UNAVAILABLE',
@@ -332,7 +340,7 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
         ? undefined
         : prepareLinuxTerminalScope(launch, { ...activity?.env ?? env, PWD: spec.cwd, TERM: spec.terminalType }, linuxScope.literalArgv)
       if (scope !== undefined) { options.cwd = scope.cwd; options.env = scope.env }
-      terminal = loadNodePty().spawn(
+      terminal = loadPty().spawn(
         scope?.command ?? file,
         scope?.args ?? [...launch.argv.slice(1)],
         options,
