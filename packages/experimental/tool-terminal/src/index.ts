@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-tool-terminal
  */
 
+import type {} from '@deepseek-ai/dsh-shell-env'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -193,10 +194,13 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (args.type.length === 0) throw new ToolArgsError(['type must be a non-empty string'])
       const owner = requireAgent(exec.agent)
       const cwd = await ctx.workingDirectory.ensure(owner, exec.signal)
+      // The session keeps these for its whole life, so later changes reach only a new session.
+      const env = ctx.get('shellEnv')?.collectVariables(exec)
       const result = await ctx.terminals.spawn(owner, {
         type: args.type,
         ...args.name !== undefined ? { name: args.name } : {},
         cwd: args.cwd === undefined ? cwd : resolve(cwd, args.cwd),
+        ...env !== undefined ? { env } : {},
       }, exec.signal)
       return result
     },
