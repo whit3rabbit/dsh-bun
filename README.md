@@ -118,7 +118,9 @@ docker run -it --rm --name dsh -p 127.0.0.1:3080:3080 \
   followthewhit3rabbit/dsh-bun:latest
 ```
 
-Open the login URL that it prints and keep it private. **On a Mac, Docker Desktop needs [two more options](docker/README.md#on-a-mac)**, or the agent's shell commands cannot use your project. It changes on restart. The named volume keeps your sessions, settings and credentials. Use a separate volume for each edition.
+Open the login URL that it prints and keep it private. It changes on restart. The named volume keeps your sessions, settings and credentials. Use a separate volume for each edition.
+
+**On a Mac, Docker Desktop needs [two more options](docker/README.md#on-a-mac)**, or the agent's shell commands cannot use your project.
 
 | Edition | Web UI | With Chromium and Playwright |
 | --- | --- | --- |
