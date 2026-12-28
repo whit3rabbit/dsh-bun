@@ -130,13 +130,14 @@ Windows 版 `.exe` 内含沙箱所需的 `koffi` 库，运行时会将其解压�
 请先在 [Docker Hub](https://hub.docker.com/r/followthewhit3rabbit/dsh-bun/tags) 确认是否有 `privacy` 标签。若尚未发布，请按下方说明在本地构建。`latest` 镜像启用 DeepSeek 服务。请在允许容器修改的项目目录中运行。
 
 ```sh
-docker run -d --name dsh-privacy -p 127.0.0.1:3080:3080 \
+docker run -it --rm --name dsh-privacy -p 127.0.0.1:3080:3080 \
   -v dsh-privacy-home:/home/dsh -v "$PWD:/workspace" \
   followthewhit3rabbit/dsh-bun:privacy
-docker logs dsh-privacy
 ```
 
-打开日志中的登录网址并妥善保管。每次重启后网址都会变化。命名卷会保留会话、设置和凭据。两个版本应使用不同的卷。
+打开终端中显示的登录网址并妥善保管。每次重启后网址都会变化。命名卷会保留会话、设置和凭据。两个版本应使用不同的卷。
+
+**在 Mac 上，Docker Desktop 需要[另外两个选项](https://github.com/whit3rabbit/dsh-bun/blob/privacy/docker/README.md#on-a-mac)**，否则代理的 shell 命令无法访问你的项目。
 
 | 版本 | Web 界面 | 含 Chromium 和 Playwright |
 | --- | --- | --- |
