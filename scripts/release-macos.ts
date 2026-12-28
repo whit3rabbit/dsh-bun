@@ -25,11 +25,17 @@ function read(cmd: string, args: string[]): string {
   return execFileSync(cmd, args, { cwd: root, encoding: 'utf8' }).trim()
 }
 
-/** Fails when a binary targets another CPU or contains this user's home directory. */
-function checkBinary(path: string): void {
+/**
+ * Fails when a binary targets another CPU, or contains this user's home directory or one of `buildPaths`.
+ * @param path - binary to check.
+ * @param buildPaths - directories of this build, which would make the binary differ from one built elsewhere.
+ */
+function checkBinary(path: string, buildPaths: string[] = []): void {
   const archs = read('lipo', ['-archs', path])
   if (archs !== ARCH) throw new Error(`${path} is built for ${archs}, expected ${ARCH}`)
-  if (readFileSync(path).includes(homedir())) throw new Error(`${path} contains the path ${homedir()}`)
+  const bytes = readFileSync(path)
+  const found = [homedir(), ...buildPaths].find(directory => bytes.includes(directory))
+  if (found !== undefined) throw new Error(`${path} contains the path ${found}`)
 }
 
 /** Fails unless the binary starts, accepts its own access token, serves the web UI and answers an API call. */
@@ -128,7 +134,9 @@ async function build(tag: string, src: string, out: string): Promise<string[]> {
   const contents = join(bundle, 'macos', app, 'Contents')
   const cli = join(contents, 'MacOS/dsh-bun')
   const rg = join(contents, 'Resources/binaries/rg')
-  for (const path of [cli, rg, window, join(contents, 'MacOS/dsh-desktop')]) checkBinary(path)
+  for (const path of [cli, rg]) checkBinary(path, [src])
+  // The desktop binary records its source directory on purpose; see CARGO_MANIFEST_DIR in main.rs.
+  for (const path of [window, join(contents, 'MacOS/dsh-desktop')]) checkBinary(path)
   run('codesign', ['--verify', '--deep', '--strict', join(bundle, 'macos', app)])
   // Tauri signs the app around the helper. Signing the helper again would drop the permissions users granted it.
   verifyMacosCuaHelper(join(contents, 'node_modules', CUA_HELPER_PACKAGE, 'native/bin', `darwin-${intel ? 'x64' : 'arm64'}`))

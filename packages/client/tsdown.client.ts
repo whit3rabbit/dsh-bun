@@ -497,7 +497,7 @@ function staticManifestConfig(id: string, packageDir: string, entry: string): Us
         references.set(marker, parts[2] === '' ? expression : `(${expression} + ${JSON.stringify(parts[2])})`)
         return { ...url, url: marker }
       }
-      const result = transform({ filename: file, code: await readFile(file), minify: true,
+      const result = transform({ filename: file, projectRoot: REPOSITORY_ROOT, code: await readFile(file), minify: true,
         ...(file.endsWith('.module.css') ? { cssModules: { pattern: '[hash]_[local]' } } : {}),
         visitor: {
           Url: rewrite,
@@ -1357,6 +1357,8 @@ function clientConfig(
     const stylesheetAssets = assets.urlRewrite(context, fileId)
     const { code, exports } = transform({
       filename: fileId,
+      // Class-name hashes then depend on the repository path of the stylesheet, not on the checkout directory.
+      projectRoot: REPOSITORY_ROOT,
       code: stylesheetAssets.prepare(source),
       ...cssModules ? { cssModules: { pattern: '[hash]_[local]' } } : {},
       minify: true,
