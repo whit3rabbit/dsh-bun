@@ -52,29 +52,6 @@ export function apply(ctx: Context): void {
 
 Contributors must declare every key they return; returning an undeclared or non-string value fails the call with `ShellEnvError` (`SHELL_ENV_CONTRIBUTION_INVALID`). Registration is disposed with the registering plugin, so hot-reloading a plugin removes its facts.
 
-### Adding ordinary variables
-
-`registerVariables()` contributes names outside `DSH_*`, such as proxy settings. Commands act on these names, so a contributor changes how other programs behave:
-
-```ts
-import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-shell-env'
-
-export const inject = ['shellEnv']
-
-export function apply(ctx: Context): void {
-  ctx.shellEnv.registerVariables({
-    name: 'local-proxy',
-    variables: { HTTPS_PROXY: { description: 'Proxy for commands of this session.' } },
-    resolve: execution => execution.agent === undefined ? {} : { HTTPS_PROXY: 'http://127.0.0.1:8080' },
-  })
-}
-```
-
-These values replace what the command would inherit from the Harness process. Names in the `DSH_*` namespace are refused in any letter case. Two contributors cannot own one name, and spellings that differ only in case count as one name, because Windows reads them so; one contributor may declare both. Every other rule above applies here too.
-
-One-shot shell tools collect the values for each call. A persistent shell, including one that `terminal_open` starts, receives them when it starts and keeps them until it is replaced or closed, and the terminal backend's own variables, such as `TERM`, win. Calls that run on another host through an exec host receive none.
-
 ### Choosing the Harness home
 
 The single config field picks the home directory exposed as `DSH_HOME`; the default resolution order is the `dshHome` config, then ambient `$DSH_HOME`, then `~/.dsh`.
@@ -116,8 +93,6 @@ This section explains the design decisions behind the registry and points at the
 
 `collect(execution)` starts from the built-ins, adds the session id when the execution carries an agent, then merges each registered contributor's resolved values sorted by contributor name. The result is a frozen, key-sorted snapshot passed through `ShellExecRequest.dshEnv`. `list()` enumerates declarations without running resolvers, so it cannot reflect execution-dependent values.
 
-`collectVariables(execution)` does the same for ordinary variables, starting from none, and passes them through `ShellExecRequest.env`, which merges before `dshEnv`.
-
 </details>
 
 -----
@@ -152,7 +127,6 @@ The managed environment never enters the request prefix, so it does not invalida
 
 These limits define when the registry is a poor fit or needs care. They are current package constraints, not a task backlog.
 
-- **`list()` leaves out ordinary variables** — only `DSH_*` declarations are listed.
 - **`list()` enumerates plugin-contributed variables only** — registry-owned built-ins (`DSH_HOME`, `DSH_SHELL`, `DSH_SESSION_ID`, `DSH_PROFILE`, `DSH_PROFILE_DIR`, `DSH_INSTALL_DIR`, `DSH_NODE_EXECUTABLE`) are not included, so diagnostics, prompt, or UI code must not treat `list()` as an exhaustive environment catalog.
 
 <a id="dev-note"></a>

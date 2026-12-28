@@ -288,9 +288,7 @@ describe('BashTerminalBackend startup rollback', () => {
     const previous = process.env.PTY_TEST_SECRET
     process.env.PTY_TEST_SECRET = 'must-not-leak'
     try {
-      expect(await backend.spawn({
-        ...spec(await agent(ctx)), cwd: '/work', env: { HTTPS_PROXY: 'http://proxy', TERM: 'xterm', DSH_SESSION_ID: 'forged' },
-      })).toBe(session)
+      expect(await backend.spawn({ ...spec(await agent(ctx)), cwd: '/work' })).toBe(session)
     } finally {
       if (previous === undefined) delete process.env.PTY_TEST_SECRET
       else process.env.PTY_TEST_SECRET = previous
@@ -305,7 +303,7 @@ describe('BashTerminalBackend startup rollback', () => {
       env: {
         TERM: 'dumb', PAGER: 'cat', GIT_PAGER: 'cat', PS1: 'dsh> ', BASH_SILENCE_DEPRECATION_WARNING: '1',
         PROMPT_COMMAND: 'printf "\\033]133;D;%s\\007" "$?"; PS1=\'dsh> \'',
-        DSH_SHELL: '1', DSH_SESSION_ID: 'agent', DSH_PTY_SESSION_ID: 'pty-1', HTTPS_PROXY: 'http://proxy',
+        DSH_SHELL: '1', DSH_SESSION_ID: 'agent', DSH_PTY_SESSION_ID: 'pty-1',
       },
     })
     expect(spawned?.env?.PTY_TEST_SECRET).toBeUndefined()

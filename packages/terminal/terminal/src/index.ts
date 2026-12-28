@@ -156,7 +156,6 @@ export class TerminalSessionService extends Service {
         type: request.type,
         ...request.name !== undefined ? { name: request.name } : {},
         ...request.cwd !== undefined ? { cwd: request.cwd } : {},
-        ...request.env !== undefined ? { env: request.env } : {},
         signal: backendSignal,
       })
       signal?.throwIfAborted()

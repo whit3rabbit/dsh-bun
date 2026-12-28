@@ -93,7 +93,7 @@ export class PanelTerminalBackend implements TerminalBackend {
       rows: config.rows,
       policy,
       preferredShells: config.preferredShells,
-      env: { ...spec.env, ...config.environment },
+      env: config.environment,
     }, signal)
     try {
       const current = (): SandboxExecutionPolicy => services.policy(spec.owner.session)
