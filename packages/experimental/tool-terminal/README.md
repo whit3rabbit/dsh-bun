@@ -27,8 +27,6 @@ Use `dsh-tool-terminal` when an agent needs persistent terminal state or interac
 
 `terminal_open` defaults to the Session's current working directory and resolves relative `cwd` overrides from it. Open terminals keep their own directory after the Session changes directory.
 
-When the composition loads [`dsh-shell-env`](../../shell/shell-env/README.md#adding-ordinary-variables), a new session starts with the ordinary variables that plugins contribute and keeps them until it is closed.
-
 Enable these tools when the composition mounts a terminal backend and the model should be able to use terminal state across calls — stepping a debugger, exploring in a REPL, or returning to a shell after interrupting a foreground command. The guidance section steers the model toward the one-shot bash, read, write, and edit tools for bounded operations.
 
 ### The six tools

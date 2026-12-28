@@ -27,9 +27,6 @@
       "path": "../../terminal/terminal"
     },
     {
-      "path": "../../shell/shell-env"
-    },
-    {
       "path": "../../core/agent"
     },
     {
