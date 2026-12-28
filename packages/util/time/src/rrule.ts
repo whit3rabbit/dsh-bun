@@ -1,9 +1,13 @@
 /** Bounded RFC 5545 recurrence over UTC or explicit local wall time. */
 import { Temporal } from '@js-temporal/polyfill'
-import { Weekday, rrulestr } from 'rrule'
+import * as rruleModule from 'rrule'
 import { MAX_FOUR_DIGIT_YEAR_MS, canonicalizeTimeZone, isFourDigitYearInstant, resolveLocalInstant } from './instant.ts'
 import { RecurrenceInputError, parseRecurrence, recurrenceDecision } from './recurrence.ts'
 import type { RecurrenceOccurrence, RecurrenceResult } from './recurrence.ts'
+
+// Node loads the CommonJS build and exposes its exports only as the default export. Bun and bundlers load the ES module
+// build, which has no default export.
+const { Weekday, rrulestr } = (rruleModule as typeof rruleModule & { default?: typeof rruleModule }).default ?? rruleModule
 
 /** Require a canonical zone while retaining the parser's validation result. */
 function validatedZone(value: string): string {

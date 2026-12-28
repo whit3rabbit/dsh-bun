@@ -1,58 +1,20 @@
 import { execFileSync, execSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { compileBinary } from './compile-binary.ts'
-import { isExcludedPackage } from './excluded-assets.ts'
 import { pruneNativeModules } from './package-runtime.ts'
 import { copyTargetRipgrep } from './target-ripgrep.ts'
 
-interface PkgJson {
-  name?: string
-  dsh?: { client?: unknown }
-}
-
-function copyClientPlugins(targetDir: string, rootDir: string): number {
-  function walk(dir: string): string[] {
-    const results: string[] = []
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name)
-      if (entry.isDirectory()) {
-        if (entry.name !== 'node_modules' && entry.name !== 'dist' && entry.name !== 'target') {
-          results.push(...walk(full))
-        }
-      } else if (entry.name === 'package.json') {
-        results.push(full)
-      }
-    }
-    return results
-  }
-
-  // Start empty: an earlier build's copy of a now-excluded plugin would otherwise ship.
-  rmSync(join(targetDir, 'client-plugins'), { recursive: true, force: true })
-  const pkgs = walk(join(rootDir, 'packages'))
-  let count = 0
-  for (const p of pkgs) {
-    try {
-      const json = JSON.parse(readFileSync(p, 'utf8')) as PkgJson
-      if (json.dsh?.client && typeof json.name === 'string') {
-        const srcDir = dirname(p)
-        if (isExcludedPackage(json.name, relative(rootDir, srcDir))) continue
-        const destDir = join(targetDir, 'client-plugins', ...json.name.split('/'))
-        mkdirSync(destDir, { recursive: true })
-        cpSync(p, join(destDir, 'package.json'))
-        if (existsSync(join(srcDir, 'lib'))) {
-          cpSync(join(srcDir, 'lib'), join(destDir, 'lib'), { recursive: true })
-        }
-        if (existsSync(join(srcDir, 'locale'))) {
-          cpSync(join(srcDir, 'locale'), join(destDir, 'locale'), { recursive: true })
-        }
-        count++
-      }
-    } catch {}
-  }
-  return count
+function npmPlatformForTriple(triple: string): string | undefined {
+  if (triple.startsWith('aarch64-apple-darwin')) return 'darwin-arm64'
+  if (triple.startsWith('x86_64-apple-darwin')) return 'darwin-x64'
+  if (triple.startsWith('aarch64-pc-windows-')) return 'win32-arm64'
+  if (triple.startsWith('x86_64-pc-windows-')) return 'win32-x64'
+  if (triple.startsWith('aarch64-unknown-linux-')) return 'linux-arm64'
+  if (triple.startsWith('x86_64-unknown-linux-')) return 'linux-x64'
+  return undefined
 }
 
 function getTargetTriple(): string {
@@ -126,17 +88,6 @@ function main(): void {
   console.log(`[4/5] Compiling Bun standalone sidecar binary to ${sidecarPath}...`)
   compileBinary(sidecarPath, process.env.BUN_TARGET)
 
-  // 4b. Optional Executable Compression (Release Only)
-  if (process.env.COMPRESS_BINARY === '1') {
-    try {
-      execSync('upx --version', { stdio: 'ignore' })
-      console.log(`[+] Compressing sidecar binary with upx --best: ${sidecarPath}`)
-      execSync(`upx --best "${sidecarPath}"`, { stdio: 'inherit' })
-    } catch {
-      console.warn('[-] COMPRESS_BINARY=1 requested, but upx is not available on PATH. Skipping compression.')
-    }
-  }
-
   function safeCp(src: string, dest: string, opts?: { recursive?: boolean }): void {
     if (resolve(src) === resolve(dest)) return
     cpSync(src, dest, opts)
@@ -194,43 +145,18 @@ function main(): void {
   console.log('[+] Installing native modules beside the sidecar...')
   rmSync(join(binariesDir, 'node_modules'), { recursive: true, force: true })
   execFileSync('bun', ['scripts/package-native-system.ts', binariesDir, distDir], { cwd: root, stdio: 'inherit' })
-  if (triple.includes('linux')) {
-    pruneNativeModules(join(binariesDir, 'node_modules'), triple.startsWith('aarch64') ? 'linux-arm64' : 'linux-x64')
+  const npmPlatform = npmPlatformForTriple(triple)
+  if (npmPlatform !== undefined) {
+    pruneNativeModules(join(binariesDir, 'node_modules'), npmPlatform)
   }
 
-  // 5. Copy web-dist adjacent to binaries so the sidecar is 100% self-contained
-  console.log('[5/5] Bundling web-dist assets and client plugins adjacent to binaries...')
-  const webDistSrc = join(root, 'apps', 'web', 'dist')
-  const sidecarWebDist = join(binariesDir, 'web-dist')
-  const distWebDist = join(distDir, 'web-dist')
-
-  cpSync(webDistSrc, sidecarWebDist, { recursive: true })
-  cpSync(webDistSrc, distWebDist, { recursive: true })
-
-  const sidecarClientCount = copyClientPlugins(sidecarWebDist, root)
-  copyClientPlugins(distWebDist, root)
-  console.log(`[+] Bundled ${sidecarClientCount} client plugins into web-dist/client-plugins`)
-
-  // Copy installation package.json so standalone/packaged runtimes have an install anchor
+  // 5. Copy installation package.json so standalone/packaged runtimes have an install anchor.
+  // The web UI and client plugins are already embedded inside the compiled binary (without source maps).
+  console.log('[5/5] Bundling installation manifest adjacent to binaries...')
   const cliPkgSrc = join(root, 'apps', 'cli', 'package.json')
-  cpSync(cliPkgSrc, join(sidecarWebDist, 'package.json'))
-  cpSync(cliPkgSrc, join(distWebDist, 'package.json'))
   cpSync(cliPkgSrc, join(binariesDir, 'package.json'))
   cpSync(cliPkgSrc, join(distDir, 'package.json'))
-  console.log('[+] Bundled package.json into web-dist and binaries directories')
-
-  if (isWindows) {
-    const installedDir = join(homedir(), 'AppData', 'Local', 'DeepSeek Harness (Bun Edition)')
-    if (existsSync(installedDir)) {
-      try {
-        cpSync(webDistSrc, join(installedDir, 'web-dist'), { recursive: true })
-        cpSync(webDistSrc, join(installedDir, 'binaries', 'web-dist'), { recursive: true })
-        console.log(`[+] Updated installed web-dist assets in ${installedDir}`)
-      } catch (e) {
-        console.warn(`[!] Could not update installed web-dist (in use?): ${e instanceof Error ? e.message : String(e)}`)
-      }
-    }
-  }
+  console.log('[+] Bundled package.json into binaries and dist directories')
 
   console.log(`[+] Sidecar successfully built: ${sidecarPath}`)
   console.log(`[+] Standalone binary: ${distPath}`)

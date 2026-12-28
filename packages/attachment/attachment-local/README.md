@@ -105,6 +105,7 @@ Generic-file bytes have one canonical object at `<DSH_HOME>/attachments/v1/file-
 | [`src/store.ts`](src/store.ts) | Content-addressed write and verified read: staging, hard-link publish, fsync chain, digest verification |
 | [`src/file-store.ts`](src/file-store.ts) | Verbatim streamed file writes, verified streamed reads, and safe stored filenames |
 | [`src/normalization.ts`](src/normalization.ts) + [`src/encoding.ts`](src/encoding.ts) | Provider-independent normalization and bounded format/quality candidates |
+| [`src/bun-image.ts`](src/bun-image.ts) | Sharp loading and the `Bun.Image` fallback |
 | [`src/request-image.ts`](src/request-image.ts) | Route-specific request transforms, cache identity, and singleflight |
 | [`src/image.ts`](src/image.ts) | Full raster decode and metadata verification |
 
@@ -144,6 +145,7 @@ These limits describe what this storage can and cannot do; they are current pack
 - **Local to this machine** — images live on the machine that runs the harness; other hosts cannot read them.
 - **Animated GIF becomes static** — normalization retains only the first frame; animation is outside the version-one image contract.
 - **Encoder output is versioned** — the installed Sharp/libvips build pins normalization and request bytes; an encoder or transform-version upgrade re-addresses future variants while existing objects remain valid.
+- **Without Sharp, images use `Bun.Image`** — when Bun runs the host and Sharp does not load, `Bun.Image` produces the images. Its bytes differ from Sharp's, and it does not convert wide-gamut colors to sRGB, so such images can look different.
 
 <a id="dev-note"></a>
 ### Dev Note

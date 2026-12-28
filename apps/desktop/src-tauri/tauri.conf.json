@@ -40,7 +40,6 @@
       "binaries/dsh-bun"
     ],
     "resources": [
-      "binaries/web-dist/**/*",
       "binaries/rg*"
     ]
   }

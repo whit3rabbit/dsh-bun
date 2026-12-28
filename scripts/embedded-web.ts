@@ -3,9 +3,14 @@
  * files the plugin routes serve. Source maps, type output and Host code stay out.
  */
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, globSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { cpSync, existsSync, globSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, extname, join } from 'node:path'
+import { constants as zlibConstants, zstdCompressSync } from 'node:zlib'
 import { CLIENT_CHUNK_FILE } from '../packages/client/modules/src/chunks.ts'
+
+const PRECOMPRESS_EXTENSIONS = new Set(['.js', '.css', '.svg', '.webmanifest', '.json'])
+const PRECOMPRESS_MIN_BYTES = 1024
+const PRECOMPRESS_SKIP_NAMES = new Set(['index.html', 'package.json', 'build-id'])
 
 interface ClientManifest {
   name: string
@@ -57,4 +62,18 @@ export function stageEmbeddedWeb(root: string, destination: string): void {
     hash.update(`${file.slice(plugins.length)}\0${String(bytes.length)}\0`).update(bytes)
   }
   writeFileSync(join(plugins, 'build-id'), hash.digest('hex'))
+
+  // Pre-compress compressible embedded web assets with Zstd level 19.
+  // Keeping only the `.zst` copy shrinks the executable by ~27 MB and lets the host serve `Content-Encoding: zstd` directly.
+  for (const file of globSync('**/*', { cwd: destination, withFileTypes: true }).filter(file => file.isFile())) {
+    if (PRECOMPRESS_SKIP_NAMES.has(file.name) || !PRECOMPRESS_EXTENSIONS.has(extname(file.name))) continue
+    const fullPath = join(file.parentPath, file.name)
+    const raw = readFileSync(fullPath)
+    if (raw.byteLength < PRECOMPRESS_MIN_BYTES) continue
+    const compressed = zstdCompressSync(raw, { params: { [zlibConstants.ZSTD_c_compressionLevel]: 19 } })
+    if (compressed.byteLength < raw.byteLength) {
+      writeFileSync(`${fullPath}.zst`, compressed)
+      rmSync(fullPath)
+    }
+  }
 }

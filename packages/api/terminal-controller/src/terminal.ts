@@ -14,8 +14,23 @@ import type {
   TerminalScreenPage, TerminalScreenRequest, WebTerminalInfo,
 } from './types.ts'
 
-const requireHeadless = createLazyRequire<typeof import('@xterm/headless')>('@xterm/headless', import.meta.url)
-const requireSerialize = createLazyRequire<typeof import('@xterm/addon-serialize')>('@xterm/addon-serialize', import.meta.url)
+const requireInstalledHeadless = createLazyRequire<typeof import('@xterm/headless')>('@xterm/headless', import.meta.url)
+const requireInstalledSerialize = createLazyRequire<typeof import('@xterm/addon-serialize')>('@xterm/addon-serialize', import.meta.url)
+
+/** Whether this is a standalone executable. The literal `require` calls below embed the emulator there. */
+function standalone(): boolean {
+  return (globalThis as { Bun?: { isStandaloneExecutable?: boolean } }).Bun?.isStandaloneExecutable === true
+}
+
+function requireHeadless(): typeof import('@xterm/headless') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- an import() would make this lazy loader asynchronous
+  return standalone() ? require('@xterm/headless') as typeof import('@xterm/headless') : requireInstalledHeadless()
+}
+
+function requireSerialize(): typeof import('@xterm/addon-serialize') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- an import() would make this lazy loader asynchronous
+  return standalone() ? require('@xterm/addon-serialize') as typeof import('@xterm/addon-serialize') : requireInstalledSerialize()
+}
 
 /** Process lifetime is independent of follower and component lifetimes. */
 export class BrowserTerminal {

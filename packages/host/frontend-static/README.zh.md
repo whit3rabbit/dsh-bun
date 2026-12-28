@@ -45,7 +45,7 @@ kind: "package-reference"
 
 回退的同步 `auth` 选择器对根路径与配置 index 请求要求 `required`，其余文件声明 `anonymous`。WebServer 在文件服务前通过 Connection 集中准入；匿名资源免凭据验证，但仍执行 Connection 来源策略。resource 直接接收准入 Peer 并供 index 渲染闭包使用，不重复认证。Token 中间件在路由前处理根路径 Cookie 交换。读取 index 内容后，渲染检查请求与 Peer 均仍存活。
 
-除 index 外，所有提供的文件都由浏览器重新验证。这类响应携带 `cache-control: no-cache` 和由文件内容 SHA-1 生成的弱 ETag，因此文件内容变化后即使名字不变也会得到新的 ETag；`If-None-Match` 等于当前 ETag 的请求得到空的 304。渲染出的 index 不带缓存头。
+除 index 外，所有提供的文件都由浏览器重新验证。这类响应携带 `cache-control: no-cache` 和由文件内容 SHA-1 生成的弱 ETag，因此文件内容变化后即使名字不变也会得到新的 ETag；`If-None-Match` 等于当前 ETag 的请求得到空的 304。渲染出的 index 不带缓存头。嵌入编译后可执行文件的文件在运行期间不会改变，因此插件把它们保留在内存中；其中名字带有内容哈希的文件改为携带 `cache-control: public, max-age=31536000, immutable`。嵌入的文本文件以压缩形式存储：接受 `zstd` 的客户端收到带 `content-encoding: zstd` 的存储字节，其他客户端收到解压后的内容。
 
 可选字符串 `contentSecurityPolicy` 作为 index 响应的 `Content-Security-Policy` 头发送，其他文件不带该头。它限制页面可以加载或连接的来源；页面由 `blob:` 地址创建的文档继承该策略。
 

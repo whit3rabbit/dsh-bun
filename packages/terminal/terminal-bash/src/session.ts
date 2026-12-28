@@ -25,7 +25,17 @@ import type {
 import type { ResolvedConfig } from './config.ts'
 import { CONTROLLED_PROMPT, TerminalSanitizer } from './sanitize.ts'
 
-const requireHeadless = createLazyRequire<typeof import('@xterm/headless')>('@xterm/headless', import.meta.url)
+const requireInstalledHeadless = createLazyRequire<typeof import('@xterm/headless')>('@xterm/headless', import.meta.url)
+
+/** Whether this is a standalone executable. The literal `require` call below embeds the emulator there. */
+function standalone(): boolean {
+  return (globalThis as { Bun?: { isStandaloneExecutable?: boolean } }).Bun?.isStandaloneExecutable === true
+}
+
+function requireHeadless(): typeof import('@xterm/headless') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- an import() would make this lazy loader asynchronous
+  return standalone() ? require('@xterm/headless') as typeof import('@xterm/headless') : requireInstalledHeadless()
+}
 
 function utf8Tail(text: string, maxBytes: number): { text: string; truncated: boolean } {
   if (Buffer.byteLength(text) <= maxBytes) return { text, truncated: false }

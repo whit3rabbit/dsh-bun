@@ -15,11 +15,20 @@ import { stageEmbeddedWeb } from './embedded-web.ts'
  * - No autoload: a compiled executable otherwise reads `bunfig.toml` and `.env*` from the directory it starts in, and
  *   a `preload` there runs before the harness does. Users start dsh inside repositories they have not reviewed.
  * - Bytecode: skips parsing at startup. It needs ESM output because the entrypoint uses top-level await.
+ * - Whitespace and syntax minification: about 7 MB smaller. Neither renames anything, and license comments stay.
  *
- * Never add `--minify`: the Typert gateway reads parameter names from function source.
+ * Never add `--minify`, `--minify-identifiers` or `--minify-restructure`: the Typert gateway reads parameter names from
+ * function source.
  * Never add `--trim` or `--aot`: both drop the Bun command line that plugin installs run through `BUN_BE_BUN=1`.
  */
-const COMPILE_FLAGS = ['--bytecode', '--format=esm', '--no-compile-autoload-dotenv', '--no-compile-autoload-bunfig']
+const COMPILE_FLAGS = [
+  '--bytecode',
+  '--format=esm',
+  '--no-compile-autoload-dotenv',
+  '--no-compile-autoload-bunfig',
+  '--minify-whitespace',
+  '--minify-syntax',
+]
 
 /**
  * Keep the executable's own imports away from the directory it starts in. Bun resolves an import that the executable
