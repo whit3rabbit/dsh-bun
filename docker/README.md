@@ -89,6 +89,17 @@ docker run -d --name dsh \
 
 On Ubuntu 24.04 and other hosts whose AppArmor profile restricts unprivileged user namespaces, also add `--security-opt apparmor=unconfined`. Relaxing these enlarges the container's kernel syscall surface in exchange for per-command `bwrap` isolation (including network and secret-path denial). Keep Docker's default seccomp profile + Landlock if you prefer the narrower host-facing container boundary.
 
+### In Kubernetes, or without any sandbox
+
+The image needs no special permissions: it runs as user 1000, without capabilities, and under the default seccomp profile. On nodes with Linux 5.13 or newer and Landlock turned on, the agent's commands are sandboxed.
+
+- **Volumes:** mount one at `/home/dsh` and one at `/workspace`, and set `fsGroup: 1000` so that the user can write to them.
+- **`kubectl port-forward`** reaches only `localhost` in the pod. Set `args: ["--host", "127.0.0.1"]` for it. Leave that out if you use a Service, and set `DSH_PUBLIC_URL` and `DSH_TRUSTED_HOSTS` instead.
+
+If neither Landlock nor `bwrap` can run, `dsh` still starts, but refuses the agent's shell commands. If you cannot change the container's permissions, set `DSH_PERMISSION_MODE=danger-full-access`. This also works on a Mac, instead of the two options. **The agent then runs commands without a sandbox and without asking**, and can change everything that the container's user can, its settings and API keys included. Mount only what it may damage.
+
+### Browser images
+
 Avoid `--security-opt seccomp=unconfined` on the `browser` image unless you browse only trusted pages: Chromium runs with `--no-sandbox` there, so relaxing seccomp widens the syscall surface available to web page renderers. Prefer Docker's default seccomp + Landlock on `browser` images (and keep `--cap-drop=ALL --security-opt no-new-privileges:true` on both variants).
 
 Chromium runs without its own sandbox, because Docker's default seccomp profile blocks the namespaces it needs. A page that breaks out of Chromium could read the files of the container's user, including saved credentials. Use the plain tags when you do not need a browser. All sessions share one browser.

@@ -24,7 +24,7 @@ trusted=()
 for host in ${DSH_TRUSTED_HOSTS:-}; do trusted+=(--trusted-host "$host"); done
 
 # Docker Desktop for Mac shares folders through a file system of its own, on which Landlock refuses even reading.
-if grep -q ' /workspace fakeowner ' /proc/mounts \
+if [[ ${DSH_PERMISSION_MODE:-} != danger-full-access ]] && grep -q ' /workspace fakeowner ' /proc/mounts \
   && ! bwrap --ro-bind / / --dev /dev --unshare-pid --proc /proc true 2>/dev/null; then
   echo 'WARNING: the shell commands of the agent cannot use /workspace: Docker Desktop for Mac needs two more options.
 Start a new container with them, after "docker run": --security-opt seccomp=unconfined --security-opt systempaths=unconfined
