@@ -66,6 +66,27 @@ Read [Safety](SAFETY.md) before running this preview. Commands and plugins can a
 
 ## Benchmarks
 
+### macOS 27.2.1 · DSH 0.4.0-rc.1 · Bun 1.5.0
+
+Measured on 2026-12-28 on an M4 Max with 36 GB of RAM. Both Bun executables were built locally from the tagged commits.
+
+| Build | Version | Commit |
+| --- | --- | --- |
+| master | `v0.4.0-rc.1-bun1.5.0-r6` | [`2b7f45e67d`](https://github.com/whit3rabbit/dsh-bun/commit/2b7f45e67d) |
+| privacy | `v0.4.0-rc.1-bun1.5.0-r6-privacy` | [`6d95136734`](https://github.com/whit3rabbit/dsh-bun/commit/6d95136734) |
+| Upstream | `@deepseek-ai/dsh@0.4.0-rc.1` from npm | Not recorded |
+
+| Metric | Upstream · Node.js 26.15.1 | master · Bun 1.5.0 | privacy · Bun 1.5.0 |
+| --- | ---: | ---: | ---: |
+| CLI `--help` | 73–82 ms | 26 ms | 27 ms |
+| First HTTP 200 | 1,475 ms | 728 ms | 636 ms |
+| Requests per second | 2,450 | 4,070 | 4,080 |
+| Latency, p95 / p99 | 169 / 401 ms | 48 / 48 ms | 47 / 48 ms |
+| Idle RSS after 5 s | 234 MiB | 309 MiB | 300 MiB |
+| npm install or Bun executable | 632.18 MiB | 227.85 MiB | 242.67 MiB |
+
+Both Bun builds started faster and served more requests, but used more memory than upstream. Values are medians of 10 server starts, each followed by 1,000 requests over 100 connections, with none dropped. An earlier Bun build (DSH 0.3.0-rc.4, before the Web UI was embedded) reached HTTP 200 in 340 ms on this Mac.
+
 ### Windows 11 · DSH 0.3.0-rc.5 · Bun 1.5.0
 
 On a Core i9-14900F with 64 GB of RAM, the first authenticated response took **590 ms on master** and **545 ms on privacy**, down from **2,490 ms upstream**. These tests measure the local server and CLI. They exclude model inference.
@@ -85,14 +106,6 @@ Across two passes, each build started the CLI 22 times and the server 10 times. 
 
 **Startup improved most.** Tail latency barely changed. Windows trims the Bun working set after startup, so the smaller reading overstates memory savings. The size comparison counts upstream’s entire `node_modules` directory and only the Bun executable, excluding its native modules.
 
-### macOS 27.2 · DSH 0.3.0-rc.4 · Bun 1.5.0
-
-| Mac | CLI `--help` | First HTTP 200 | Idle RSS | Requests/s | p95 / p99 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| M4 Max · 36 GB | 20 ms | 340 ms | 293 MiB | 4,200 | 42 / 45 ms |
-
-Both passes used the 187.06 MiB build before the Web UI was embedded. Embedding it brought the executable to 225.17 MiB. There was no matching Node.js run on this Mac.
-
 <details>
 <summary>Test conditions, memory samples and earlier Windows results</summary>
 
@@ -105,7 +118,7 @@ The [Bun](scripts/benchmark.ts) and [upstream](scripts/benchmark-upstream.ts) sc
 
 After `Bun.gc(true)`, the Windows host calls `SetProcessWorkingSetSize` to evict resident pages. Those allocations can still be in use. Upstream skips this step.
 
-On macOS, the 10 boots ranged from 325 to 423 ms. The load test used 100 connections. Some bursts dropped connections at 256, with no drops observed at 160 or fewer.
+On macOS, the 10 server starts ranged from 647 to 901 ms on master, 610 to 725 ms on privacy and 915 to 1,612 ms upstream. Each Bun start used an empty DSH home; upstream reused one home within each pass. Each Bun build ran `--help` 30 times. Upstream ran it 11 times in each of two passes, so the table gives both medians. In earlier tests, some bursts dropped connections at 256, with no drops observed at 160 or fewer.
 
 The earlier Windows x64 results came from the DSH 0.2.1-alpha.4 checkout with Bun 1.3.5. The upstream version was not recorded. Hardware and load settings differed. Compare only within this table. The desktop sizes cover the shells alone.
 
