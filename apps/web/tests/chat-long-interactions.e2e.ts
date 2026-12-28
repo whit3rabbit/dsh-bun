@@ -317,7 +317,7 @@ describe('web e2e: long Chat interaction contract', () => {
     const child = scaffold.ctx.agents.list()
       .find(agent => !existing.has(agent.id))
     if (child === undefined) throw new Error('message branch did not create a child session')
-    expect(child.session.header.parentSession).toBeUndefined()
+    expect(child.session.header.parentSession).toBe(SESSION_ID)
     expect(child.session.inheritedEventCount).toBe(boundary.seq + 1)
     expect(child.session.snapshotEvents().some(event => carries(event, branchAssistantMarker))).toBe(true)
     expect(child.session.snapshotEvents().some(event => carries(event, FIXTURE.markers.user(BRANCH_TURN + 1)))).toBe(false)

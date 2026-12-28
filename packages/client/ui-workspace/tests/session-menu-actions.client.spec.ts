@@ -23,6 +23,8 @@ function bench() {
     items: [], pinnedSessionIds: [], archivedSessionIds: [], state: 'idle', phase: 'ready', error: null,
   })
   ctx.provide('workspaces', { list } as never)
+  const byId: Record<string, { origin?: string }> = {}
+  ctx.provide('sessions', { list: { getSnapshot: () => ({ byId }) } } as never)
   const status = provideSessionStatus(ctx)
   const permissions = new Map<string, ReturnType<typeof createSnapshotStore<boolean>>>()
   const access = (action: string) => {
@@ -36,7 +38,7 @@ function bench() {
   const fiber = ctx.plugin({ apply: (plugin: Context) => { registerSessionMenus(plugin, actions) } })
   const target = { kind: 'session' as const, value: { sessionId: brandString<SessionId>('background'), displayTitle: 'Background' } }
   const open = () => registry.resolve(target)
-  return { ctx, fiber, registry, locale, list, status, access, actions, target, open }
+  return { ctx, fiber, registry, locale, list, byId, status, access, actions, target, open }
 }
 
 it('preserves built-in order, groups, icons, command identities, and captured action targets', async () => {
@@ -151,4 +153,14 @@ it('offers Copy Session ID in the Session Header menu for the captured Session',
   await b.fiber.dispose()
   expect(later.source.getSnapshot()).toEqual([])
   later.dispose()
+})
+
+it('offers a subagent the actions that work without a place or a name of its own in the list', async () => {
+  const b = bench()
+  await b.fiber.await()
+  b.byId['background'] = { origin: 'subagent' }
+  const menu = b.open()
+  expect(menu.source.getSnapshot().map(item => item.id)).toEqual(['session.read-state/mark', 'session.fork/fork', 'session.id/copy'])
+  menu.select('session.fork/fork')
+  expect(b.actions.forkSession).toHaveBeenCalledWith('background')
 })

@@ -17,7 +17,9 @@ import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client
 import { abbreviateHomePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionDragType, WorkspaceBrowserProps } from '../contract/slots.ts'
+import { nestedStatus } from '../nesting.ts'
 import type { GroupNode, SessionNode } from '../tree.ts'
+import { nestedIndent } from './NestedRows.tsx'
 import css from './Rows.module.css'
 
 /** Sidebar-owned layout values needed by row copies mounted outside the sidebar. */
@@ -351,6 +353,20 @@ export function sessionStatuses(
   return [{ state: 'idle', label: t('status.idle') }]
 }
 
+/** Most urgent first; a collapsed row leads with whichever of its own and hidden statuses comes first here. */
+const STATUS_URGENCY: readonly StateDotState[] = ['warning', 'ongoing', 'error', 'done', 'idle']
+
+/** Statuses of a collapsed row, including what its hidden rows would show, named as theirs. */
+function foldedStatuses(node: SessionNode, t: RowTranslate): readonly [SessionStatus, ...SessionStatus[]] {
+  const own = sessionStatuses(node, t)
+  const hidden = sessionStatuses(nestedStatus(node), t)
+    .filter(status => status.state !== 'idle')
+    .map(status => ({ ...status, label: t('status.nested', { status: status.label }) }))
+  const [first, ...rest] = [...own.filter(status => hidden.length === 0 || status.state !== 'idle'), ...hidden]
+    .sort((left, right) => STATUS_URGENCY.indexOf(left.state) - STATUS_URGENCY.indexOf(right.state))
+  return first === undefined ? own : [first, ...rest]
+}
+
 /** Primary status dot plus every status's screen-reader label, shared by the search and session rows. */
 export function SessionStatusDots({ statuses }: { statuses: readonly [SessionStatus, ...SessionStatus[]] }) {
   return (
@@ -414,15 +430,20 @@ export function SessionHoverContent({ node, cwd, now, renderSlot, t }: {
 }
 
 /**
- * One top-level 32px session row: leading 16px cell (status dot, or the
+ * One 32px session row, top-level or nested: leading 16px cell (status dot, or the
  * leading seat while the row's primary state is idle), title, relative time or
  * compact pending label, and the row actions menu. A row that owns a state dot
  * keeps that cell and renders no seat, so an ambient automation mark never
  * appears beside the row's own state dot. An archived row keeps the cell blank:
  * neither marker renders there, and its live status stays on the hover card.
+ * A row with nested rows gives the leading cell to the arrow that hides them and moves the marker behind
+ * the title; while collapsed, that marker also stands for the hidden rows.
  * The row accepts Tab focus and opens with unmodified Enter or Space; descendant controls
  * handle their own activation without opening the row.
  * @param props.node - derived session node.
+ * @param props.depth - levels below the top-level row; sets the indentation.
+ * @param props.folded - whether this row's nested rows are hidden.
+ * @param props.onFold - hide or show this row's nested rows.
  * @param props.currentId - selected session id (row highlight).
  * @param props.now - epoch ms for relative-time formatting.
  * @param props.onOpen - open a session by id.
@@ -442,12 +463,15 @@ export function SessionHoverContent({ node, cwd, now, renderSlot, t }: {
  */
 export function SessionNodeItem({
   node, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuOpener,
-  useContextMenu, onReveal, drag, home, useSessionAccess, t,
+  useContextMenu, onReveal, drag, home, useSessionAccess, t, depth = 0, folded = false, onFold,
 }: {
   useContextMenu: WorkspaceBrowserProps['useContextMenu']
   renderFactorySlot: WorkspaceBrowserProps['renderFactorySlot']
   useContextMenuOpener: WorkspaceBrowserProps['useContextMenuOpener']
   node: SessionNode
+  depth?: number
+  folded?: boolean
+  onFold?: ((id: SessionNode['id'], folded: boolean) => void) | undefined
   currentId: string | undefined
   now: number
   onOpen: (id: SessionNode['id']) => void
@@ -470,15 +494,17 @@ export function SessionNodeItem({
   const row = node
   const title = displayTitle(node, t)
   const selected = node.id === currentId
-  const statuses = sessionStatuses(node, t)
+  const parent = node.children !== undefined && onFold !== undefined
+  const statuses = folded ? foldedStatuses(node, t) : sessionStatuses(node, t)
   const primaryStatus = statuses[0]
   const showStatus = primaryStatus.state !== 'idle'
   // Archived rows hold their in-place grayed slot, so manual reorder cannot
   // move them. Pinned rows drag within the pinned block: the browser gates
   // their drop targets to fellow pinned rows.
-  const renamable = useSessionAccess(node.id, 'session/rename')
+  // A subagent keeps the name its creator's catalog gives it, which a renamed Session would not change.
+  const renamable = useSessionAccess(node.id, 'session/rename') && node.subagent !== true
   const reorderable = useSessionAccess(node.id, 'workspace/insertSessionBefore')
-  const draggable = !row.blank && !row.archived
+  const draggable = !row.blank && !row.archived && node.subagent !== true
   const reorderDraggable = draggable && drag !== undefined && reorderable
   // The row's gesture and its button share one opener id, so the conversation
   // title's menu for the same Session leaves this row unchanged.
@@ -510,10 +536,19 @@ export function SessionNodeItem({
     renameArmed.current = false
     onRenameRequest(node.id, row.title)
   }, [node.id, onRenameRequest, row.title])
+  // Pending interaction and own or descendant activity outrank the
+  // unread reminder, which returns after activity stops
+  // and clears after the visible content is acknowledged. Archived rows keep the slot
+  // blank — the grayed row carries the archived look — and their live
+  // status stays on the hover card only.
+  const marker = !row.archived && !row.blank && (showStatus
+    ? <SessionStatusDots statuses={statuses} />
+    : renderSlot('sidebar.session.row.leading', { sessionId: node.id }))
   const ownRow = (
     <div
       ref={rowRef}
       data-row-key={`session:${node.id}`}
+      style={nestedIndent(depth)}
       className={clsx(
         css.sessionRow, selected && css.selected, menuOpen && css.menuOpen,
         row.archived && css.archived,
@@ -521,6 +556,8 @@ export function SessionNodeItem({
       )}
       role="treeitem"
       aria-selected={selected}
+      aria-level={depth === 0 ? undefined : depth + 1}
+      aria-expanded={parent ? !folded : undefined}
       aria-description={row.archived ? t('toast.archivedNotOpenable') : undefined}
       tabIndex={0}
 
@@ -562,16 +599,21 @@ export function SessionNodeItem({
           drag.drop(rowHalf(e))
         }}
     >
-      {/* Pending interaction and own or descendant activity outrank the
-          unread reminder, which returns after activity stops
-          and clears after the visible content is acknowledged. Archived rows keep the slot
-          blank — the grayed row carries the archived look — and their live
-          status stays on the hover card only. */}
-      <span className={css.slot}>
-        {!row.archived && !row.blank && (showStatus
-          ? <SessionStatusDots statuses={statuses} />
-          : renderSlot('sidebar.session.row.leading', { sessionId: node.id }))}
-      </span>
+      {parent
+        ? (
+          <button
+            type="button"
+            className={clsx(css.slot, css.foldButton)}
+            aria-label={t(folded ? 'nested.show' : 'nested.hide', { name: title })}
+            onClick={(e) => {
+              e.stopPropagation()
+              onFold(node.id, !folded)
+            }}
+          >
+            <IconTriangleRightFillRegular className={clsx(css.arrow, !folded && css.arrowOpen)} />
+          </button>
+        )
+        : <span className={css.slot}>{marker}</span>}
       <MarqueeText
         ref={titleRef}
         className={css.title}
@@ -580,6 +622,7 @@ export function SessionNodeItem({
       >
         {title}
       </MarqueeText>
+      {parent && <span className={clsx(css.slot, css.parentMarker)}>{marker}</span>}
       {/* Blank rows have no first prompt, so neither trailing details nor
           actions for existing content are available. */}
       {!row.blank && (
@@ -605,9 +648,12 @@ export function SessionNodeItem({
             size: 'row',
             opener: menuOpener,
           })}
-          <span className={css.rowQuickActions}>
-            {renderSlot('sidebar.workspaces.session.row.action', { sessionId: node.id, displayTitle: row.title })}
-          </span>
+          {/* Pin and archive act on list members, and a subagent is listed only through its creator. */}
+          {node.subagent !== true && (
+            <span className={css.rowQuickActions}>
+              {renderSlot('sidebar.workspaces.session.row.action', { sessionId: node.id, displayTitle: row.title })}
+            </span>
+          )}
         </span>
       )}
     </div>

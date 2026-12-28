@@ -207,7 +207,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     private readonly directoryPicker: ClientRemote['directoryPicker'],
     private readonly workspaces: IWorkspaces,
     private readonly sessions: ISessions,
-    private readonly view: Pick<WorkspaceViewStoreActions, 'pinSessionOrder' | 'placeForkOrder'>,
+    private readonly view: Pick<WorkspaceViewStoreActions, 'pinSessionOrder' | 'placeForkOrder' | 'setSessionsCollapsed'>,
     private readonly notify: (toast: RowToast) => void,
     recentViewLimit: ObservableSnapshot<number | undefined>,
     private readonly openEditProject: (workspaceId: WorkspaceId) => void,
@@ -405,6 +405,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   private placeFork(childId: SessionId, sourceId: SessionId): void {
     const { items, pinnedSessionIds, archivedSessionIds, phase } = this.workspaces.list.getSnapshot()
     if (this.lifetime.signal.aborted || phase !== 'ready') return
+    // The new fork nests beneath its source, which must be open to show it.
+    this.view.setSessionsCollapsed([sourceId], false)
     this.view.placeForkOrder(
       childId,
       sourceId,

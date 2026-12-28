@@ -161,9 +161,9 @@ interface SessionHeader {
    */
   readonly cwd?: string
   /**
-   * Direct creator of a subagent Session, or the source of a side conversation or of a rewind child. Ordinary
-   * forks omit this field; historical ordinary forks may retain their source id here. Presence alone
-   * does not classify a Session as a subagent; use `origin` for that distinction.
+   * Direct creator of a subagent Session, or the source of a fork, a side conversation or a rewind child.
+   * Ordinary forks from releases that recorded no source omit it. Presence alone does not classify a Session
+   * as a subagent and grants nothing; use `origin` for that distinction.
    */
   readonly parentSession?: SessionId
   /**
@@ -213,7 +213,7 @@ Session data carries the header, inherited cut, event log, and writable handle. 
  */
 interface SessionHeaderMeta {
   readonly cwd?: string
-  /** Direct creator of a subagent Session or source of a side conversation or rewind child; see {@link SessionHeader.parentSession}. */
+  /** Direct creator of a subagent Session, or source of a fork, side conversation or rewind child; see {@link SessionHeader}. */
   readonly parentSession?: SessionId
   readonly createdAt?: number
   readonly isSeeded?: boolean

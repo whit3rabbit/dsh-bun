@@ -976,16 +976,20 @@ describe('WorkspaceBrowser', () => {
     expect(screen.getByText('session-60')).toBeTruthy()
   })
 
-  it('selects the parent row while the main view shows its subagent Session', () => {
+  it('selects the row of the viewed subagent Session, or the collapsed row that hides it', () => {
     const child = summary('child', 0, { origin: 'subagent', parentId: sid('parent') })
-    mount({
+    const b = mount({
       useSessions: hook(sessionState([summary('parent', 2), summary('other', 1), child], { main: child.id })),
       useWorkspaces: hook(workspaceState([workspace('alpha', ['parent', 'other'])])),
     })
     const selected = (name: string) => screen.getByText(name).closest('[role="treeitem"]')?.getAttribute('aria-selected')
-    expect(selected('parent')).toBe('true')
+    expect(selected('child')).toBe('true')
+    expect(selected('parent')).toBe('false')
     expect(selected('other')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: '隐藏“parent”下的会话' }))
     expect(screen.queryByText('child')).toBeNull()
+    expect(selected('parent')).toBe('true')
+    expect(b.props.open).not.toHaveBeenCalled()
   })
 
   it('covers the current session and a parent with a running child', () => {
@@ -1383,17 +1387,80 @@ describe('WorkspaceBrowser', () => {
     expect(unarchiveSession).toHaveBeenCalledWith(sid('gone'))
   })
 
-  it('renders a fork child as a top-level row without a session twist', () => {
-    const parent = summary('parent-s', 2)
-    const child = { ...summary('child-s', 1), parentId: parent.id }
+  it.each(['workspace', 'workspace-tree', 'flat'] as const)('indents forks and subagents beneath their source and keeps them hidden in the %s list', (groupBy) => {
+    localStorage.clear()
+    const preferences = createWorkspaceViewStore().create()
+    preferences.actions.setGroupBy(groupBy)
+    preferences.actions.setGroupExpanded('alpha', true)
+    const parent = summary('parent-s', 9)
+    const props = {
+      useSessions: hook(sessionState([
+        parent, summary('plain-s', 5), summary('fork-s', 1, { parentId: parent.id }),
+        summary('helper-s', 2, { parentId: parent.id, origin: 'subagent' }),
+      ])),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['parent-s', 'plain-s', 'fork-s'])])),
+    }
+    const b = mount(props)
+    const row = (name: string) => screen.getByText(name).closest<HTMLElement>('[role="treeitem"]')!
+    const names = () => screen.getAllByRole('treeitem').map(item => /[a-z]+-s/.exec(item.textContent ?? '')?.[0])
+      .filter(name => name !== undefined)
+    expect(names()).toEqual(['parent-s', 'fork-s', 'helper-s', 'plain-s'])
+    expect(row('parent-s').getAttribute('aria-expanded')).toBe('true')
+    expect(row('plain-s').querySelector('[aria-label*="plain-s”下"]')).toBeNull()
+    for (const name of ['fork-s', 'helper-s']) {
+      expect(row(name).style.getPropertyValue('--dsh-session-indent')).toBe('12px')
+      expect(row(name).getAttribute('aria-level')).toBe('2')
+    }
+    // A fork can be dragged as a reference; a subagent has no place in any list to drag from.
+    expect(row('fork-s').getAttribute('draggable')).toBe('true')
+    expect(row('helper-s').getAttribute('draggable')).toBe('false')
+
+    fireEvent.click(screen.getByRole('button', { name: '隐藏“parent-s”下的会话' }))
+    expect(names()).toEqual(['parent-s', 'plain-s'])
+    expect(b.props.open).not.toHaveBeenCalled()
+    b.view.unmount()
+    const restored = mount(props)
+    expect(names()).toEqual(['parent-s', 'plain-s'])
+    fireEvent.click(screen.getByRole('button', { name: '显示“parent-s”下的会话' }))
+    expect(names()).toEqual(['parent-s', 'fork-s', 'helper-s', 'plain-s'])
+    expect(restored.store.getSnapshot().collapsedSessions).toEqual([])
+  })
+
+  it('keeps a pending request visible on the collapsed row that hides it', () => {
+    localStorage.clear()
+    const parent = summary('parent-s', 9)
+    const child = summary('fork-s', 1, { parentId: parent.id })
     mount({
       useSessions: hook(sessionState([parent, child])),
-      useWorkspaces: hook(workspaceState([workspace('alpha', ['parent-s', 'child-s'])])),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['parent-s', 'fork-s'])])),
+      useSessionStatus: hook(new Map([[child.id, {
+        running: undefined, completionUnread: false, completionFailed: false, pendingInteraction: { kind: 'approval' } as never,
+      }]]) as SessionStatusSnapshot),
     })
     fireEvent.click(screen.getByText('alpha'))
-    expect(screen.getByText('child-s')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /展开|收起/ })).toBeNull()
-    expect(screen.getByText('child-s').closest('[role="treeitem"]')?.getAttribute('draggable')).toBe('true')
+    const row = () => screen.getByText('parent-s').closest('[role="treeitem"]')
+    expect(row()?.textContent).not.toContain('等待审批')
+    fireEvent.click(screen.getByRole('button', { name: '隐藏“parent-s”下的会话' }))
+    expect(row()?.textContent).toContain('等待审批（下级会话）')
+  })
+
+  it('limits a long run of nested rows and forgets collapsed Sessions that are gone', () => {
+    localStorage.clear()
+    const parent = summary('parent-s', 99)
+    const helpers = Array.from({ length: 8 }, (_, index) =>
+      summary(`helper-${index + 1}`, 9 - index, { parentId: parent.id, origin: 'subagent' }))
+    const b = mount({
+      useSessions: hook(sessionState([parent, ...helpers])),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['parent-s'])])),
+    })
+    fireEvent.click(screen.getByText('alpha'))
+    expect(screen.getAllByText(/^helper-/)).toHaveLength(5)
+    fireEvent.click(screen.getByRole('button', { name: '展开其余 3 个会话' }))
+    expect(screen.getAllByText(/^helper-/)).toHaveLength(8)
+    fireEvent.click(screen.getByRole('button', { name: '收起' }))
+    expect(screen.getAllByText(/^helper-/)).toHaveLength(5)
+    act(() => { b.store.actions.setSessionsCollapsed(['parent-s', 'gone'], true) })
+    expect(b.store.getSnapshot().collapsedSessions).toEqual(['parent-s'])
   })
 
   it('expands the target group before starting a session from its ＋', () => {
