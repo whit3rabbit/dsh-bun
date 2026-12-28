@@ -23,6 +23,14 @@ trusted=()
 # One or more host[:port] names, separated by spaces.
 for host in ${DSH_TRUSTED_HOSTS:-}; do trusted+=(--trusted-host "$host"); done
 
+# Docker Desktop for Mac shares folders through a file system of its own, on which Landlock refuses even reading.
+if grep -q ' /workspace fakeowner ' /proc/mounts \
+  && ! bwrap --ro-bind / / --dev /dev --unshare-pid --proc /proc true 2>/dev/null; then
+  echo 'WARNING: the shell commands of the agent cannot use /workspace: Docker Desktop for Mac needs two more options.
+Start a new container with them, after "docker run": --security-opt seccomp=unconfined --security-opt systempaths=unconfined
+See https://github.com/whit3rabbit/dsh-bun/blob/master/docker/README.md#on-a-mac' >&2
+fi
+
 # dsh refuses wildcard addresses, so it listens on the container's own address, which published ports reach.
 exec dsh web ${patches[@]+"${patches[@]}"} ${trusted[@]+"${trusted[@]}"} \
   --no-open --host "$(dsh-address)" --port 3080 --public-url "${DSH_PUBLIC_URL:-http://localhost:3080/}" "$@"

@@ -1,0 +1,4 @@
+#!/bin/sh
+# At the first start dsh asks this program for the Documents folder and opens deepseek-harness/default-workspace in it.
+# Debian's slim image has no such program. The Dockerfile links that folder to /workspace, the mounted project.
+echo /opt/dsh/documents

@@ -43,7 +43,9 @@ COPY --from=bundle /node_modules /opt/dsh/node_modules
 COPY --chmod=755 bin/ /usr/local/bin/
 RUN ln -s /opt/dsh/dsh /opt/dsh/rg /usr/local/bin/ \
   && useradd --create-home --uid 1000 --shell /bin/bash dsh \
-  && install -d -o dsh -g dsh /workspace /home/dsh/.dsh
+  && install -d -o dsh -g dsh /workspace /home/dsh/.dsh \
+  && mkdir -p /opt/dsh/documents/deepseek-harness \
+  && ln -s /workspace /opt/dsh/documents/deepseek-harness/default-workspace
 # The Web UI starts its terminals with $SHELL.
 ENV HOME=/home/dsh SHELL=/bin/bash LANG=C.UTF-8
 USER dsh

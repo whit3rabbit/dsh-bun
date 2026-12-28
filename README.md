@@ -128,13 +128,14 @@ The earlier Windows x64 results came from the DSH 0.2.1-alpha.4 checkout with Bu
 Check [Docker Hub](https://hub.docker.com/r/followthewhit3rabbit/dsh-bun/tags) for the `privacy` tag first. If it is missing, use the local build below. The `latest` image enables DeepSeek services. Run from the project directory you want the container to edit.
 
 ```sh
-docker run -d --name dsh-privacy -p 127.0.0.1:3080:3080 \
+docker run -it --rm --name dsh-privacy -p 127.0.0.1:3080:3080 \
   -v dsh-privacy-home:/home/dsh -v "$PWD:/workspace" \
   followthewhit3rabbit/dsh-bun:privacy
-docker logs dsh-privacy
 ```
 
-Open the login URL from the logs and keep it private. It changes on restart. The named volume keeps your sessions, settings and credentials. Use a separate volume for each edition.
+Open the login URL that it prints and keep it private. It changes on restart. The named volume keeps your sessions, settings and credentials. Use a separate volume for each edition.
+
+**On a Mac, Docker Desktop needs [two more options](docker/README.md#on-a-mac)**, or the agent's shell commands cannot use your project.
 
 | Edition | Web UI | With Chromium and Playwright |
 | --- | --- | --- |
