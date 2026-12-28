@@ -248,7 +248,7 @@ describe('Session ordering', () => {
       .toEqual(['source', 'orphan', 'self'])
   })
 
-  it.each(['workspace', 'ungrouped', 'flat'] as const)('keeps forks of pinned sources in the ordinary %s section', (mode) => {
+  it.each(['workspace', 'ungrouped', 'flat'] as const)('nests forks of pinned sources beneath them in the %s list', (mode) => {
     const sessions = list(
       summary('source', 1), summary('other-pin', 2), summary('ordinary', 3),
       { ...summary('fork', 4), parentId: sid('source') },
@@ -261,7 +261,8 @@ describe('Session ordering', () => {
         sessions, mode === 'workspace' ? [workspace('alpha', order)] : [], state, noAttention,
         view([mode === 'workspace' ? 'alpha' : UNGROUPED_KEY], order),
       )[0]!.sessions
-    expect(rows.map(row => row.id)).toEqual(['source', 'other-pin', 'ordinary', 'fork'])
+    expect(rows.map(row => row.id)).toEqual(['source', 'other-pin', 'ordinary'])
+    expect(rows[0]!.children?.map(row => row.id)).toEqual(['fork'])
   })
 
   it('keeps archive filtering out of complete flat membership', () => {
@@ -415,7 +416,7 @@ describe('deriveGroups', () => {
     expect(search.items[0]).toMatchObject({ completed: unread, failed: unread })
   })
 
-  it('hides subagent-origin sessions and reads direct running counts from catalogs', () => {
+  it('nests subagent-origin sessions and reads direct running counts from catalogs', () => {
     const parent = summary('parent', 1)
     const subagent = {
       ...summary('subagent', 3), parentId: parent.id, origin: 'subagent' as const, running: true,
@@ -446,14 +447,20 @@ describe('deriveGroups', () => {
       view(['first']),
     )
 
-    expect(groups[0]!.sessions.map(node => node.id)).toEqual([parent.id, fork.id])
+    // The fork was taken from the subagent, so it sits between that subagent and its own.
+    const family = [{
+      id: parent.id, running: false, runningSubagentCount: 1,
+      children: [{
+        id: subagent.id, title: 'subagent', subagent: true, runningSubagentCount: 1,
+        children: [
+          { id: fork.id, running: false, runningSubagentCount: 1, children: [{ id: forkChild.id }] },
+          { id: grandchild.id },
+        ],
+      }],
+    }]
+    expect(groups[0]!.sessions).toMatchObject(family)
     expect(groups[0]!.sessionCount).toBe(2)
-    expect(groups[0]!.sessions[0]).toMatchObject({ running: false, runningSubagentCount: 1 })
-    expect(groups[0]!.sessions[1]).toMatchObject({ running: false, runningSubagentCount: 1 })
-    expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default'), noRows, noAttention)
-      .map(node => [node.id, node.runningSubagentCount])).toEqual([
-      [parent.id, 1], [fork.id, 1],
-    ])
+    expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default'), noRows, noAttention)).toMatchObject(family)
     expect(searchResults(
       sessions, [workspace('first', ['parent', 'fork'])], 'parent', noArchive, 'default',
       noAttention, { items: [], hasMore: false }, 10,
@@ -500,7 +507,7 @@ describe('deriveGroups', () => {
     expect(counts(statuses)).toEqual([0, 0, 0])
   })
 
-  it('ignores fork lineage and sorts every ungrouped session as a top-level row', () => {
+  it('nests ungrouped forks and leaves those with an unusable source at the top level', () => {
     const parent = summary('parent', 1)
     const oldChild = { ...summary('old-child', 10), parentId: parent.id }
     const newChild = { ...summary('new-child', 20), parentId: parent.id }
@@ -520,9 +527,10 @@ describe('deriveGroups', () => {
 
     expect(groups).toHaveLength(1)
     expect(groups[0]!.sessions.map(node => node.id)).toEqual([
-      newChild.id, tieA.id, tieB.id, oldChild.id,
-      cycleB.id, cycleA.id, orphan.id, self.id, parent.id,
+      cycleB.id, orphan.id, self.id, parent.id,
     ])
+    expect(groups[0]!.sessions[0]!.children?.map(node => node.id)).toEqual([cycleA.id])
+    expect(groups[0]!.sessions[3]!.children?.map(node => node.id)).toEqual([newChild.id, tieA.id, tieB.id, oldChild.id])
 
     // Equal timestamps use ids as a deterministic tiebreak in either input order.
     expect(deriveGroups(
@@ -629,13 +637,14 @@ describe('deriveGroups', () => {
 })
 
 describe('deriveFlat', () => {
-  it('renders ordinary forks in the supplied order regardless of timestamps', () => {
+  it('renders rows in the supplied order regardless of timestamps, with forks beneath their source', () => {
     const parent = summary('parent', 10)
     const child = { ...summary('child', 30), parentId: parent.id }
     const tieB = summary('tie-b', 20)
     const tieA = summary('tie-a', 20)
     const rows = deriveFlat(list(parent, child, tieB, tieA), [parent.id, tieA.id, child.id, tieB.id], noRows, noAttention)
-    expect(rows.map(row => row.id)).toEqual([parent.id, tieA.id, child.id, tieB.id])
+    expect(rows.map(row => row.id)).toEqual([parent.id, tieA.id, tieB.id])
+    expect(rows[0]!.children?.map(row => row.id)).toEqual([child.id])
   })
 
   it('hides subagent-origin rows but keeps ordinary forks', () => {

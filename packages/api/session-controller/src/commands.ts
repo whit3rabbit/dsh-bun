@@ -78,7 +78,7 @@ export type ForkSetupHook = (agentCtx: Context, agent: Agent) => void | Promise<
 export interface ForkPlan {
   /** The cut, resolved over the source's stored events. */
   readonly cut: ForkCut
-  /** Child header fields that classify the child and name its source; omitted for an ordinary fork. */
+  /** Child header fields that name its source and, for any but an ordinary fork, classify the child. */
   readonly meta?: Pick<SessionForkMeta, 'origin' | 'parentSession'>
   /** Runs first in the child's setup, before model selection is installed and the Agent preset mounts. */
   readonly beforePresetMount?: ForkSetupHook
@@ -238,7 +238,8 @@ export class SessionCommandController {
    * `atSeq` is the inclusive cut; an omitted value selects the latest
    * completed-turn prefix. The cut is a stored event: the interrupted-turn
    * closers a cold read appends in memory are neither selected nor inherited.
-   * An open cut receives synthetic fork closers. The child records no source.
+   * An open cut receives synthetic fork closers. The child names its source as
+   * `parentSession` without an `origin`, so it stays an ordinary Session.
    * @param request - source Session and optional exact event boundary.
    * @returns the new Session identity.
    */
@@ -257,7 +258,7 @@ export class SessionCommandController {
         })
       }
     }
-    return this.forkSession(request.sessionId, () => ({ cut }))
+    return this.forkSession(request.sessionId, () => ({ cut, meta: { parentSession: request.sessionId } }))
   }
 
   /**

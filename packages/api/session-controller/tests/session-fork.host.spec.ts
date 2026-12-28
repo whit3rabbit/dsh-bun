@@ -390,7 +390,7 @@ describe('sessions.fork', () => {
     },
   )
 
-  it('cuts exactly at a completed turn and retains cwd without source lineage', async () => {
+  it('cuts exactly at a completed turn and records its source and cwd', async () => {
     const ctx = await composed()
     const source = await liveAgent(ctx, 'session-source', 2)
     const response = await (await remote(ctx)).fork(request({ sessionId: source.id, atSeq: 2 }))
@@ -400,7 +400,7 @@ describe('sessions.fork', () => {
     expect(child?.snapshotEvents().map(event => event.type)).toEqual([
       'turn/start', 'user/message', 'turn/end', 'session/end-seed',
     ])
-    expect(child?.header.parentSession).toBeUndefined()
+    expect(child?.header.parentSession).toBe(source.id)
     expect(child?.header.cwd).toBe('/proj')
     expect(child?.header.origin).toBeUndefined()
     await ctx.fiber.dispose()
@@ -450,7 +450,7 @@ describe('sessions.fork', () => {
       cwd: '/proj',
     })
     expect(ctx.sessions.get(response.value.sessionId)?.header.origin).toBeUndefined()
-    expect(ctx.sessions.get(response.value.sessionId)?.header.parentSession).toBeUndefined()
+    expect(ctx.sessions.get(response.value.sessionId)?.header.parentSession).toBe(grandchild.id)
     await ctx.fiber.dispose()
   })
 
@@ -530,7 +530,7 @@ describe('sessions.fork', () => {
       cwd: '/proj',
     })
     expect(ctx.sessions.get(response.value.sessionId)?.header.origin).toBeUndefined()
-    expect(ctx.sessions.get(response.value.sessionId)?.header.parentSession).toBeUndefined()
+    expect(ctx.sessions.get(response.value.sessionId)?.header.parentSession).toBe(sourceId)
     await ctx.fiber.dispose()
   })
 
@@ -590,7 +590,7 @@ describe('sessions.fork', () => {
     }
   })
 
-  it.each(['subagent', 'side'] as const)('forks a %s Session into an ordinary child that records no source', async (origin) => {
+  it.each(['subagent', 'side'] as const)('forks a %s Session into an ordinary child that names it as its source', async (origin) => {
     const ctx = await composed()
     try {
       const source = await liveAgent(ctx, `session-${origin}-source`, 1, 'none', { parentSession: sid('session-parent'), origin })
@@ -600,7 +600,7 @@ describe('sessions.fork', () => {
       if (!response.ok) throw response.error
       const header = ctx.sessions.get(response.value.sessionId)!.header
       expect(header.origin).toBeUndefined()
-      expect(header.parentSession).toBeUndefined()
+      expect(header.parentSession).toBe(source.id)
     } finally {
       await ctx.fiber.dispose()
     }
