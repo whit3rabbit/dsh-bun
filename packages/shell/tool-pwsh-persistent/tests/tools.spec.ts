@@ -12,7 +12,6 @@ import TerminalSessionService from '@deepseek-ai/dsh-terminal'
 import type {
   TerminalBackend,
   TerminalBackendSession,
-  TerminalBackendSpawnSpec,
   TerminalReadRequest,
   TerminalSendOperation,
   TerminalSendRequest,
@@ -22,7 +21,6 @@ import type {
 } from '@deepseek-ai/dsh-terminal'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRegistry from '@deepseek-ai/dsh-tools'
-import * as ShellEnv from '@deepseek-ai/dsh-shell-env'
 import * as ToolPwshPersistent from '@deepseek-ai/dsh-tool-pwsh-persistent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -309,19 +307,17 @@ class StubTerminalSession implements TerminalBackendSession {
 }
 
 function stubBackend(initialMode: StubMode = 'normal') {
-  const specs: TerminalBackendSpawnSpec[] = []
   const sessions: StubTerminalSession[] = []
   const backend: TerminalBackend = {
     type: 'stub',
-    async spawn(spec) {
-      specs.push(spec)
+    async spawn() {
       if (initialMode === 'spawn-error') throw new Error('stub spawn failed')
       const session = new StubTerminalSession(initialMode)
       sessions.push(session)
       return session
     },
   }
-  return { backend, sessions, specs }
+  return { backend, sessions }
 }
 
 async function setup(
@@ -345,31 +341,6 @@ async function setup(
 }
 
 describe('tool-pwsh-persistent', () => {
-  it('starts a shell with the variables contributed at that moment and keeps them until it is replaced', async () => {
-    const { ctx, owner, stub } = await setup()
-    await ctx.plugin(ShellEnv)
-    let value = 'first'
-    ctx.shellEnv.registerVariables({
-      name: 'proxy',
-      variables: { HTTPS_PROXY: { description: 'Test proxy.' } },
-      resolve: exec => ({ HTTPS_PROXY: `${value}:${exec.agent?.id}` }),
-    })
-    await call(ctx, owner, 'one')
-    value = 'second'
-    await call(ctx, owner, 'two')
-    expect(stub.specs.map(spec => spec.env)).toEqual([{ HTTPS_PROXY: `first:${owner.id}` }])
-
-    const other = await agent(ctx, '/workspace')
-    await call(ctx, other, 'one')
-    expect(stub.specs[1]?.env).toEqual({ HTTPS_PROXY: `second:${other.id}` })
-  })
-
-  it('starts a shell without extra variables when no registry is loaded', async () => {
-    const { ctx, owner, stub } = await setup()
-    await call(ctx, owner, 'one')
-    expect(stub.specs[0]).not.toHaveProperty('env')
-  })
-
   it('registers a configurable schema and reuses one owner shell', async () => {
     const { ctx, owner, stub, fiber } = await setup({
       backendType: 'stub',

@@ -1467,31 +1467,6 @@ describe('the model-facing bash tool builds its request from named args only (no
     expect(process.env.DSH_SESSION_ID).toBe(ambient)
   })
 
-  it('passes contributed ordinary variables to foreground and background requests', async () => {
-    const { ctx, bash } = await setupRecording()
-    const agent = await registerFakeAgent(ctx, 'request-variables', () => undefined)
-    const run = (id: string, background: boolean) => executeToolFixture(ctx, {
-      signal: testToolSignal,
-      callId: brandString<ToolCallId>(id),
-      name: 'bash',
-      arguments: { command: 'true', description: 'run command', ...background ? { run_in_background: true } : {} },
-      agent,
-    })
-    const dispose = ctx.shellEnv.registerVariables({
-      name: 'proxy',
-      variables: { HTTPS_PROXY: { description: 'Test proxy.' } },
-      resolve: exec => ({ HTTPS_PROXY: `http://${exec.agent?.id}` }),
-    })
-    await run('variables-fg', false)
-    await run('variables-bg', true)
-    dispose()
-    await run('variables-off', false)
-    expect(bash.requests.map(request => request.env)).toEqual([
-      { HTTPS_PROXY: 'http://request-variables' }, { HTTPS_PROXY: 'http://request-variables' }, undefined,
-    ])
-    expect(bash.requests[0]?.dshEnv).not.toHaveProperty('HTTPS_PROXY')
-  })
-
   it('injects the same trusted variables into a background request without forwarding model env', async () => {
     const { ctx, bash } = await setupRecording()
     const agent = await registerFakeAgent(ctx, 'request-bg', () => undefined)

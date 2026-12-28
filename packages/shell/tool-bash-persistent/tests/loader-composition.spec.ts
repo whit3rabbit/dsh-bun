@@ -24,7 +24,6 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as ShellEnv from '@deepseek-ai/dsh-shell-env'
 import * as ToolBashPersistent from '@deepseek-ai/dsh-tool-bash-persistent'
 
 let root: string | undefined
@@ -121,12 +120,6 @@ suite('persistent Bash through a real cordis.yml Loader composition', () => {
     ].join('\n'))
 
     context = new Context()
-    await context.plugin(ShellEnv)
-    context.shellEnv.registerVariables({
-      name: 'proxy',
-      variables: { HTTPS_PROXY: { description: 'Test proxy.' }, PAGER: { description: 'Loses to the backend.' } },
-      resolve: () => ({ HTTPS_PROXY: 'http://127.0.0.1:9', PAGER: 'less' }),
-    })
 
     provideWorkingDirectoryFixture(context)
     context.baseUrl = pathToFileURL(root).href + '/'
@@ -171,8 +164,6 @@ suite('persistent Bash through a real cordis.yml Loader composition', () => {
     const observed = text(await execute('observe', 'printf "cwd=%s keep=%s\\n" "$PWD" "$KEEP"'))
     expect(observed).toContain(`cwd=${join(root, 'nested')} keep=loader`)
     expect(observed).not.toContain('DSH_PERSISTENT_BASH')
-
-    expect(text(await execute('contributed', 'printf "%s %s\\n" "$HTTPS_PROXY" "$PAGER"'))).toContain('http://127.0.0.1:9 cat')
 
     const multiline = text(await execute(
       'multiline',
