@@ -35,37 +35,36 @@ export function BrowserPanel({ useBrowser, useTabInfo, open, go, history, close,
   const view = useBrowser(state => state.view) ?? STOPPED
   const [picked, setPicked] = useState<{ readonly id: string; readonly instead: string | undefined }>()
   const chosen = picked?.instead === view.current ? view.tabs.find(tab => tab.id === picked?.id) : undefined
+  if (picked !== undefined && chosen === undefined) setPicked(undefined)
   const shown = chosen ?? view.tabs.find(tab => tab.id === view.current)
-  const [draft, setDraft] = useState<string>()
-  const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<BrowserFailure>()
-  const area = useRef<HTMLDivElement>(null)
-
-  const run = useCallback(async (operation: Promise<BrowserFailure | undefined>): Promise<boolean> => {
-    setBusy(true)
-    setFailure(undefined)
-    const failed = await operation
-    setBusy(false)
-    setFailure(failed)
-    return failed === undefined
-  }, [])
   const shownId = shown?.id
+  const [toolbar, setToolbar] = useState<{
+    tabId: string | undefined
+    draft?: string | undefined
+    pending?: Promise<BrowserFailure | undefined> | undefined
+    failure?: BrowserFailure | undefined
+  }>({ tabId: shownId })
+  const { draft, pending, failure } = toolbar
+  const busy = pending !== undefined
+  if (toolbar.tabId !== shownId) {
+    // Opening the first address creates a tab before navigation finishes.
+    const starting = toolbar.tabId === undefined && busy
+    setToolbar(starting ? { ...toolbar, tabId: shownId } : { tabId: shownId })
+  }
+  const area = useRef<HTMLDivElement>(null)
+  const run = useCallback(async (operation: Promise<BrowserFailure | undefined>, visiting = false): Promise<void> => {
+    setToolbar(previous => ({ ...previous, pending: operation, failure: undefined }))
+    const failed = await operation
+    setToolbar((previous) => {
+      if (previous.pending !== operation) return previous
+      const clear = visiting && failed === undefined && previous.draft === draft
+      return { ...previous, pending: undefined, failure: failed, draft: clear ? undefined : previous.draft }
+    })
+  }, [draft])
   const reload = useCallback(() => { if (shownId !== undefined) void run(history(shownId, 'reload')) }, [run, history, shownId])
   useEffect(() => seat.actions.bindCommands({ refresh: reload }), [seat.actions, reload])
-  // What was typed and what failed belong to the tab they were about.
-  const [about, setAbout] = useState(shownId)
-  if (about !== shownId) {
-    setAbout(shownId)
-    // The first page of a new tab still belongs to the address being opened.
-    if (!busy) {
-      setDraft(undefined)
-      setFailure(undefined)
-    }
-  }
-
-  const visit = useCallback(async (address: string): Promise<void> => {
-    if (await run(go(shownId, address))) setDraft(undefined)
-  }, [run, go, shownId])
+  const visit = useCallback((address: string) => run(go(shownId, address), true), [run, go, shownId])
+  const setDraft = (value: string | undefined): void => { setToolbar(previous => ({ ...previous, draft: value })) }
   const submit = (event: SyntheticEvent): void => {
     event.preventDefault()
     const address = draft ?? shown?.url ?? ''

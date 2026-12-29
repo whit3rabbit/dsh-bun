@@ -276,14 +276,14 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
       tabId: TAB_ID,
       ref: { type: 'string', required: true },
       value: { type: 'string', required: true, description: 'Text, option value or label, or "true"/"false".' },
-      submit: { type: 'boolean', description: 'Also submit the form.' },
+      submit: { type: 'boolean', description: 'Request form submission. The page may handle or cancel it.' },
     },
     output: OUTPUT,
     presentCall: args => ({ card: 'generic', title: args.submit === true ? 'Fill and submit browser form' : 'Fill browser form field', kind: 'edit' }),
     async execute(args, exec): Promise<ToolValue> {
       return await onTab(exec, args.tabId, async ({ page, tabs }, tab, signal) => {
         await page.fill(tab, args.ref, args.value, args.submit ?? false, signal)
-        return after(tabs, tab, args.submit === true ? 'Set the value and submitted the form.' : 'Set the value.')
+        return after(tabs, tab, args.submit === true ? 'Set the value and requested form submission.' : 'Set the value.')
       })
     },
   }))
@@ -299,7 +299,7 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
         enum: ['screenshot', 'click', 'double_click', 'triple_click', 'right_click', 'hover', 'mousedown', 'mouseup', 'drag', 'type', 'key', 'scroll', 'wait'],
       },
       ref: { type: 'string', description: 'Element to act on, instead of coordinate.' },
-      coordinate: { type: 'array', items: { type: 'number' }, description: '[x, y]. For drag, where to release.' },
+      coordinate: { type: 'array', items: { type: 'number' }, description: '[x, y]. For drag, where to release. Both endpoints must be visible.' },
       startCoordinate: { type: 'array', items: { type: 'number' }, description: '[x, y] where a drag starts.' },
       text: { type: 'string', description: 'Text for type. Keys for key, such as "Enter", "Control+a", or "Tab Tab".' },
       scrollDirection: { type: 'string', enum: ['up', 'down', 'left', 'right'], description: 'Default down.' },
