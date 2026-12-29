@@ -138,10 +138,10 @@ export class LocalTerminalHandle implements SubprocessTerminalHandle {
 
   // node-pty writes synchronously; the seam returns a promise for remote transports.
   // oxlint-disable-next-line typescript/require-await -- Preserve promise rejection semantics at the async provider contract.
-  async write(data: string): Promise<void> {
+  async write(data: string | Uint8Array): Promise<void> {
     if (this.exited) throw new Error('terminal process has exited')
     this.shellActivity?.invalidate()
-    this.terminal.write(data)
+    this.terminal.write(typeof data === 'string' ? data : Buffer.from(data))
   }
 
   // oxlint-disable-next-line typescript/require-await -- Provider operations share promise rejection semantics.
