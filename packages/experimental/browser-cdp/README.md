@@ -59,6 +59,12 @@ Set `cdpEndpoint` to the debugging address of a Chromium browser on this compute
 
 Such a browser may also load `https://` first when the agent opens an `http://` address. The agent then has to ask for the `https://` site as well. Add `--disable-features=HttpsUpgrades,HttpsFirstBalancedMode` to prevent that.
 
+### Forms and dragging
+
+`browser_form_input` checks the resulting state of checkboxes and radio buttons before requesting submission. If form validation blocks the submit event, the tool reports a failure. A submit event confirms only that the browser requested submission. The page can still cancel it.
+
+For a drag with `browser_computer`, keep both ends visible. Scrolling to find the destination would move the starting point.
+
 ### Files
 
 `browser_file_upload` accepts regular files inside the Session's workspace, up to `maxUploadBytes` for one call. The page receives a private copy, so later changes in the workspace do not reach it. Files of an SSH Session are copied the same way.

@@ -65,6 +65,19 @@ describe.skipIf(executable === undefined)('browser tools', { retry: 0, timeout: 
     expect(ctx.browserUse.providerName).toBeUndefined()
   })
 
+  it('reports blocked form validation and describes a valid submission as a request', async () => {
+    const site = await serve((_req, res) => { html(res, '<form onsubmit="event.preventDefault()"><label>Name<input required></label></form>') })
+    await mount()
+    await call(first, 'navigate', { url: `http://localhost:${site}/` })
+    const read = await call(first, 'read_page', { tabId: 't1' })
+    const ref = /"Name" \[(e\d+)\]/u.exec(read.text)?.[1]
+    const fill = (value: string) => call(first, 'form_input', { tabId: 't1', ref, value, submit: true })
+    const blocked = await fill('')
+    expect(blocked.code).toBe('CDP_FAILED')
+    expect(blocked.text).toContain('validation')
+    expect((await fill('Ada')).text).toContain('Set the value and requested form submission.')
+  })
+
   it('reports dialogs of a script, and marks what the page threw as its own text', async () => {
     const site = await serve((_req, res) => { html(res, SHOP) })
     await mount()
