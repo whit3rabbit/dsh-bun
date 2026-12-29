@@ -316,7 +316,7 @@ describe('treeBlob and blobText', () => {
     const tree = await snapshotTree(runnerGit, workspace, signal)
     assert.isNotNull(tree)
     const bracket = await treeBlob(runnerGit, workspace, tree, 'a[1].txt', signal)
-    expect(bracket).toEqual({ oid: git(cwd, 'hash-object', 'a[1].txt').trim(), size: 8 })
+    expect(bracket).toEqual({ mode: '100644', oid: git(cwd, 'hash-object', 'a[1].txt').trim(), size: 8 })
     expect(await blobText(runnerGit, workspace, bracket!.oid, 64, signal)).toBe('bracket\n')
     expect(await treeBlob(runnerGit, workspace, tree, 'dir', signal)).toBeNull()
     expect(await treeBlob(runnerGit, workspace, tree, 'missing.txt', signal)).toBeNull()

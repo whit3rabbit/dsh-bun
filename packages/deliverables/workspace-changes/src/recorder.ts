@@ -6,10 +6,13 @@ import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import { captureFile, sameCapture, type Capture } from './capture.ts'
 import { compareText } from './compare.ts'
 import {
-  blobText, diffTrees, gitlinkPaths, ignoredPaths, locateGitWorkspace, snapshotTree, treeBlob, type GitRunner, type GitWorkspace,
+  blobText, diffTrees, exactBytes, gitlinkPaths, ignoredPaths, isConverted, locateGitWorkspace, snapshotTree, treeBlob,
+  type GitRunner, type GitWorkspace,
 } from './git.ts'
 import { canonicalPath, compareDisplay, displayPathOf, durablePathOf, isInside, isTemporaryPath, temporaryRoots, toPosix } from './paths.ts'
-import type { WorkspaceChangedFile, WorkspaceChangesSummary, WorkspaceFileDiff } from './types.ts'
+import type {
+  WorkspaceChangedFile, WorkspaceChangesSummary, WorkspaceFileContents, WorkspaceFileDiff, WorkspaceFileSide,
+} from './types.ts'
 
 /** Facts shared by every recorder of one plugin instance. */
 export interface RecorderEnvironment {
@@ -58,7 +61,8 @@ type ContentSource =
  */
 type FileSources =
   | { refusal: 'binary' | 'oversized' }
-  | { refusal?: undefined; before: ContentSource; after: ContentSource }
+  /** `path` is the listed file's absolute path; a snapshot side carries its own, which differs before a rename. */
+  | { refusal?: undefined; path: string; before: ContentSource; after: ContentSource }
 
 /** A served summary with the content sources of its listed files, index-aligned with `summary.files`. */
 interface TurnRecord {
@@ -257,6 +261,32 @@ export class TurnRecorder {
   }
 
   /**
+   * One listed file's exact contents at turn start and turn end.
+   * @param seq - the announcing event's sequence number.
+   * @param index - the file's index in the summary's `files`.
+   * @param signal - cancels the reads.
+   * @returns both sides or a refusal, or undefined for an unknown sequence or index, or once disposed.
+   * @throws when a read fails while the recorder lives.
+   */
+  async contents(seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileContents | undefined> {
+    const sources = this.records.get(seq)?.sources[index]
+    if (sources === undefined) return undefined
+    if (sources.refusal !== undefined) return { kind: 'refused', reason: sources.refusal }
+    const combined = AbortSignal.any([signal, this.lifetime.signal])
+    try {
+      const [before, after] = await Promise.all([
+        this.exactSide(sources.before, sources.path, combined), this.exactSide(sources.after, sources.path, combined),
+      ])
+      if (typeof before === 'string') return { kind: 'refused', reason: before }
+      if (typeof after === 'string') return { kind: 'refused', reason: after }
+      return { kind: 'files', before, after }
+    } catch (error: unknown) {
+      if (this.lifetime.signal.aborted) return undefined
+      throw error
+    }
+  }
+
+  /**
    * Abort queued work, forget every record, and remove the temporary directory.
    * @returns once the temporary directory is gone.
    */
@@ -319,6 +349,23 @@ export class TurnRecorder {
     }
   }
 
+  /** One side's path and exact bytes, or why they cannot be served. */
+  private async exactSide(
+    source: ContentSource, path: string, signal: AbortSignal,
+  ): Promise<WorkspaceFileSide | Extract<WorkspaceFileContents, { kind: 'refused' }>['reason']> {
+    if (source.kind === 'absent') return { path, content: null }
+    if (source.kind === 'file') return { path, content: await readFile(source.file, { signal }) }
+    const { git, workspace } = source.repository
+    const at = resolve(workspace.root, source.path)
+    const blob = await treeBlob(git, workspace, source.tree, source.path, signal)
+    if (blob === null) return { path: at, content: null }
+    if (blob.mode === '120000') return 'link'
+    if (blob.size > this.env.maxFileBytes) return 'oversized'
+    if (await isConverted(git, workspace, source.tree, source.path, signal)) return 'converted'
+    const content = exactBytes(await blobText(git, workspace, blob.oid, this.env.maxFileBytes, signal), blob.oid)
+    return content === null ? 'binary' : { path: at, content, executable: blob.mode === '100755' }
+  }
+
   private async snapshot(repository: Repository, signal: AbortSignal): Promise<string | null> {
     const tree = await snapshotTree(repository.git, repository.workspace, signal)
     if (tree === null) this.env.warn('workspace-changes: cannot apply snapshot policy for Git filters, summarizing file-tool edits only')
@@ -343,6 +390,7 @@ export class TurnRecorder {
         listed.set(absolute, {
           file: changedFile(paths, root, absolute, entry),
           sources: entry.binary ? { refusal: 'binary' } : {
+            path: absolute,
             before: { kind: 'snapshot', repository, tree: baseline.tree, path: entry.oldPath ?? entry.path },
             after: { kind: 'snapshot', repository, tree: after, path: entry.path },
           },
@@ -406,7 +454,7 @@ export class TurnRecorder {
     if (isBinary(before) || isBinary(after)) return list({ added: 0, deleted: 0, binary: true }, { refusal: 'binary' })
     const text = async (side: typeof before): Promise<string | null> => side.kind === 'file' ? readFile(side.file, 'utf8') : null
     const { added, deleted } = compareText(await text(before), await text(after), this.env.diffTimeoutMs)
-    return list({ added, deleted, binary: false }, { before, after })
+    return list({ added, deleted, binary: false }, { path: absolute, before, after })
   }
 }
 
