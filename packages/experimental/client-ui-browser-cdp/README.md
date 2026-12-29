@@ -27,7 +27,7 @@ This plugin is the Web UI of the [built-in browser](../browser-cdp/README.md). A
 
 The [browser bundle](../browser-bundle/README.md) mounts this plugin. Without it, a request appears as an ordinary question with the same answers.
 
-**Panel.** **Agent browser** opens in the right sidebar when the agent opens a page, or from the sidebar's **+** menu. It has its own strip of tabs, an address field, and back, forward, and reload buttons. The page keeps its size when the panel is resized, and the picture is scaled; **Fit page to panel** gives the page the panel's size. An address you enter follows the same site rules as the agent's.
+**Panel.** **Agent browser** opens in the right sidebar when the agent opens a page, or from the sidebar's **+** menu. It has its own strip of tabs, an address field, and back, forward, and reload buttons. The page keeps its size when the panel is resized, and the picture is scaled; **Fit page to panel** gives the page the panel's size. An address you enter follows the same site rules as the agent's. Your tab choice lasts until the agent changes tabs. Switching tabs clears the previous address draft and any pending result from that tab.
 
 **Approval card.** The card names the site, says when its address is on your computer or network, and offers lasting answers when the Host can save them. The Host writes the text and owns the decision.
 
@@ -41,7 +41,7 @@ The [browser bundle](../browser-bundle/README.md) mounts this plugin. Without it
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The package has a Host half and a Client half with separate TypeScript projects. The [Host half](src/index.ts) exposes `ctx.browserCdp` to the Client as Remote methods and a stream of tab changes. The [Client half](src/client/mount.ts) registers the panel, the card, and the form. Pictures and input use one WebSocket per shown tab ([`page-connection.ts`](src/client/page-connection.ts)), which reconnects until the tab is gone. Input is dropped while it is not connected, because a late click could reach something else.
+The package has a Host half and a Client half with separate TypeScript projects. The [Host half](src/index.ts) exposes `ctx.browserCdp` to the Client as Remote methods and a stream of tab changes. The [Client half](src/client/mount.ts) registers the panel, the card, and the form. Pictures and input use one WebSocket per shown tab ([`page-connection.ts`](src/client/page-connection.ts)), which reconnects until the tab is gone. The panel discards input until it draws the first picture from each connection.
 
 The Client half adds a `conversation.composer` entry ahead of the generic question form and takes only a single question whose id is the browser's. It answers through the pending question, so cancellation and the deadline stay with the [question service](../../interaction/user-questions/README.md).
 

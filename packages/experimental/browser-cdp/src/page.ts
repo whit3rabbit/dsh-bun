@@ -204,9 +204,9 @@ export class PageActions {
    * @param tab - open tab.
    * @param ref - the element.
    * @param value - text, option value or label, or `true`/`false` for a checkbox.
-   * @param submit - also submit the element's form.
+   * @param submit - also request submission and check that the form dispatches a submit event.
    * @param signal - cancellation.
-   * @throws {BrowserError} `CDP_FAILED` naming why the element does not take the value.
+   * @throws {BrowserError} `CDP_FAILED` when the field rejects the value or the form does not dispatch a submit event.
    */
   async fill(tab: Tab, ref: string, value: string, submit: boolean, signal?: AbortSignal): Promise<void> {
     const backendNodeId = this.table(tab).resolve(tab, ref)
@@ -291,15 +291,15 @@ export class PageActions {
   }
 
   /**
-   * Drag with the left button held.
+   * Drag with the left button held. Both endpoints must already be visible so the source cannot move during lookup.
    * @param tab - open tab.
    * @param from - where to press.
    * @param to - where to release.
    * @param signal - cancellation. The button is released even then.
    */
   async drag(tab: Tab, from: PageTarget, to: PageTarget, signal?: AbortSignal): Promise<void> {
-    const start = await this.locate(tab, from, signal)
-    const end = await this.locate(tab, to, signal)
+    const start = await this.locate(tab, from, signal, false)
+    const end = await this.locate(tab, to, signal, false)
     const mouse = (type: string, at: { x: number; y: number }, extra: Record<string, unknown> = {}) =>
       this.tabs.send(tab, 'Input.dispatchMouseEvent', { type, ...at, ...extra })
     await mouse('mouseMoved', start)
@@ -474,16 +474,21 @@ export class PageActions {
     return { ...ref, role, name: label(node.name), state, depth }
   }
 
-  private async locate(tab: Tab, target: PageTarget, signal?: AbortSignal): Promise<{ x: number; y: number }> {
+  private async locate(tab: Tab, target: PageTarget, signal?: AbortSignal, scroll = true): Promise<{ x: number; y: number }> {
     const { width, height } = tab.viewport
     if ('x' in target) {
       if (target.x >= 0 && target.y >= 0 && target.x < width && target.y < height) return { x: target.x, y: target.y }
       throw new BrowserError(`(${target.x}, ${target.y}) is outside the page area of ${width}x${height}.`, 'COORDINATE_OUT_OF_BOUNDS')
     }
     const backendNodeId = this.table(tab).resolve(tab, target.ref)
-    const quads = await this.tabs.send(tab, 'DOM.scrollIntoViewIfNeeded', { backendNodeId }, signal)
-      .then(() => this.tabs.send(tab, 'DOM.getContentQuads', { backendNodeId }, signal))
-      .then(answer => answer.quads as number[][], (error: unknown) => { throw nodeFailure(target.ref, error) })
+    let quads: number[][]
+    try {
+      if (scroll) await this.tabs.send(tab, 'DOM.scrollIntoViewIfNeeded', { backendNodeId }, signal)
+      const answer = await this.tabs.send(tab, 'DOM.getContentQuads', { backendNodeId }, signal)
+      quads = answer.quads as number[][]
+    } catch (error) {
+      throw nodeFailure(target.ref, error)
+    }
     for (const quad of quads) {
       const xs = quad.filter((_, index) => index % 2 === 0)
       const ys = quad.filter((_, index) => index % 2 === 1)
@@ -547,7 +552,9 @@ const FILL = `function (value, submit) {
     changed();
   } else if (this instanceof HTMLInputElement && (this.type === 'checkbox' || this.type === 'radio')) {
     if (value !== 'true' && value !== 'false') return { problem: 'takes only true or false.' };
-    if (this.checked !== (value === 'true')) this.click();
+    const wanted = value === 'true';
+    if (this.checked !== wanted) this.click();
+    if (this.checked !== wanted) return { problem: 'did not take the requested checked state.' };
   } else if (this instanceof HTMLInputElement && this.type === 'file') {
     return { problem: 'is a file field, which this tool cannot fill.' };
   } else if (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) {
@@ -563,6 +570,12 @@ const FILL = `function (value, submit) {
   } else return { problem: 'is not a form field.' };
   if (submit) {
     if (!this.form) return { problem: 'was filled, but it belongs to no form that could be submitted.' };
-    this.form.requestSubmit();
+    const form = this.form;
+    let requested = false;
+    const observe = event => { if (event.target === form) requested = true; };
+    form.addEventListener('submit', observe, true);
+    try { form.requestSubmit(); }
+    finally { form.removeEventListener('submit', observe, true); }
+    if (!requested) return { problem: 'was filled, but no submit event was observed. Check form validation.' };
   }
 }`

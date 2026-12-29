@@ -18,7 +18,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); released.mockClear() })
 
 function connect() {
-  const draw = vi.fn()
+  const draw = vi.fn((_picture: ImageBitmap) => true)
   const connected = vi.fn()
   return { draw, connected, connection: connectPage('ws://host/', { draw, connected }) }
 }
@@ -49,13 +49,35 @@ it('connects again after a loss, but not to a tab that is gone', async () => {
   FakeSocket.last.open()
   FakeSocket.last.close(1006)
   connection.send({ type: 'text', text: 'too late' })
-  expect(connected.mock.calls).toEqual([[true], [false]])
+  expect(connected.mock.calls).toEqual([[false]])
   await vi.advanceTimersByTimeAsync(1_000)
   expect(FakeSocket.all).toHaveLength(2)
   expect(FakeSocket.all.flatMap(socket => socket.sent)).toEqual([])
   FakeSocket.last.close(BROWSER_VIEW_GONE)
   await vi.advanceTimersByTimeAsync(5_000)
   expect(FakeSocket.all).toHaveLength(2)
+})
+
+it('requires a drawn picture on each socket before forwarding input', async () => {
+  const { connection, connected } = connect()
+  const input = { type: 'text', text: 'typed' } as const
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const socket = FakeSocket.last
+    socket.open()
+    connection.send(input)
+    socket.receive('damaged')
+    await vi.advanceTimersByTimeAsync(0)
+    connection.send(input)
+    expect(socket.sent).toEqual([{ type: 'ready' }])
+    socket.receive('fresh')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(connected).toHaveBeenLastCalledWith(true)
+    connection.send(input)
+    expect(socket.sent).toEqual([{ type: 'ready' }, { type: 'ready' }, input])
+    socket.close(1006)
+    await vi.advanceTimersByTimeAsync(1_000)
+  }
+  connection.close()
 })
 
 it('stays closed', async () => {
