@@ -263,7 +263,7 @@ export interface SubprocessTerminalHandle {
   readonly done: Promise<SubprocessOutcome>
   /**
    * Write UTF-8 text or raw terminal protocol bytes.
-   * @param data - text to deliver without implicit newline conversion.
+   * @param data - text or bytes to deliver without implicit newline conversion.
    */
   write(data: string | Uint8Array): Promise<void>
   /**

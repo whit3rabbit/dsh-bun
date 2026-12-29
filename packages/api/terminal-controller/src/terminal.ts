@@ -150,7 +150,9 @@ export class BrowserTerminal {
           switch (command.type) {
             case 'write': {
               const binary = command.encoding === 'binary'
-              if (binary && /[^\x00-\xff]/u.test(command.data)) throw new Error('Invalid terminal byte')
+              if (binary) {
+                for (const char of command.data) if (char.charCodeAt(0) > 255) throw new Error('Invalid terminal byte')
+              }
               if ((binary ? command.data.length : Buffer.byteLength(command.data, 'utf8')) > limits.maxInputBytes) throw new Error('Terminal input exceeds the configured limit')
               // Control passes before the write so queued agent input cannot follow the person's keystrokes.
               if (command.typed === true && this.info.control === 'agent') {

@@ -221,7 +221,7 @@ export class TerminalView {
     this.pendingRender = undefined
   }
 
-  /**Preserve individual bytes in legacy terminal mouse reports, including non-UTF-8 coordinates. */
+  /** Preserve individual bytes in legacy terminal mouse reports, including non-UTF-8 coordinates. */
   writeBinary(data: Uint8Array, typed = false): void {
     let binary = ''
     for (const byte of data) binary += String.fromCharCode(byte)
