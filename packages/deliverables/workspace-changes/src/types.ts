@@ -75,6 +75,26 @@ export type WorkspaceFileDiff =
   /** A side larger than the plugin's `maxFileBytes`; no lines are served. */
   | { kind: 'oversized'; path: string; display: string }
 
+/** One side of a listed file: where it was, and its exact bytes. */
+export interface WorkspaceFileSide {
+  /** Absolute Host path; the two sides differ for a renamed file. */
+  path: string
+  /** The file's bytes, or null when it did not exist. */
+  content: Uint8Array | null
+  /** Whether the file was executable; absent when that was not recorded. */
+  executable?: boolean
+}
+
+/** The exact contents of one listed file at turn start and turn end, or why they cannot be served exactly. */
+export type WorkspaceFileContents =
+  | { kind: 'files'; before: WorkspaceFileSide; after: WorkspaceFileSide }
+  /**
+   * `binary`: a side is not UTF-8 text. `oversized`: a side exceeds the plugin's `maxFileBytes`.
+   * `link`: a side is a symbolic link. `converted`: a Git filter, `ident`, or `working-tree-encoding`
+   * applies, so the snapshot may hold other bytes than the work tree did.
+   */
+  | { kind: 'refused'; reason: 'binary' | 'oversized' | 'link' | 'converted' }
+
 /** Serves the summaries and file comparisons the recorder keeps for live Sessions. */
 export interface WorkspaceChanges {
   /**
@@ -94,6 +114,16 @@ export interface WorkspaceChanges {
    * @throws when a snapshot read fails for a live Session.
    */
   diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>
+  /**
+   * One listed file's exact contents at turn start and turn end, for a caller that restores files.
+   * @param sessionId - the Session that appended the event.
+   * @param seq - the event's sequence number.
+   * @param index - the file's index in the summary's `files`.
+   * @param signal - cancels the reads.
+   * @returns both sides or a refusal, or undefined in the cases {@link diff} returns undefined.
+   * @throws when a snapshot read fails for a live Session.
+   */
+  contents(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileContents | undefined>
 }
 
 declare module '@deepseek-ai/dsh-session/types' {
