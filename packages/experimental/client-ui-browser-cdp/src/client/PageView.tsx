@@ -35,7 +35,10 @@ export function PageView({ tab, address, t }: PageViewProps): ReactNode {
         // Changing the size clears the canvas, so it happens only with a picture to replace it.
         if (target.width !== picture.width) target.width = picture.width
         if (target.height !== picture.height) target.height = picture.height
-        target.getContext('2d')?.drawImage(picture, 0, 0)
+        const context = target.getContext('2d')
+        if (context === null) return false
+        context.drawImage(picture, 0, 0)
+        return true
       },
       connected(live) { setLost(!live) },
     })

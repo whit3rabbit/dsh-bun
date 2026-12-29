@@ -26,15 +26,15 @@ export function pageAddress(sessionId: string, tabId: string): string {
 
 /** Receiver of a tab's pictures. */
 export interface PageReceiver {
-  /** Draw a picture. The next one is requested when this returns; the picture is released afterwards. */
-  draw(picture: ImageBitmap): void
-  /** The connection opened, or was lost and is being tried again. */
+  /** Draw a picture and return whether it reached the canvas. The caller releases the picture. */
+  draw(picture: ImageBitmap): boolean
+  /** The first picture was drawn, or was lost and is being tried again. */
   connected(live: boolean): void
 }
 
 /** An open connection. */
 export interface PageConnection {
-  /** Send input; it is dropped while not connected, because a late click could hit something else. */
+  /** Send input; it is dropped until a picture from this connection is visible, because a late click could hit something else. */
   send(message: BrowserViewerMessage): void
   close(): void
 }
@@ -49,24 +49,31 @@ export function connectPage(address: string, receiver: PageReceiver): PageConnec
   let socket: WebSocket | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   let closed = false
+  let live = false
   const send = (message: BrowserViewerMessage): void => {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
+    if (!closed && live && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
   }
   const show = async (current: WebSocket, data: Blob): Promise<void> => {
     // One unreadable picture is skipped; asking for the next one keeps the view going.
     const picture = await createImageBitmap(data).catch(() => undefined)
-    if (picture !== undefined) {
-      if (socket === current && !closed) receiver.draw(picture)
-      picture.close()
+    try {
+      if (closed || socket !== current || current.readyState !== WebSocket.OPEN) return
+      if (picture !== undefined && receiver.draw(picture) && !live) {
+        live = true
+        receiver.connected(true)
+      }
+      // A damaged first picture still needs an acknowledgement to unblock the next one.
+      current.send(JSON.stringify({ type: 'ready' }))
+    } finally {
+      picture?.close()
     }
-    if (socket === current) send({ type: 'ready' })
   }
   const open = (): void => {
     const current = socket = new WebSocket(address)
     current.binaryType = 'blob'
-    current.addEventListener('open', () => { receiver.connected(true) })
     current.addEventListener('message', (event: MessageEvent<Blob>) => { void show(current, event.data) })
     current.addEventListener('close', ({ code }) => {
+      live = false
       if (closed || code === GONE) return
       receiver.connected(false)
       retry = setTimeout(open, RETRY_MS)

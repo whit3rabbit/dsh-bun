@@ -59,6 +59,12 @@ kind: "package-reference"
 
 智能体打开 `http://` 地址时，此类浏览器还可能先加载 `https://`，智能体便需要为 `https://` 网站再次请求访问。添加 `--disable-features=HttpsUpgrades,HttpsFirstBalancedMode` 可以防止这种情况。
 
+### 表单和拖动
+
+`browser_form_input` 会在请求提交前检查复选框和单选按钮的实际状态。如果表单验证阻止了提交事件，工具会报告失败。提交事件只能确认浏览器已请求提交，页面仍可取消提交。
+
+使用 `browser_computer` 拖动时，起点和终点都必须可见。滚动到终点会使起点移位。
+
 ### 文件
 
 `browser_file_upload` 接受会话工作区内的普通文件，单次调用总量不超过 `maxUploadBytes`。页面得到的是私有副本，因此工作区中之后的更改不会传到页面。SSH 会话的文件以同样方式复制。

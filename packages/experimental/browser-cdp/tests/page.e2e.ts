@@ -66,6 +66,25 @@ describe.skipIf(executable === undefined)('page operations', { retry: 0, timeout
     expect(tab.info()).toMatchObject({ title: '/done' })
   })
 
+  it('does not submit a checked radio or a canceled checkbox with the wrong value', async () => {
+    const { page, tab, ref, value } = await open(`<form onsubmit="event.preventDefault(); window.sent = true">
+      <input id=radio type=radio checked><input id=check type=checkbox onclick="event.preventDefault()"></form>`)
+    for (const [field, wanted] of [['#radio', 'false'], ['#check', 'true']] as const) {
+      await expect(page.fill(tab, await ref(field), wanted, true)).rejects.toThrow(/did not take/u)
+    }
+    expect(await value('Boolean(window.sent)')).toBe('false')
+  })
+
+  it('does not scroll the source away before pressing for a drag', async () => {
+    const { page, tab, ref, value } = await open(`<body style="margin:0"><button style="width:100px;height:80px">Source</button>
+      <div style="height:3000px"></div><button id=end>End</button>
+      <script>addEventListener('mousedown', () => { window.pressed = true })</script>`)
+    await expect(page.drag(tab, { x: 30, y: 30 }, { ref: await ref('#end') })).rejects.toThrow(/not visible/u)
+    expect(await value('[scrollY, Boolean(window.pressed)]')).toBe('[0,false]')
+    await page.drag(tab, { x: 10, y: 10 }, { ref: await ref('button') })
+    expect(await value('window.pressed')).toBe('true')
+  })
+
   it('clicks, types, presses keys, and scrolls like a user', async () => {
     const { page, tab, ref, value } = await open()
     await page.point(tab, { action: 'click', target: { ref: await ref('#name') } })

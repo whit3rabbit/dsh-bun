@@ -69,8 +69,24 @@ it('follows the agent, and the person\'s own choice until the agent moves on', (
   show({ running: true, current: 't3', tabs })
   expect(shownPage()).toEqual(['ws://host/t3'])
   expect(screen.getByText(en.untitled)).toBeTruthy()
+  show({ running: true, current: 't1', tabs })
+  expect(shownPage()).toEqual(['ws://host/t1'])
   show({ running: false, tabs: [] })
   expect(shownPage()).toEqual([])
+})
+
+it('keeps an unfinished navigation and its error out of another tab', async () => {
+  const { go } = setup({ running: true, current: 't1', tabs: [tab('t1'), tab('t2')] })
+  const pending = Promise.withResolvers<BrowserFailure>()
+  go.mockReturnValueOnce(pending.promise)
+  fireEvent.change(address(), { target: { value: 'localhost:9999' } })
+  fireEvent.submit(address())
+  fireEvent.click(screen.getByText('Page t2'))
+  expect(address().value).toBe('http://localhost/t2')
+  fireEvent.change(address(), { target: { value: 'localhost:8888' } })
+  await act(async () => { pending.resolve({ reason: 'gateway/internal', message: 'failed t1' }) })
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(address().value).toBe('localhost:8888')
 })
 
 it('operates the shown tab', async () => {
