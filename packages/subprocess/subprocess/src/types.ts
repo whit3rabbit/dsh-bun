@@ -262,10 +262,10 @@ export interface SubprocessTerminalHandle {
   /** Resolves when the top-level process exits; rejects for a terminal startup, provider, or live transport failure. */
   readonly done: Promise<SubprocessOutcome>
   /**
-   * Write text to the terminal input.
+   * Write UTF-8 text or raw terminal protocol bytes.
    * @param data - text to deliver without implicit newline conversion.
    */
-  write(data: string): Promise<void>
+  write(data: string | Uint8Array): Promise<void>
   /**
    * Change the terminal dimensions and notify its foreground application.
    * @param cols - positive terminal column count.
