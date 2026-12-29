@@ -221,7 +221,11 @@ export class TerminalView {
     this.pendingRender = undefined
   }
 
-  /** Preserve individual bytes in legacy terminal mouse reports, including non-UTF-8 coordinates. */
+  /**
+   * Queue raw bytes, such as legacy mouse reports whose coordinates are not valid UTF-8.
+   * @param data - bytes from the terminal emulator, delivered unchanged; never replayed after disconnection.
+   * @param typed - whether the person produced the input, as opposed to a terminal-protocol reply.
+   */
   writeBinary(data: Uint8Array, typed = false): void {
     let binary = ''
     for (const byte of data) binary += String.fromCharCode(byte)
