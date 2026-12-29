@@ -1,4 +1,5 @@
 /** Git working-tree snapshots, tree diffs, and ignore checks through the subprocess capability. */
+import { createHash } from 'node:crypto'
 import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -250,6 +251,8 @@ export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, sign
 
 /** A blob one snapshot tree holds at a path. */
 export interface TreeBlob {
+  /** Git file mode: `100644`, `100755`, or `120000` for a symbolic link. */
+  mode: string
   oid: string
   /** Object size in bytes. */
   size: number
@@ -272,9 +275,9 @@ export async function treeBlob(
     cwd: workspace.root, env: { ...workspace.env, GIT_LITERAL_PATHSPECS: '1' }, signal,
   }), 'git ls-tree')
   const entry = result.stdout.split('\0')[0] as string
-  const match = /^\d+ (\S+) ([0-9a-f]+) +(\d+)\t/.exec(entry)
-  if (match === null || match[1] !== 'blob') return null
-  return { oid: match[2] as string, size: Number(match[3]) }
+  const match = /^(\d+) (\S+) ([0-9a-f]+) +(\d+)\t/.exec(entry)
+  if (match === null || match[2] !== 'blob') return null
+  return { mode: match[1] as string, oid: match[3] as string, size: Number(match[4]) }
 }
 
 /**
@@ -293,6 +296,45 @@ export async function blobText(
   /* v8 ignore next -- callers size the blob with treeBlob first; a blob is immutable, so the cap cannot be exceeded here. */
   if (result.truncated) throw new Error(`blob ${oid} exceeds ${maxBytes} bytes`)
   return result.stdout
+}
+
+/**
+ * The exact bytes of a blob read as text. Command output arrives decoded as UTF-8, so the
+ * re-encoded text is checked against the blob's own id.
+ * @param text - the blob from {@link blobText}.
+ * @param oid - blob id, SHA-1 or SHA-256 by its length.
+ * @returns the bytes, or null when decoding lost something.
+ */
+export function exactBytes(text: string, oid: string): Uint8Array | null {
+  const bytes = Buffer.from(text)
+  const hash = createHash(oid.length === 64 ? 'sha256' : 'sha1').update(`blob ${bytes.length}\0`).update(bytes)
+  return hash.digest('hex') === oid ? bytes : null
+}
+
+/**
+ * Whether Git's attributes make a snapshot store other bytes for a path than the work tree
+ * holds. Attributes are read from the snapshot itself, since the turn may have changed them.
+ * Line endings are not considered: Git treats both spellings as the same content.
+ * @param git - command runner.
+ * @param workspace - addressed repository.
+ * @param tree - snapshot tree id.
+ * @param path - slash-separated path relative to the repository root.
+ * @param signal - cancellation.
+ * @returns true when a filter, `ident`, or `working-tree-encoding` applies.
+ */
+export async function isConverted(
+  git: GitRunner, workspace: GitWorkspace, tree: string, path: string, signal: AbortSignal,
+): Promise<boolean> {
+  const scratch = await mkdtemp(join(workspace.scratch, 'index-'))
+  try {
+    const options = { cwd: workspace.root, env: { ...workspace.env, GIT_INDEX_FILE: join(scratch, 'index') }, signal }
+    ok(await git.run(['read-tree', tree], options), 'git read-tree')
+    const names = ['filter', 'ident', 'working-tree-encoding']
+    const fields = ok(await git.run(['check-attr', '-z', '--cached', ...names, '--', path], options), 'git check-attr').stdout.split('\0')
+    return names.some((_, i) => !['unspecified', 'unset'].includes(fields[3 * i + 2] as string))
+  } finally {
+    await rm(scratch, { recursive: true, force: true })
+  }
 }
 
 /**
