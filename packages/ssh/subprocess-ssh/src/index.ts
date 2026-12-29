@@ -314,7 +314,11 @@ export class SshSubprocessRuntime extends SubprocessRuntime {
       const handle: SubprocessTerminalHandle = {
         pid: started.pid, output, done,
         resize: async (cols, rows) => { await ssh.request('terminal.resize', { id, cols, rows }, z.null()) },
-        write: async (data) => { await ssh.request('terminal.write', { id, value: data }, z.null()) },
+        write: async (data) => {
+          // Request frames are JSON, which cannot carry raw bytes.
+          const input = typeof data === 'string' ? { value: data } : { value: Buffer.from(data).toString('base64'), encoding: 'base64' }
+          await ssh.request('terminal.write', { id, ...input }, z.null())
+        },
         inspectForeground: async () => await ssh.request('terminal.inspect', { id }, foregroundSchema) ?? undefined,
         inspectActivity: () => ssh.request('terminal.activity', { id }, terminalActivitySchema),
         signalForeground: (signal: SubprocessTerminalSignal) => ssh.request('terminal.signal', { id, value: signal }, z.number().int().positive()),
