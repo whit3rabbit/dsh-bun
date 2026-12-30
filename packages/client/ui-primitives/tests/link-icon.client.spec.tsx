@@ -82,6 +82,7 @@ const SITE_URLS: string[] = [
   'https://org.github.io/repo',
   'https://raw.githubusercontent.com/org/repo/main/a.ts',
   'https://gitlab.com/org/repo',
+  'https://gitea.com/org/repo',
   'https://www.npmjs.com/package/x',
   'https://pypi.org/project/x',
   'https://stackoverflow.com/q/1',
@@ -127,10 +128,10 @@ describe('LinkIcon site marks', () => {
     const globe = render(<LinkIconMedium kind="url" />).container.querySelector('path')!.getAttribute('d')
     const marks = SITE_URLS.map(glyphPath)
     expect(marks).not.toContain(globe)
-    // Thirty-seven destinations, thirty-four mapped sites: the three extra
+    // Thirty-eight destinations, thirty-five mapped sites: the three extra
     // GitHub hosts share the GitHub mark, and any other number means the site
     // list grew without this expectation moving with it.
-    expect(new Set(marks).size).toBe(34)
+    expect(new Set(marks).size).toBe(35)
   })
 
   it('resolves the aliases of one site to the same mark', () => {
