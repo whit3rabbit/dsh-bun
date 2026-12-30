@@ -338,15 +338,18 @@ describe('ChangeRequestsSection', () => {
     expect(reason.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id)
   })
 
-  it('names the command-line tool to install when the provider did not find its own', () => {
+  it.each([
+    ['gitlab', 'gitlab.com', 'glab', 'GitLab CLI'],
+    ['gitea', 'git.example.test', 'gt', 'Gitea CLI'],
+  ] as const)('names the command-line tool to install when a %s provider did not find its own', (forge, host, command, tool) => {
     const b = section(ready({
-      repository: { forge: 'gitlab', host: 'gitlab.com', owner: 'octo', name: 'demo' },
-      readiness: { state: 'tool-missing', message: 'glab was not found: glab', signIn: null },
+      repository: { forge, host, owner: 'octo', name: 'demo' },
+      readiness: { state: 'tool-missing', message: `${command} was not found: ${command}`, signIn: null },
     }))
     const row = b.view.getByRole('status')
-    expect([row.textContent, row.getAttribute('data-forge-signin')]).toEqual(["Can't read change requests on gitlab.com", 'tool-missing'])
+    expect([row.textContent, row.getAttribute('data-forge-signin')]).toEqual([`Can't read change requests on ${host}`, 'tool-missing'])
     fireEvent.click(within(row).getByRole('button', { name: en['reason.show'] }))
-    expect(screen.getByRole('tooltip').textContent).toBe('The glab command was not found. Install GitLab CLI and sign in first.')
+    expect(screen.getByRole('tooltip').textContent).toBe(`The ${command} command was not found. Install ${tool} and sign in first.`)
   })
 
   it.each([

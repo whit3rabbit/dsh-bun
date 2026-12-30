@@ -3,10 +3,12 @@
 import { ForgeError } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   AutoMergeRequest, BranchUpdateRequest, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ForgeActionFailure,
-  ForgeActionProvider, ForgeFailure, ForgeRerunRequest, ForgeReviewerCandidate, ForgeReviewersProvider, ForgeReviewersRequest,
+  ForgeActionProvider, ForgeCreateRequest, ForgeCreateResult, ForgeFailure, ForgeRepository, ForgeRerunRequest, ForgeReviewerCandidate,
+  ForgeReviewersProvider, ForgeReviewersRequest,
   MergeRequest,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { AUTHENTICATION, GitHubClient, refusal } from './client.ts'
+import { createGitHubPullRequest } from './create.ts'
 import { GhUnavailableError } from './gh.ts'
 import { actionsRunOf } from './graphql.ts'
 import { gitHubReviewerCandidates, requestGitHubReviews, setGitHubAutoMerge, updateGitHubBranch } from './overview.ts'
@@ -27,12 +29,29 @@ export class GitHubActions implements ForgeActionProvider {
   /**
    * @param client - host check and `gh` access of the provider.
    * @param readChecks - reads the complete checks of one pull request, which a rerun of its failed checks starts from.
+   * @param findByHead - finds the open pull requests of a branch, which a creation starts from.
    */
   constructor(
     private readonly client: GitHubClient,
     private readonly readChecks: (ref: ChangeRequestRef, signal: AbortSignal) => Promise<ChangeRequestSnapshot | ForgeFailure>,
+    private readonly findByHead: (
+      repository: ForgeRepository, branch: string, signal: AbortSignal,
+    ) => Promise<readonly ChangeRequestRef[] | ForgeFailure>,
   ) {
     this.reviewers = { requestReviews: this.requestReviews.bind(this), reviewerCandidates: this.reviewerCandidates.bind(this) }
+  }
+
+  /**
+   * Open a pull request through REST, or return the open one of its head branch.
+   * @see createGitHubPullRequest
+   */
+  async create(repository: ForgeRepository, request: ForgeCreateRequest, signal: AbortSignal): Promise<ForgeCreateResult> {
+    // The number only satisfies the check of the owner and name.
+    const { host } = checkedRepository({ repository, number: 1 })
+    const failure = this.client.hostFailure(host)
+    if (failure !== undefined) return { ok: false, code: 'failed', message: failure.message }
+    return await createGitHubPullRequest(this.client.gh, repository, request,
+      async () => await this.findByHead(repository, request.head, signal), signal)
   }
 
   /**

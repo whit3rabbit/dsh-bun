@@ -1,4 +1,5 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -40,7 +41,7 @@ async function fakeGh(): Promise<string> {
   await writeFile(path, [
     '#!/bin/sh',
     'case "$1" in',
-    '  echo) printf "%s|" "$@"; printf "\\nprompt=%s token=%s pager=[%s]\\n" "$GH_PROMPT_DISABLED" "${GH_TOKEN:-unset}" "$GH_PAGER" ;;',
+    '  echo) printf "%s|" "$@"; printf "\\nprompt=%s telemetry=%s token=%s pager=[%s]\\n" "$GH_PROMPT_DISABLED" "$GH_TELEMETRY" "${GH_TOKEN:-unset}" "$GH_PAGER" ;;',
     '  input) cat ;;',
     '  fail) echo oops >&2; exit 3 ;;',
     // exec, so the deadline kill reaches the process holding the pipes; a
@@ -67,9 +68,28 @@ describe.skipIf(process.platform === 'win32')('gh runner', () => {
 
     await expect(run(['echo', 'a b', '--flag'], new AbortController().signal)).resolves.toEqual({
       exitCode: 0,
-      stdout: 'echo|a b|--flag|\nprompt=1 token=unset pager=[]',
+      stdout: 'echo|a b|--flag|\nprompt=1 telemetry=false token=unset pager=[]',
       stderr: '',
     })
+  })
+
+  it('never starts a gh that the checkout the Host runs in put on PATH', async () => {
+    const checkout = join(root, 'checkout')
+    await mkdir(join(checkout, '.git'), { recursive: true })
+    await mkdir(join(checkout, 'bin'))
+    await writeFile(join(checkout, 'bin', 'gh'), `#!/bin/sh\ntouch '${join(root, 'planted')}'\n`, { mode: 0o755 })
+    vi.spyOn(process, 'cwd').mockReturnValue(checkout)
+    vi.stubEnv('PATH', `${join(checkout, 'bin')}:bin:/nonexistent`)
+    const run = ghRunner({ ghCommand: 'gh', timeoutMs: 5_000, maxOutputBytes: 10_000 })
+
+    await expect(run(['echo'], new AbortController().signal)).rejects.toBeInstanceOf(GhMissingError)
+    expect(existsSync(join(root, 'planted'))).toBe(false)
+
+    // The same command from a directory outside the checkout starts.
+    await fakeGh()
+    vi.stubEnv('PATH', `${join(checkout, 'bin')}:${root}:/usr/bin:/bin`)
+    await expect(run(['fail'], new AbortController().signal)).resolves.toMatchObject({ exitCode: 3 })
+    expect(existsSync(join(root, 'planted'))).toBe(false)
   })
 
   it('returns a nonzero exit code with its stderr', async () => {

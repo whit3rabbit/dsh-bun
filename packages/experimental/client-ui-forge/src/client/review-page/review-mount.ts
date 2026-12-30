@@ -57,6 +57,19 @@ const STATE_NOTICES: Record<ChangeRequestStateChange, ActionNoticeKeys> = {
   reopen: { done: 'toast.reopened', failed: 'toast.stateChangeFailed' },
 }
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /**
+     * Where the host lists of the providers are edited, from an application that mounts the forge parts without the
+     * Forge bundle. Without this service the review page opens the bundle's page on the Plugins page.
+     */
+    forgeHostSettings: {
+      /** Show the host lists. */
+      open(): void
+    }
+  }
+}
+
 /** Main panel and navigation row id of the review page. */
 export const REVIEW_PANEL = 'forge-review' as MainPanelId
 
@@ -215,7 +228,11 @@ export function registerReviewPage(ctx: Context, deps: ReviewPageDeps): void {
       return () => { pluginNavigation.set(false) }
     }, 'forge-panel: plugin navigation presence')
   })
-  const openHostSettings = (): void => { ctx.get('pluginNavigation')?.openBundle(deps.hostSettings) }
+  const openHostSettings = (): void => {
+    const own = ctx.get('forgeHostSettings')
+    if (own !== undefined) own.open()
+    else ctx.get('pluginNavigation')?.openBundle(deps.hostSettings)
+  }
   const detailInjected: ForgeReviewDetailInjected = {
     hooks: { locale: deps.locale, pluginNavigation },
     openChangeRequest: (url, signal) => remote.reviewChangeRequest(url, signal),

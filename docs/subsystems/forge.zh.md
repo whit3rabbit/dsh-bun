@@ -111,6 +111,12 @@ interface ForgeStatusProvider {
   readonly briefs?: ForgeBriefsProvider
   /** Read all checks for one change request on demand; omission declares that only the polling preview is available. */
   fetchChecks?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestSnapshot | ForgeFailure>
+  /**
+   * Read why the checks of the head commit failed: their annotations and the end of their logs, cut by
+   * `checkLogExcerpt`. A log the host does not provide fails only its own check. Omission declares that the provider
+   * reads no logs.
+   */
+  fetchCheckFailures?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeCheckFailures | ForgeFailure>
 }
 ```
 
@@ -133,6 +139,11 @@ interface ForgeBriefsProvider {
 ```ts type-equiv
 /** Changes a provider makes to a change request itself. */
 interface ForgeActionProvider {
+  /**
+   * Open a change request within `repository`, or return the open one its head branch already has. A creation is never
+   * retried. Omission declares that the provider creates none.
+   */
+  create?(repository: ForgeRepository, request: ForgeCreateRequest, signal: AbortSignal): Promise<ForgeCreateResult>
   /** Mark a draft change request ready for review, resolving to undefined once the host accepted it. */
   markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
   /** Merge a change request while its head is still `request.headSha`, resolving to undefined once merged. */
@@ -170,6 +181,84 @@ interface ForgeActionProvider {
    * `canRequestReviews`.
    */
   readonly reviewers?: ForgeReviewersProvider
+}
+```
+
+```ts type-equiv
+/** What a new change request starts with. */
+interface ForgeCreateRequest {
+  /** Branch of the repository that holds the changes. It must already be on the host. */
+  readonly head: string
+  /** Branch of the same repository the changes should go to. */
+  readonly base: string
+  /** Title, without a draft marker of the host. */
+  readonly title: string
+  /** Markdown source of the description; may be empty. */
+  readonly body: string
+  /** Whether it starts as a draft. */
+  readonly draft: boolean
+}
+```
+
+```ts type-equiv
+/**
+ * The change request of a head branch. `existing` is true when an open one was found instead of created; its title,
+ * description, and base are then its own, not the request's. A failure of code `unknown` may have created it.
+ */
+type ForgeCreateResult =
+  | { readonly ok: true; readonly ref: ChangeRequestRef; readonly existing: boolean }
+  | { readonly ok: false } & ForgeActionFailure
+```
+
+```ts type-equiv
+/** The failed checks of a change request's head commit. */
+interface ForgeCheckFailures {
+  /** Head commit the checks ran for. */
+  readonly headSha: string
+  /** Failed checks in the order of the snapshot; empty when none failed. */
+  readonly failures: readonly ForgeCheckFailure[]
+  /** Whether more checks failed than `failures` lists. */
+  readonly truncated: boolean
+}
+```
+
+```ts type-equiv
+/** Why one check failed, as far as the host tells. */
+interface ForgeCheckFailure {
+  /** The failed check. */
+  readonly check: ChangeRequestCheck
+  /** Messages the check attached to files, failures first; empty when the host has none. */
+  readonly annotations: readonly ForgeCheckAnnotation[]
+  /** Whether the check has more annotations than `annotations`. */
+  readonly annotationsTruncated: boolean
+  /** The end of the log, or null when the host has none or did not provide it. */
+  readonly log: ForgeCheckLog | null
+  /** Why `log` is null although the check has a log, else null. */
+  readonly logFailure: ForgeFailure | null
+}
+```
+
+```ts type-equiv
+/** One message a check attached to a file. */
+interface ForgeCheckAnnotation {
+  /** Repository-relative path, or a placeholder of the host for a message about no file. */
+  readonly path: string
+  /** First line the message is about, or null when the host names none. */
+  readonly line: number | null
+  /** Title, or null when the check gave none. */
+  readonly title: string | null
+  /** The message. */
+  readonly message: string
+}
+```
+
+```ts type-equiv
+/** The part of a check's log that shows why it failed. */
+interface ForgeCheckLog {
+  /** Lines without timestamps and terminal control sequences. */
+  readonly text: string
+  /** Whether the host's log has more than `text`. */
+  readonly truncated: boolean
 }
 ```
 
@@ -1760,6 +1849,7 @@ interface ForgeLocalChanges {
 | 评审数据 | `ctx.forge` 与 `forge/review-changed` 事件 | 各 forge 提供方 | 面板 Host 与其他 Host 插件 |
 | 筛选透镜 | `ctx.forgePanel.registerLens` | Host 插件 | 经 `changesLens` 使用它的变更视图 |
 | 变更视图接口 | `ctx.forgeChanges` | forge 面板的 Client 插件 | 打开视图、给透镜起名、添加注解的 Client 插件 |
+| 主机设置页 | `ctx.forgeHostSettings` | 不通过 Forge 捆绑包挂载 forge 各部分的应用 | 评审页，其设置按钮调用 `open()`；没有该服务时，按钮打开插件页上捆绑包的页面 |
 | Slot | `forge.changes.toolbar`、`forge.changes.file.menu`、`forge.diff.line.annotation`、`forge.diff.comment.actions`、`forge.change-request.card.actions` | Client 插件 | 变更视图与变更请求卡片 |
 | Session 数据 | `forgeChangeRequests` 与 `sessionWorktree` 投影 | forge-session 与 worktree 服务 | Client 插件经 `useProjection` 读取，Host 插件经 `ctx.forgeSession.changeRequests` 或 `ctx.sessionProjections.snapshot` 读取 |
 

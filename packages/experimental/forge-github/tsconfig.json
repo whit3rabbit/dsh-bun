@@ -33,6 +33,9 @@
       "path": "../../util/brand"
     },
     {
+      "path": "../../util/trusted-path"
+    },
+    {
       "path": "../../util/values"
     },
     {

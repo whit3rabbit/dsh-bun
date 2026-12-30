@@ -258,7 +258,7 @@ it('refuses to replace the provider of a withdrawn registration', async () => {
   expect(ctx.forge.repositoryFromRemote('fake://fake.test/Octo/Demo')).toBeUndefined()
 })
 
-it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submit', 'fetchChecks', 'commits', 'compare'] as const)(
+it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submit', 'fetchChecks', 'fetchCheckFailures', 'create', 'commits', 'compare'] as const)(
   'cancels and drains %s when its provider stops', async (method) => {
     ctx = await forgeContext()
     const provider = new FakeProvider()
@@ -281,6 +281,12 @@ it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submit', 'fetch
       submit: async (_ref, _request, signal) => { await hold(signal); return { ok: true, url: 'https://fake.test/review' } },
     }
     provider.status.fetchChecks = async (target, signal) => { await hold(signal); return snapshot(target) }
+    provider.status.fetchCheckFailures = async (_ref, signal) => {
+      await hold(signal); return { headSha: 'a'.repeat(40), failures: [], truncated: false }
+    }
+    provider.actions.create = async (_repository, _request, signal) => {
+      await hold(signal); return { ok: true, ref: ref(1), existing: false }
+    }
     provider.code.history = {
       commits: async (_ref, signal) => { await hold(signal); return { headSha: 'a'.repeat(40), commits: [], truncated: false } },
       compare: async (_ref, _base, _head, signal) => { await hold(signal); return 'diff' },
@@ -290,6 +296,8 @@ it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submit', 'fetch
     const signal = new AbortController().signal
     const calls = {
       fetchChecks: () => service.status.fetchChecks(ref(1), signal),
+      fetchCheckFailures: () => service.status.fetchCheckFailures(ref(1), signal),
+      create: () => service.actions.create(demo, { head: 'topic', base: 'main', title: 'Add it', body: '', draft: false }, signal),
       submit: () => service.review.submit(ref(1), { kind: 'review', headSha: 'a'.repeat(40), event: 'approve', body: '', comments: [] }, signal),
       readiness: () => service.readiness(demo, signal),
       markReady: () => service.actions.markReady(ref(1), signal),
