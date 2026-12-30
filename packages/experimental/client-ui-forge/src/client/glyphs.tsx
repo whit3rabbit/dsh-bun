@@ -153,7 +153,9 @@ export function CheckGlyph({ state, size = 16 }: { readonly state: CheckState; r
 }
 
 /** The public host whose site mark stands for each forge family, self-hosted instances included. */
-const FORGE_SITE: Readonly<Record<string, string>> = { github: 'https://github.com', gitlab: 'https://gitlab.com' }
+const FORGE_SITE: Readonly<Record<string, string>> = {
+  github: 'https://github.com', gitlab: 'https://gitlab.com', gitea: 'https://gitea.com',
+}
 
 /**
  * Draw the mark of a code host on an action that opens it: the site mark of the provider's forge family, whatever the
