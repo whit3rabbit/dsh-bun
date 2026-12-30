@@ -99,7 +99,10 @@ describe('SSH terminal behavior', () => {
       argv: ['bash'], cwd: spec.cwd, env: { KEEP: 'value' }, graceMs: 100,
       terminal: { terminalType: 'dumb', rows: 24, cols: 80 },
     })
-    expect(test.calls.find(call => call.method === 'terminal.write')?.params).toEqual({ id, value: 'input\n' })
+    await handle.write(Uint8Array.of(27, 91, 77, 32, 153, 36))
+    expect(test.calls.filter(call => call.method === 'terminal.write').map(call => call.params)).toEqual([
+      { id, value: 'input\n' }, { id, value: 'G1tNIJkk', encoding: 'base64' },
+    ])
     expect(test.calls.find(call => call.method === 'terminal.signal')?.params).toEqual({ id, value: 'SIGINT' })
     test.finished.resolve(completion)
     expect(await handle.done).toEqual({ exitCode: 0, signal: null })

@@ -126,7 +126,7 @@ export interface TerminalCreateRequest {
  * `typed` marks keyboard, paste, IME or pointer input from the person, as opposed to terminal-protocol replies.
  */
 export type TerminalInput =
-  | { readonly type: 'write'; readonly sequence: number; readonly data: string; readonly typed?: boolean }
+  | { readonly type: 'write'; readonly sequence: number; readonly data: string; readonly encoding?: 'binary'; readonly typed?: boolean }
   | { readonly type: 'resize'; readonly sequence: number; readonly cols: number; readonly rows: number }
 
 /**

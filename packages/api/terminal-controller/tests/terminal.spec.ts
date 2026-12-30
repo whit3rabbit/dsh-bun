@@ -225,6 +225,14 @@ it('refuses retention before allocation commit and disposes an uncommitted scree
   expect(handle.terminate).toHaveBeenCalledOnce()
 })
 
+it('writes legacy mouse coordinates without UTF-8 expansion', async () => {
+  const { terminal, handle } = fixture()
+  const view = await attach(terminal)
+  view.input.push({ type: 'write', sequence: 1, encoding: 'binary', data: '\x1b[M \x99$' })
+  expect(await readFrame(view.iterator)).toEqual({ type: 'ack', sequence: 1 })
+  expect(handle.write).toHaveBeenCalledExactlyOnceWith(Buffer.from([27, 91, 77, 32, 153, 36]))
+})
+
 it('preserves split UTF-8 and gives input control only to the newest attachment', async () => {
   const { terminal, output, handle } = fixture()
   const first = await attach(terminal)

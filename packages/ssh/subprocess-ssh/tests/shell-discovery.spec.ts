@@ -51,6 +51,10 @@ it.skipIf(process.platform === 'win32')('queries the real helper and resizes its
     await terminal.write('printf "REMOTE_TERM:%s\\n" "$TERM"; stty size\n')
     await expect.poll(() => output).toContain('REMOTE_TERM:xterm-256color')
     await expect.poll(() => output).toMatch(/40\s+120/u)
+    await terminal.write('stty raw -echo; echo RAW:ready; od -An -tx1 -N3; stty sane\n')
+    await expect.poll(() => output).toMatch(/RAW:ready\r?\n/u)
+    await terminal.write(Uint8Array.of(0x20, 0x99, 0x24))
+    await expect.poll(() => output).toMatch(/20\s+99\s+24/u)
     await terminal.terminate()
     await terminal.done
   } finally {

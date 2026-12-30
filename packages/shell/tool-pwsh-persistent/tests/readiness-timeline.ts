@@ -226,7 +226,7 @@ export class ReadinessTimeline {
       return foreground
     })
     const write = handle.write.bind(handle)
-    vi.spyOn(handle, 'write').mockImplementation(async (data: string): Promise<void> => {
+    vi.spyOn(handle, 'write').mockImplementation(async (data: string | Uint8Array): Promise<void> => {
       const active = this.sends.at(-1)
       const input = active !== undefined && active.endSeq === undefined && data === active.input
       this.push({ kind: 'write', session, units: data.length, input })

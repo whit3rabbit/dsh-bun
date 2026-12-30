@@ -410,6 +410,16 @@ it('marks only person-produced input as typed', async () => {
   ])
 })
 
+it('charges one byte for each raw mouse coordinate', async () => {
+  const h = fixture()
+  vi.mocked(h.remote.environment).mockResolvedValue(success({ ...environment, maxInputBytes: 6 }))
+  await connected(h.model)
+  h.model.writeBinary(Uint8Array.of(27, 91, 77, 32, 153, 36), true)
+  await expect.poll(() => h.sent[0]).toEqual([
+    { type: 'write', sequence: 1, data: '\x1b[M \x99$', encoding: 'binary', typed: true },
+  ])
+})
+
 it('releases the UTF-8 input budget only on acknowledgement', async () => {
   const h = fixture()
   vi.mocked(h.remote.environment).mockResolvedValue(success({ ...environment, maxInputBytes: 6 }))

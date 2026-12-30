@@ -148,16 +148,21 @@ export class BrowserTerminal {
           signal.throwIfAborted()
           this.requireController(follower)
           switch (command.type) {
-            case 'write':
-              if (Buffer.byteLength(command.data, 'utf8') > limits.maxInputBytes) throw new Error('Terminal input exceeds the configured limit')
+            case 'write': {
+              const binary = command.encoding === 'binary'
+              if (binary) {
+                for (const char of command.data) if (char.charCodeAt(0) > 255) throw new Error('Invalid terminal byte')
+              }
+              if ((binary ? command.data.length : Buffer.byteLength(command.data, 'utf8')) > limits.maxInputBytes) throw new Error('Terminal input exceeds the configured limit')
               // Control passes before the write so queued agent input cannot follow the person's keystrokes.
               if (command.typed === true && this.info.control === 'agent') {
                 this.info = { ...this.info, control: 'user' }
                 this.broadcastState()
               }
               this.retention?.invalidate()
-              await this.handle.write(command.data)
+              await this.handle.write(binary ? Buffer.from(command.data, 'latin1') : command.data)
               break
+            }
             case 'resize':
               if (!Number.isSafeInteger(command.cols) || command.cols < 2 || command.cols > limits.maxCols
                 || !Number.isSafeInteger(command.rows) || command.rows < 1 || command.rows > limits.maxRows) throw new Error('Terminal dimensions exceed the configured limits')

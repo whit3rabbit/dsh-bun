@@ -14,6 +14,7 @@ import { reportStartupFailure } from './startup-diagnostics.ts'
 import type { RunProfileOptions } from './profile-boot.ts'
 
 // Packages re-run a packaged executable as their worker. `bun bin.ts` is not one: its executable is Bun itself.
+// Desktop packaging scripts and their tests import this module on Node, which has no `Bun` global.
 const proc = process as unknown as { pkg?: unknown }
 if (typeof proc.pkg === 'undefined' && 'Bun' in globalThis && Bun.isStandaloneExecutable) {
   proc.pkg = {}

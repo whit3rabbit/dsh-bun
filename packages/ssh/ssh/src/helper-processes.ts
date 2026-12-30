@@ -334,13 +334,18 @@ export class RemoteProcesses {
    * Operate on the terminal owned by the request id.
    * @param id - the terminal reservation.
    * @param operation - terminal input, foreground observation, or signal delivery.
-   * @param value - input bytes as text or the signal name.
+   * @param value - terminal input or the signal name.
+   * @param encoding - `base64` when the input value holds raw bytes instead of text.
    * @returns the operation's wire result.
    */
-  async terminal(id: SshProcessId, operation: 'write' | 'inspect' | 'activity' | 'signal', value?: string): Promise<unknown> {
+  async terminal(id: SshProcessId, operation: 'write' | 'inspect' | 'activity' | 'signal', value?: string, encoding?: 'base64'): Promise<unknown> {
     const terminal = this.record(id).terminal
     if (terminal === undefined) throw new Error('SSH handle does not own a terminal')
-    if (operation === 'write') { await terminal.write(z.string().parse(value)); return null }
+    if (operation === 'write') {
+      const input = z.string().parse(value)
+      await terminal.write(encoding === undefined ? input : Buffer.from(input, encoding))
+      return null
+    }
     if (operation === 'inspect') return await terminal.inspectForeground() ?? null
     if (operation === 'activity') return terminal.inspectActivity()
     return terminal.signalForeground(z.enum(['SIGINT', 'SIGTERM', 'SIGKILL', 'SIGTSTP', 'SIGHUP']).parse(value))
