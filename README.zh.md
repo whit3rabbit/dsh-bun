@@ -225,6 +225,24 @@ bun run benchmark:upstream
 
 </details>
 
+## 对 Oh My BunDSH 的支持
+
+[Oh My BunDSH](https://github.com/whit3rabbit/oh-my-bundsh) 是一个独立项目，以本移植版的隐私版作为引擎，并加入自己的启动器和插件。它的代码保留在该项目中。本仓库提供它所需的通用接口，其他产品和插件也可以使用：
+
+| 范围 | 新增内容 | Oh My BunDSH 的用途 |
+| --- | --- | --- |
+| [桌面窗口](#desktop) | `--launch` 可在窗口中启动其他程序，每个发行版都单独提供该窗口（[#101](https://github.com/whit3rabbit/dsh-bun/pull/101)）。页面对话框、页面存储的数据、隐藏的窗口和拖放的文件均可正常工作（[#104](https://github.com/whit3rabbit/dsh-bun/pull/104)）。 | `bundsh desktop` 和 Mac 应用 |
+| [上下文用量指示](packages/client/ui-conversation/README.zh.md) | 插件可通过 slot `conversation.composer.meter` 替换消息框下方的圆环（[#109](https://github.com/whit3rabbit/dsh-bun/pull/109)）。 | 它的上下文用量表 |
+| [终端输入](packages/api/terminal-controller/README.zh.md) | `writeBinary()` 向本地和 SSH 终端发送原始字节，用于鼠标报告（[#133](https://github.com/whit3rabbit/dsh-bun/pull/133)）。 | 它的 Ghostty 终端，尚未包含在发行版中 |
+| [轮次的文件内容](packages/deliverables/workspace-changes/README.zh.md) | `ctx.workspaceChanges.contents()` 返回已更改文件在轮次前后的准确内容（[#131](https://github.com/whit3rabbit/dsh-bun/pull/131)）。 | `/undo` 和 `/redo` |
+| [GitHub 和 GitLab](docs/subsystems/forge.zh.md) | 提供方可以创建变更请求并读取检查失败的原因，应用可以使用自己的设置页面（[#137](https://github.com/whit3rabbit/dsh-bun/pull/137)）。隐私版构建包含这些插件，但不启用（[#139](https://github.com/whit3rabbit/dsh-bun/pull/139)）。 | 它的 GitHub、GitLab 和 Gitea 插件 |
+| [语言服务器](packages/lsp/lsp/README.zh.md) | `ctx.lsp` 报告诊断信息、提出重命名方案并接收文件更改（[#45](https://github.com/whit3rabbit/dsh-bun/pull/45)）。 | 它的 `lsp` 插件，其中带有这些软件包的副本 |
+| [沙箱](packages/sandbox/sandbox/README.zh.md) | 策略可以阻止网络访问和对指定路径的读取，适用于 macOS 和使用 `bwrap` 的 Linux（[#78](https://github.com/whit3rabbit/dsh-bun/pull/78)）。 | 限制语言服务器 |
+| [工具 schema](packages/llm/llm-pi-ai/README.zh.md#tool-parameters) | 插件可通过 `llm-pi-ai/tool-parameters` 让每个工具的 schema 适应端点（[#52](https://github.com/whit3rabbit/dsh-bun/pull/52)）。 | 它的 `schema-compat` 插件 |
+| [模型提供方](https://github.com/whit3rabbit/dsh-bun/blob/privacy/packages/llm/llm-pi-ai/README.md)，仅限隐私版 | 插件可用 `ctx.piAiProviders.offer()` 在模型页面列出提供方（[#42](https://github.com/whit3rabbit/dsh-bun/pull/42)），`keyless` 不向无需密钥的服务器发送密钥（[#89](https://github.com/whit3rabbit/dsh-bun/pull/89)）。 | 它的提供方列表和免费模型 |
+
+它还依赖本移植版所有用户都能使用的部分：[`dsh-runtime` 归档](#run)、[Docker 镜像](#docker)、[agent 浏览器](packages/experimental/browser-cdp/README.zh.md)和 [Computer Use](packages/computer-use/cua/README.zh.md) 附加组件，以及默认忽略项目 `.env` 文件的规则，除非设置 `DSH_PROJECT_ENV=1`（[#76](https://github.com/whit3rabbit/dsh-bun/pull/76)）。
+
 <a id="license"></a>
 
 ## 许可证

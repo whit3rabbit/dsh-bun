@@ -223,6 +223,24 @@ The compiled executable runs PTC programs.
 
 </details>
 
+## Support for Oh My BunDSH
+
+[Oh My BunDSH](https://github.com/whit3rabbit/oh-my-bundsh) is a separate project that runs the privacy edition of this port as its engine and adds its own launcher and plugins. Its code stays there. This repository has the general interfaces that it needs, and any other product or plugin can use them:
+
+| Area | What was added | Oh My BunDSH uses it for |
+| --- | --- | --- |
+| [Desktop window](#desktop) | `--launch` starts another program in the window, and each release has the window alone ([#101](https://github.com/whit3rabbit/dsh-bun/pull/101)). Page dialogs, stored page data, hidden windows and dropped files work ([#104](https://github.com/whit3rabbit/dsh-bun/pull/104)). | `bundsh desktop` and the Mac app |
+| [Context meter](packages/client/ui-conversation/README.md) | A plugin can replace the ring below the message box through the slot `conversation.composer.meter` ([#109](https://github.com/whit3rabbit/dsh-bun/pull/109)). | Its context gauge |
+| [Terminal input](packages/api/terminal-controller/README.md) | `writeBinary()` sends raw bytes to local and SSH terminals, for mouse reports ([#133](https://github.com/whit3rabbit/dsh-bun/pull/133)). | Its Ghostty terminal, not in a release yet |
+| [File contents of a turn](packages/deliverables/workspace-changes/README.md) | `ctx.workspaceChanges.contents()` returns a changed file exactly as it was before and after a turn ([#131](https://github.com/whit3rabbit/dsh-bun/pull/131)). | `/undo` and `/redo` |
+| [GitHub and GitLab](docs/subsystems/forge.md) | Providers can open change requests and read why checks failed, and an application can bring its own settings page ([#137](https://github.com/whit3rabbit/dsh-bun/pull/137)). The privacy build contains these plugins, switched off ([#139](https://github.com/whit3rabbit/dsh-bun/pull/139)). | Its GitHub, GitLab and Gitea plugin |
+| [Language servers](packages/lsp/lsp/README.md) | `ctx.lsp` reports diagnostics, proposes renames and accepts file changes ([#45](https://github.com/whit3rabbit/dsh-bun/pull/45)). | Its `lsp` plugin, which carries a copy of these packages |
+| [Sandbox](packages/sandbox/sandbox/README.md) | A policy can block the network and the reading of named paths, on macOS and on Linux with `bwrap` ([#78](https://github.com/whit3rabbit/dsh-bun/pull/78)). | Confining language servers |
+| [Tool schemas](packages/llm/llm-pi-ai/README.md#tool-parameters) | A plugin can adapt each tool's schema to the endpoint through `llm-pi-ai/tool-parameters` ([#52](https://github.com/whit3rabbit/dsh-bun/pull/52)). | Its `schema-compat` plugin |
+| [Model providers](https://github.com/whit3rabbit/dsh-bun/blob/privacy/packages/llm/llm-pi-ai/README.md), privacy only | Plugins can list providers on the Models page with `ctx.piAiProviders.offer()` ([#42](https://github.com/whit3rabbit/dsh-bun/pull/42)), and `keyless` sends no key to a server that needs none ([#89](https://github.com/whit3rabbit/dsh-bun/pull/89)). | Its provider list and free models |
+
+It also builds on parts that every user of this port gets: the [`dsh-runtime` archives](#run), the [Docker images](#docker), the [agent browser](packages/experimental/browser-cdp/README.md) and [Computer Use](packages/computer-use/cua/README.md) add-ons, and the rule that a project's `.env` file is ignored unless `DSH_PROJECT_ENV=1` is set ([#76](https://github.com/whit3rabbit/dsh-bun/pull/76)).
+
 ## License
 
 [MIT](LICENSE). DeepSeek AI created DeepSeek Harness. [EVIN and contributors](https://github.com/evinelias/dsh-bun) developed the original Bun port.
