@@ -30,6 +30,9 @@
       "path": "../../util/timeout"
     },
     {
+      "path": "../../util/trusted-path"
+    },
+    {
       "path": "../../util/values"
     },
     {
