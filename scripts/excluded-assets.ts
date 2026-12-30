@@ -9,7 +9,6 @@ const EXCLUDED_EXPERIMENTAL_NAMES = [
   'speech-to-text-',
   'text-to-speech-',
   'exec-host-ssh',
-  'forge-',
   'liveshare',
   'client-ui-connectors',
   'client-ui-exec-host',
@@ -17,7 +16,6 @@ const EXCLUDED_EXPERIMENTAL_NAMES = [
   'client-ui-cot-translation',
   'client-ui-voice-input',
   'client-ui-read-aloud',
-  'client-ui-forge',
   'client-ui-liveshare',
   'cot-translation-bundle',
   'voice-input-bundle',
@@ -30,7 +28,7 @@ function isExcludedPath(relDir: string): boolean {
   if (normalized.startsWith('packages/connector/') && normalized !== 'packages/connector/cli-account') return true
   if (normalized.startsWith('packages/experimental/')) {
     const pkgDir = normalized.slice('packages/experimental/'.length)
-    return pkgDir === 'im' || pkgDir === 'forge' || EXCLUDED_EXPERIMENTAL_NAMES.some(prefix => pkgDir.startsWith(prefix))
+    return pkgDir === 'im' || EXCLUDED_EXPERIMENTAL_NAMES.some(prefix => pkgDir.startsWith(prefix))
   }
   return false
 }

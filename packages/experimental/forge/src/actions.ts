@@ -4,8 +4,8 @@ import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ForgeCore } from './core.ts'
 import type {
-  AutoMergeRequest, BranchUpdateRequest, ChangeRequestRef, ChangeRequestStateChange, ForgeActionFailure, ForgeFailure, ForgeRerunRequest,
-  ForgeReviewerCandidate, ForgeReviewersRequest, MergeRequest,
+  AutoMergeRequest, BranchUpdateRequest, ChangeRequestRef, ChangeRequestStateChange, ForgeActionFailure, ForgeCreateRequest,
+  ForgeCreateResult, ForgeFailure, ForgeRepository, ForgeRerunRequest, ForgeReviewerCandidate, ForgeReviewersRequest, MergeRequest,
 } from './types.ts'
 
 /**
@@ -20,6 +20,27 @@ export class ForgeActionService extends Service {
    */
   constructor(ctx: Context, private readonly core: ForgeCore) {
     super(ctx, 'forge:actions')
+  }
+
+  /**
+   * Open a change request from one branch of a repository to another, or return the open one the head branch has.
+   * @param repository - repository of both branches, served by a registered provider.
+   * @param request - branches, title, description, and draft flag.
+   * @param signal - cancellation of the request.
+   * @returns the change request, or why there is none; `unknown` when the host may have created it. A request without a
+   * title or with one branch as both head and base, and a provider that creates none, are `failed` without asking the host.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the repository's forge, or with
+   * `signal.reason` when it aborts.
+   */
+  async create(repository: ForgeRepository, request: ForgeCreateRequest, signal: AbortSignal): Promise<ForgeCreateResult> {
+    return await this.core.invoke(this.core.registration(repository.forge), signal, async ({ actions }, operation) => {
+      const refuse = (message: string): ForgeCreateResult => ({ ok: false, code: 'failed', message })
+      if (actions.create === undefined) return refuse('This provider creates no change requests')
+      if (request.title.trim() === '') return refuse('A change request needs a title')
+      if (request.head === '' || request.base === '') return refuse('A change request needs a head and a base branch')
+      if (request.head === request.base) return refuse('The head and the base are the same branch')
+      return await actions.create(repository, request, operation)
+    })
   }
 
   /**

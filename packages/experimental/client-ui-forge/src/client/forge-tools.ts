@@ -1,4 +1,4 @@
-/** The command-line tool each provider this package mounts runs, for copy that asks the reader to install it. */
+/** The command-line tool each known provider runs, for copy that asks the reader to install it. */
 
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
@@ -17,8 +17,11 @@ export const GITHUB_TOOL: ForgeTool = { command: 'gh', name: 'GitHub CLI' }
 /** The tool the GitLab provider runs. */
 export const GITLAB_TOOL: ForgeTool = { command: 'glab', name: 'GitLab CLI' }
 
+/** The tool a Gitea provider runs. This package mounts none, but another plugin may register one. */
+export const GITEA_TOOL: ForgeTool = { command: 'gt', name: 'Gitea CLI' }
+
 /** The tool by forge family. */
-const TOOLS: ReadonlyMap<string, ForgeTool> = new Map([['github', GITHUB_TOOL], ['gitlab', GITLAB_TOOL]])
+const TOOLS: ReadonlyMap<string, ForgeTool> = new Map([['github', GITHUB_TOOL], ['gitlab', GITLAB_TOOL], ['gitea', GITEA_TOOL]])
 
 /**
  * Say that a provider's command-line tool was not found and has to be installed.

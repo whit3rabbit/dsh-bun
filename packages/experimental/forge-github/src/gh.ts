@@ -1,7 +1,9 @@
 /** Runs the GitHub CLI on the host with a scrubbed, non-interactive environment. */
 
-import { extname, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { extname, parse, resolve } from 'node:path'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import { trustedPathEnvironment } from '@deepseek-ai/dsh-trusted-path'
 import { execa } from 'execa'
 import { whichCommand } from 'which-command'
 
@@ -73,6 +75,8 @@ export class GhOutputLimitError extends Error {
  * Build a runner for `gh` on the host. The child inherits the scrubbed parent
  * environment, so variables whose names contain KEY, PASSWORD, SECRET, or
  * TOKEN never reach it and `gh` authenticates from its own credential store.
+ * Its PATH has no entry that the checkout the Host runs in can fill, and it runs in the root directory, where no checkout's
+ * configuration applies and a confined command cannot add one.
  * Prompts, update notices, pagers, and colors are disabled. On Windows a `ghCommand` that names no file is reported
  * as missing before any process starts.
  * @param config - executable and limits.
@@ -80,13 +84,15 @@ export class GhOutputLimitError extends Error {
  */
 export function ghRunner(config: GhConfig): GhRunner {
   return async (args, signal, input) => {
-    const env = { ...scrubbedParentEnv(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_PAGER: '', NO_COLOR: '1', CLICOLOR: '0' }
-    if (process.platform === 'win32' && await absentOnWindows(config.ghCommand, env, process.cwd())) {
+    const env = { ...trustedPathEnvironment(scrubbedParentEnv(), [process.cwd()]), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_TELEMETRY: 'false', GH_PAGER: '', NO_COLOR: '1', CLICOLOR: '0' }
+    const cwd = parse(homedir()).root
+    if (process.platform === 'win32' && await absentOnWindows(config.ghCommand, env, cwd)) {
       throw new GhMissingError(`gh was not found: ${config.ghCommand}`)
     }
     const result = await execa(config.ghCommand, args, {
       env,
       extendEnv: false,
+      cwd,
       ...input === undefined ? { stdin: 'ignore' as const } : { input },
       reject: false,
       timeout: config.timeoutMs,

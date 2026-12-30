@@ -7,7 +7,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { writeClipboard, type QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -209,10 +209,10 @@ function registerUi(ctx: Context): void {
     return false
   }
   const copy = (text: string, copied: ForgePanelKey): void => {
-    void navigator.clipboard.writeText(text).then(
-      () => { notices.report(copied, { tone: 'success' }) },
-      () => { notices.report('toast.copyFailed') },
-    )
+    void writeClipboard(text).then((written) => {
+      if (written) notices.report(copied, { tone: 'success' })
+      else notices.report('toast.copyFailed')
+    })
   }
   const copyText = (text: string): void => { copy(text, 'toast.copied') }
   const copyPath = (path: string): void => { copy(path, 'toast.pathCopied') }

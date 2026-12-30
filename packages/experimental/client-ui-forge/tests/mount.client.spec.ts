@@ -799,6 +799,17 @@ describe('mountForgePanel Session panel actions', () => {
     await f.dispose()
   })
 
+  it('reports a copy that fails where the page has no clipboard, as over plain HTTP from another computer', async () => {
+    const f = await fixture()
+    expect(Reflect.get(navigator, 'clipboard')).toBeUndefined()
+
+    f.section(S1).copyText('gh auth login --hostname github.com')
+    await settle()
+
+    expect(f.notice()).toMatchObject({ key: 'toast.copyFailed', tone: 'failure' })
+    await f.dispose()
+  })
+
   it('opens the changes of a change request and of the branch in the right sidebar of the Session', async () => {
     const f = await fixture()
     const url = 'https://github.com/octo/demo/pull/7'
@@ -1505,6 +1516,25 @@ describe('mountForgePanel review page', () => {
       expect(openBundle).toHaveBeenCalledWith(FORGE_BUNDLE)
       await navigation.dispose()
       expect(page.hooks.pluginNavigation.getSnapshot()).toBe(false)
+    } finally { await f.ctx.fiber.dispose() }
+  })
+
+  it('opens the host lists of an application that provides its own, not the Forge bundle', async () => {
+    const f = await fixture()
+    try {
+      const openBundle = vi.fn()
+      const open = vi.fn()
+      await f.ctx.plugin({ apply: (ctx: Context) => { ctx.provide('pluginNavigation', { openBundle } as never) } })
+      const settings = f.ctx.plugin({ apply: (ctx: Context) => { ctx.provide('forgeHostSettings', { open }) } })
+      await settings
+
+      reviewPage(f).openHostSettings()
+
+      expect(open).toHaveBeenCalledOnce()
+      expect(openBundle).not.toHaveBeenCalled()
+      await settings.dispose()
+      reviewPage(f).openHostSettings()
+      expect(openBundle).toHaveBeenCalledWith(FORGE_BUNDLE)
     } finally { await f.ctx.fiber.dispose() }
   })
 
