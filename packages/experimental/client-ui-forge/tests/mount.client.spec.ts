@@ -1508,6 +1508,25 @@ describe('mountForgePanel review page', () => {
     } finally { await f.ctx.fiber.dispose() }
   })
 
+  it('opens the host lists of an application that provides its own, not the Forge bundle', async () => {
+    const f = await fixture()
+    try {
+      const openBundle = vi.fn()
+      const open = vi.fn()
+      await f.ctx.plugin({ apply: (ctx: Context) => { ctx.provide('pluginNavigation', { openBundle } as never) } })
+      const settings = f.ctx.plugin({ apply: (ctx: Context) => { ctx.provide('forgeHostSettings', { open }) } })
+      await settings
+
+      reviewPage(f).openHostSettings()
+
+      expect(open).toHaveBeenCalledOnce()
+      expect(openBundle).not.toHaveBeenCalled()
+      await settings.dispose()
+      reviewPage(f).openHostSettings()
+      expect(openBundle).toHaveBeenCalledWith(FORGE_BUNDLE)
+    } finally { await f.ctx.fiber.dispose() }
+  })
+
   it('reads every list again and reports only a failure', async () => {
     const f = await fixture()
     await reviewPage(f).refresh()

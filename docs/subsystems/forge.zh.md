@@ -1849,6 +1849,7 @@ interface ForgeLocalChanges {
 | 评审数据 | `ctx.forge` 与 `forge/review-changed` 事件 | 各 forge 提供方 | 面板 Host 与其他 Host 插件 |
 | 筛选透镜 | `ctx.forgePanel.registerLens` | Host 插件 | 经 `changesLens` 使用它的变更视图 |
 | 变更视图接口 | `ctx.forgeChanges` | forge 面板的 Client 插件 | 打开视图、给透镜起名、添加注解的 Client 插件 |
+| 主机设置页 | `ctx.forgeHostSettings` | 不通过 Forge 捆绑包挂载 forge 各部分的应用 | 评审页，其设置按钮调用 `open()`；没有该服务时，按钮打开插件页上捆绑包的页面 |
 | Slot | `forge.changes.toolbar`、`forge.changes.file.menu`、`forge.diff.line.annotation`、`forge.diff.comment.actions`、`forge.change-request.card.actions` | Client 插件 | 变更视图与变更请求卡片 |
 | Session 数据 | `forgeChangeRequests` 与 `sessionWorktree` 投影 | forge-session 与 worktree 服务 | Client 插件经 `useProjection` 读取，Host 插件经 `ctx.forgeSession.changeRequests` 或 `ctx.sessionProjections.snapshot` 读取 |
 
