@@ -40,7 +40,8 @@ export class GitHubProvider implements ForgeProvider {
     this.client = new GitHubClient(gh, hosts)
     this.hosts = this.client.hosts
     this.status = new GitHubStatus(this.client, limits)
-    this.actions = new GitHubActions(this.client, async (ref, signal) => await this.status.fetchChecks(ref, signal))
+    this.actions = new GitHubActions(this.client, async (ref, signal) => await this.status.fetchChecks(ref, signal),
+      async (repository, branch, signal) => await this.findByHead(repository, branch, signal))
     this.code = new GitHubCode(this.client, limits)
     this.review = new GitHubReview(this.client, limits)
     this.discussion = new GitHubDiscussion(this.client)

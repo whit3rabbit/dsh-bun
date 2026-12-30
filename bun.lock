@@ -7232,6 +7232,7 @@
       "version": "0.4.0-rc.1",
       "dependencies": {
         "@deepseek-ai/dsh-timeout": "workspace:*",
+        "@deepseek-ai/dsh-trusted-path": "workspace:*",
         "@deepseek-ai/dsh-util-values": "workspace:*",
         "@deepseek-ai/schemastery": "workspace:~",
         "execa": "^10.0.1",
@@ -7266,6 +7267,7 @@
       "version": "0.4.0-rc.1",
       "dependencies": {
         "@deepseek-ai/dsh-timeout": "workspace:*",
+        "@deepseek-ai/dsh-trusted-path": "workspace:*",
         "@deepseek-ai/dsh-util-values": "workspace:*",
         "@deepseek-ai/schemastery": "workspace:~",
         "diff": "^9.0.0",
