@@ -1843,6 +1843,7 @@ Other plugins extend change request review through the services above and five m
 | Review data | `ctx.forge` and the `forge/review-changed` event | The forge providers | The panel host and other Host plugins |
 | Filter lenses | `ctx.forgePanel.registerLens` | Host plugins | The changes view through `changesLens` |
 | Changes view face | `ctx.forgeChanges` | The forge panel's Client plugin | Client plugins that open views, name lenses, and add annotations |
+| Host settings page | `ctx.forgeHostSettings` | An application that mounts the forge parts without the Forge bundle | The review page, whose settings buttons call `open()`; without the service they open the bundle's page on the Plugins page |
 | Slots | `forge.changes.toolbar`, `forge.changes.file.menu`, `forge.diff.line.annotation`, `forge.diff.comment.actions`, `forge.change-request.card.actions` | Client plugins | The changes view and the change request card |
 | Session data | The `forgeChangeRequests` and `sessionWorktree` projections | forge-session and the worktree service | Client plugins through `useProjection`, Host plugins through `ctx.forgeSession.changeRequests` or `ctx.sessionProjections.snapshot` |
 
