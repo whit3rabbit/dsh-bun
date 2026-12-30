@@ -95,6 +95,13 @@ const extraPlugins = [
   // profile row, so no profile template names it; the standalone binary still
   // loads it from the embedded registry.
   '@deepseek-ai/dsh-mcp-client',
+  // No profile, preset, or embedded bundle names the forge plugins, so nothing starts them. They are embedded for a
+  // plugin that mounts them itself, because the bundle that does is installed on demand and also mounts worktrees.
+  '@deepseek-ai/dsh-experimental-forge',
+  '@deepseek-ai/dsh-experimental-forge-github',
+  '@deepseek-ai/dsh-forge-gitlab',
+  '@deepseek-ai/dsh-experimental-forge-session',
+  '@deepseek-ai/dsh-experimental-client-ui-forge',
 ]
 
 for (const extra of extraPlugins) {

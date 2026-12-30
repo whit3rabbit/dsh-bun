@@ -220,7 +220,7 @@ Updated `packages/util/official-bundles/src/bundles.ts`, removed dependencies fr
 | `@deepseek-ai/dsh-client-ui-connectors` | External/China IM & SaaS connector UI (`feishu.cn`, `qq.com`, `wecom`, `dingtalk`, etc.) |
 | `@deepseek-ai/dsh-client-ui-exec-host` | `npmmirror.com/mirrors/node` fallback Node download mirror (via `exec-host-ssh`) |
 | `@deepseek-ai/dsh-experimental-liveshare` | External liveshare relay/session sharing |
-| `@deepseek-ai/dsh-experimental-forge-bundle` | External forge integration endpoints |
+| `@deepseek-ai/dsh-experimental-forge-bundle` | GitHub and GitLab hosts, once it is on ([details](#forge-plugins)) |
 
 ### Shipped, switched off
 
@@ -237,6 +237,10 @@ The compiled app carries the twelve bundles in `OPTIONAL_BUNDLES` and lists them
 | Developer tools | Opens a NodeJS inspector on this computer only. While it is on, every program on this computer can run code inside the app, including commands the agent runs, so switch it off when you finish debugging. It records no requests until you turn on **Record Host fetch requests**; those records stay in memory and include credentials |
 
 Office read-only preview runs the LibreOffice engine (`@deepseek-ai/libreoffice-kit`, MPL-2.0) on this computer. The desktop app and `dist/node_modules` contain the engine with its license notices; the standalone executable alone and the Docker images do not. A document cannot make the preview contact another computer: links to images, videos, templates and other files are removed before the engine reads it. Without that step the engine requests a linked video as soon as it draws the slide. PDF conversion, which the ordinary Office preview uses, sent no request for such documents on macOS. Step 7 of `test:clean-binary` opens and converts a presentation with links on each platform and fails if the engine requests one.
+
+<a id="forge-plugins"></a>
+
+**GitHub and GitLab plugins.** The compiled app contains the code of the forge plugins (`dsh-experimental-forge`, `dsh-experimental-forge-github`, `dsh-forge-gitlab`, `dsh-experimental-forge-session` and `dsh-experimental-client-ui-forge`), but no profile, preset or bundle in it names them, so they never start by themselves. They run when you install `dsh-experimental-forge-bundle`, or when another plugin mounts them. They make requests only through the `gh` and `glab` programs installed on this computer, with your sign-ins there. Once they run, the GitLab plugin asks `glab` for its sign-ins at start, which contacts every host `glab` is signed in to. The panel asks for the number of waiting reviews every few minutes, and for the status of a pull request while you look at it.
 
 <a id="browser-add-on"></a>
 
@@ -259,8 +263,8 @@ Office read-only preview runs the LibreOffice engine (`@deepseek-ai/libreoffice-
   - `@deepseek-ai/dsh-linear`
 - `vendor/im/` (e.g. `adapter-lark` / Feishu adapters).
 - `packages/connector/*` except `packages/connector/cli-account` (`@deepseek-ai/dsh-cli-account`).
-- `packages/experimental/` directories matching any of these 18 prefixes:
-  `im-`, `translator`, `speech-to-text-`, `text-to-speech-`, `exec-host-ssh`, `forge-`, `liveshare`, `client-ui-connectors`, `client-ui-exec-host`, `client-ui-im-connector`, `client-ui-cot-translation`, `client-ui-voice-input`, `client-ui-read-aloud`, `client-ui-forge`, `client-ui-liveshare`, `cot-translation-bundle`, `voice-input-bundle`, `read-aloud-bundle`.
+- `packages/experimental/` directories matching any of these 16 prefixes:
+  `im-`, `translator`, `speech-to-text-`, `text-to-speech-`, `exec-host-ssh`, `liveshare`, `client-ui-connectors`, `client-ui-exec-host`, `client-ui-im-connector`, `client-ui-cot-translation`, `client-ui-voice-input`, `client-ui-read-aloud`, `client-ui-liveshare`, `cot-translation-bundle`, `voice-input-bundle`, `read-aloud-bundle`.
 
 > **Note:** On incremental local rebuilds over an existing `dist/` directory, delete `dist/node_modules/@deepseek-ai` before running `scripts/package-builtin-assets.ts` so stale directories from prior builds are not retained.
 
