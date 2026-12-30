@@ -9,7 +9,7 @@ import { changeRequestKey } from './keys.ts'
 import { nextPollDelay } from './schedule.ts'
 import type {
   ChangeRequestBriefListener, ChangeRequestKnownState, ChangeRequestListener, ChangeRequestRef, ChangeRequestSnapshot,
-  ChangeRequestUpdate, ChangeRequestWatchOptions, ForgeFailure,
+  ChangeRequestUpdate, ChangeRequestWatchOptions, ForgeCheckFailures, ForgeFailure,
 } from './types.ts'
 
 /**
@@ -143,5 +143,22 @@ export class ForgeStatusService extends Service {
     return await this.core.invoke(this.core.registration(ref.repository.forge), timeout.signal,
       (provider, operation) => provider.status.fetchChecks?.(ref, operation)
         ?? Promise.resolve({ code: 'unavailable', message: 'This provider does not support complete check reads' } as const))
+  }
+
+  /**
+   * Read why the checks of a change request's head commit failed, independently of periodic polling. What it returns
+   * holds text that anyone who can change the code may have written.
+   * @param ref - change request served by a registered provider.
+   * @param signal - cancellation of the read.
+   * @returns the failed checks with their annotations and the end of their logs, or the provider's failure; a provider
+   * that reads no logs returns `unsupported`.
+   * @throws ForgeError `FORGE_PROVIDER_UNAVAILABLE` when no provider serves the change request's forge; also on
+   * cancellation, provider disposal, or expiry of this read's own `fetchTimeoutMs` deadline.
+   */
+  async fetchCheckFailures(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeCheckFailures | ForgeFailure> {
+    using timeout = deadline(signal, this.core.config.fetchTimeoutMs, 'FORGE_FETCH_TIMEOUT')
+    return await this.core.invoke(this.core.registration(ref.repository.forge), timeout.signal,
+      (provider, operation) => provider.status.fetchCheckFailures?.(ref, operation)
+        ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not read check logs' } as const))
   }
 }

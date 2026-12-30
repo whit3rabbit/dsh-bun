@@ -42,7 +42,8 @@ export class GitLabProvider implements ForgeProvider {
     this.client = new GitLabClient(glab, hosts)
     this.hosts = this.client.hosts
     this.status = new GitLabStatus(this.client, limits)
-    this.actions = new GitLabActions(this.client, async (ref, signal) => await this.status.fetchChecks(ref, signal))
+    this.actions = new GitLabActions(this.client, async (ref, signal) => await this.status.fetchChecks(ref, signal),
+      async (repository, branch, signal) => await this.findByHead(repository, branch, signal))
     this.code = new GitLabCode(this.client, limits)
     this.review = new GitLabReview(this.client, limits)
     this.discussion = new GitLabDiscussion(this.client, limits)

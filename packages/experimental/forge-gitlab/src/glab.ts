@@ -1,8 +1,9 @@
 /** Runs the GitLab CLI on the host with a scrubbed, non-interactive environment that cannot redirect it to another host. */
 
-import { tmpdir } from 'node:os'
-import { extname, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { extname, parse, resolve } from 'node:path'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import { trustedPathEnvironment } from '@deepseek-ai/dsh-trusted-path'
 import { execa } from 'execa'
 import { whichCommand } from 'which-command'
 
@@ -62,21 +63,23 @@ const REDIRECTING = [
 
 /**
  * Build a runner for `glab` on the host. The child inherits the scrubbed parent environment without the variables that
- * redirect `glab` to another host or repository, so `glab` authenticates from its own credential store; it runs in the
- * temporary directory, so no checkout's remotes choose a host. Prompts, update checks, telemetry, pagers, and colors
- * are disabled. On Windows a `glabCommand` that names no file is reported as missing before any process starts.
+ * redirect `glab` to another host or repository, so `glab` authenticates from its own credential store; its PATH
+ * has no entry that the checkout the Host runs in can fill. It runs in the root directory, so no checkout's remotes or
+ * configuration choose a host, and a confined command cannot add one, as it could in the temporary directory. Prompts,
+ * update checks, telemetry, pagers, and colors are disabled. On Windows a `glabCommand` that names no file is reported as
+ * missing before any process starts.
  * @param config - executable and limits.
  * @returns the runner.
  */
 export function glabRunner(config: GlabConfig): GlabRunner {
   return async (args, signal, input) => {
-    const inherited = scrubbedParentEnv()
+    const inherited = trustedPathEnvironment(scrubbedParentEnv(), [process.cwd()])
     for (const name of REDIRECTING) Reflect.deleteProperty(inherited, name)
     const env = {
       ...inherited, GLAB_NO_PROMPT: '1', GLAB_CHECK_UPDATE: 'false', GLAB_SEND_TELEMETRY: 'false', GLAB_PAGER: 'cat',
       NO_COLOR: '1', GLAB_COLOR: 'never',
     }
-    const cwd = tmpdir()
+    const cwd = parse(homedir()).root
     if (process.platform === 'win32' && await absentOnWindows(config.glabCommand, env, cwd)) {
       throw new GlabMissingError(`glab was not found: ${config.glabCommand}`)
     }

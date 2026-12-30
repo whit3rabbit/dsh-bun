@@ -242,6 +242,39 @@ describe('forge registry', () => {
     expect(updateBranch).toHaveBeenCalledWith(ref(3), update, expect.any(AbortSignal))
   })
 
+  it('creates a change request through a provider that can, and refuses an incomplete request itself', async () => {
+    ctx = await forgeContext()
+    const provider = new FakeProvider()
+    await provide(ctx, provider)
+    const signal = new AbortController().signal
+    const request = { head: 'topic', base: 'main', title: 'Add it', body: '', draft: false }
+    const { actions } = ctx.forge
+
+    await expect(actions.create(demo, request, signal))
+      .resolves.toEqual({ ok: false, code: 'failed', message: 'This provider creates no change requests' })
+    const create = vi.fn(async () => ({ ok: true as const, ref: ref(9), existing: false }))
+    provider.actions.create = create
+    await expect(actions.create(demo, { ...request, title: ' ' }, signal)).resolves.toMatchObject({ ok: false, code: 'failed' })
+    await expect(actions.create(demo, { ...request, head: '' }, signal)).resolves.toMatchObject({ ok: false, code: 'failed' })
+    await expect(actions.create(demo, { ...request, head: 'main' }, signal)).resolves.toMatchObject({ ok: false, code: 'failed' })
+    expect(create).not.toHaveBeenCalled()
+    await expect(actions.create(demo, request, signal)).resolves.toEqual({ ok: true, ref: ref(9), existing: false })
+    expect(create).toHaveBeenCalledWith(demo, request, expect.any(AbortSignal))
+  })
+
+  it('reads check failures through a provider that can', async () => {
+    ctx = await forgeContext()
+    const provider = new FakeProvider()
+    await provide(ctx, provider)
+    const signal = new AbortController().signal
+
+    await expect(ctx.forge.status.fetchCheckFailures(ref(3), signal))
+      .resolves.toEqual({ code: 'unsupported', message: 'This provider does not read check logs' })
+    const failures = { headSha: 'a'.repeat(40), failures: [], truncated: false }
+    provider.status.fetchCheckFailures = vi.fn(async () => failures)
+    await expect(ctx.forge.status.fetchCheckFailures(ref(3), signal)).resolves.toBe(failures)
+  })
+
   it('calls an optional action on the group object it read the action from', async () => {
     ctx = await forgeContext()
     const provider = new FakeProvider()

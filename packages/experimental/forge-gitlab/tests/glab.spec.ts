@@ -1,4 +1,5 @@
-import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -64,7 +65,7 @@ describe.skipIf(process.platform === 'win32')('glab runner', () => {
     await expect(run(['file'], new AbortController().signal)).resolves.toEqual({ exitCode: 0, stdout: 'line\n\n', stderr: '' })
   })
 
-  it('runs glab in the temporary directory without variables that redirect it to another host or repository', async () => {
+  it('runs glab in the root directory without variables that redirect it to another host or repository', async () => {
     vi.stubEnv('GITLAB_HOST', 'elsewhere.test')
     vi.stubEnv('GITLAB_REPO', 'other/repo')
     vi.stubEnv('GITLAB_TOKEN', 'secret-token')
@@ -72,9 +73,28 @@ describe.skipIf(process.platform === 'win32')('glab runner', () => {
 
     await expect(run(['echo', 'a b', '--flag'], new AbortController().signal)).resolves.toEqual({
       exitCode: 0,
-      stdout: `echo|a b|--flag|\nprompt=1 update=false telemetry=false host=unset repo=unset token=unset cwd=${await realpath(tmpdir())}\n`,
+      stdout: 'echo|a b|--flag|\nprompt=1 update=false telemetry=false host=unset repo=unset token=unset cwd=/\n',
       stderr: '',
     })
+  })
+
+  it('never starts a glab that the checkout the Host runs in put on PATH', async () => {
+    const checkout = join(root, 'checkout')
+    await mkdir(join(checkout, '.git'), { recursive: true })
+    await mkdir(join(checkout, 'bin'))
+    await writeFile(join(checkout, 'bin', 'glab'), `#!/bin/sh\ntouch '${join(root, 'planted')}'\n`, { mode: 0o755 })
+    vi.spyOn(process, 'cwd').mockReturnValue(checkout)
+    vi.stubEnv('PATH', `${join(checkout, 'bin')}:bin:/nonexistent`)
+    const run = glabRunner({ glabCommand: 'glab', timeoutMs: 5_000, maxOutputBytes: 10_000 })
+
+    await expect(run(['echo'], new AbortController().signal)).rejects.toBeInstanceOf(GlabMissingError)
+    expect(existsSync(join(root, 'planted'))).toBe(false)
+
+    // The same command from a directory outside the checkout starts.
+    await fakeGlab()
+    vi.stubEnv('PATH', `${join(checkout, 'bin')}:${root}:/usr/bin:/bin`)
+    await expect(run(['fail'], new AbortController().signal)).resolves.toMatchObject({ exitCode: 3 })
+    expect(existsSync(join(root, 'planted'))).toBe(false)
   })
 
   it('returns a nonzero exit code with its stderr', async () => {
