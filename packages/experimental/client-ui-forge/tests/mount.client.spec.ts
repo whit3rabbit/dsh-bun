@@ -799,6 +799,17 @@ describe('mountForgePanel Session panel actions', () => {
     await f.dispose()
   })
 
+  it('reports a copy that fails where the page has no clipboard, as over plain HTTP from another computer', async () => {
+    const f = await fixture()
+    expect(Reflect.get(navigator, 'clipboard')).toBeUndefined()
+
+    f.section(S1).copyText('gh auth login --hostname github.com')
+    await settle()
+
+    expect(f.notice()).toMatchObject({ key: 'toast.copyFailed', tone: 'failure' })
+    await f.dispose()
+  })
+
   it('opens the changes of a change request and of the branch in the right sidebar of the Session', async () => {
     const f = await fixture()
     const url = 'https://github.com/octo/demo/pull/7'

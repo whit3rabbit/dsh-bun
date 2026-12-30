@@ -41,7 +41,7 @@ async function fakeGh(): Promise<string> {
   await writeFile(path, [
     '#!/bin/sh',
     'case "$1" in',
-    '  echo) printf "%s|" "$@"; printf "\\nprompt=%s token=%s pager=[%s]\\n" "$GH_PROMPT_DISABLED" "${GH_TOKEN:-unset}" "$GH_PAGER" ;;',
+    '  echo) printf "%s|" "$@"; printf "\\nprompt=%s telemetry=%s token=%s pager=[%s]\\n" "$GH_PROMPT_DISABLED" "$GH_TELEMETRY" "${GH_TOKEN:-unset}" "$GH_PAGER" ;;',
     '  input) cat ;;',
     '  fail) echo oops >&2; exit 3 ;;',
     // exec, so the deadline kill reaches the process holding the pipes; a
@@ -68,7 +68,7 @@ describe.skipIf(process.platform === 'win32')('gh runner', () => {
 
     await expect(run(['echo', 'a b', '--flag'], new AbortController().signal)).resolves.toEqual({
       exitCode: 0,
-      stdout: 'echo|a b|--flag|\nprompt=1 token=unset pager=[]',
+      stdout: 'echo|a b|--flag|\nprompt=1 telemetry=false token=unset pager=[]',
       stderr: '',
     })
   })

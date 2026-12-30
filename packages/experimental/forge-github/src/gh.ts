@@ -84,7 +84,7 @@ export class GhOutputLimitError extends Error {
  */
 export function ghRunner(config: GhConfig): GhRunner {
   return async (args, signal, input) => {
-    const env = { ...trustedPathEnvironment(scrubbedParentEnv(), [process.cwd()]), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_PAGER: '', NO_COLOR: '1', CLICOLOR: '0' }
+    const env = { ...trustedPathEnvironment(scrubbedParentEnv(), [process.cwd()]), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_TELEMETRY: 'false', GH_PAGER: '', NO_COLOR: '1', CLICOLOR: '0' }
     const cwd = parse(homedir()).root
     if (process.platform === 'win32' && await absentOnWindows(config.ghCommand, env, cwd)) {
       throw new GhMissingError(`gh was not found: ${config.ghCommand}`)
