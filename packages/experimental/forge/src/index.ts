@@ -17,6 +17,7 @@ import type {
 } from './types.ts'
 
 export type { ForgeActionService } from './actions.ts'
+export { checkLogExcerpt } from './check-log.ts'
 export type { ForgeCodeService } from './code.ts'
 export type { ForgeDiscussionService } from './discussion.ts'
 export { ForgeError } from './errors.ts'

@@ -2,9 +2,11 @@
 
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
-  ChangeRequestIssue, ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeFailure, ForgeStatusProvider,
+  ChangeRequestIssue, ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeCheckFailures, ForgeFailure,
+  ForgeStatusProvider,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { z } from 'zod'
+import { readGitLabCheckFailures } from './check-failures.ts'
 import { GitLabClient } from './client.ts'
 import type { GitLabLimits } from './limits.ts'
 import { pool } from './pool.ts'
@@ -61,6 +63,13 @@ export class GitLabStatus implements ForgeStatusProvider {
     if (failure !== undefined) return failure
     // oxlint-disable-next-line typescript/no-non-null-assertion -- status returns one result for each requested ref.
     return (await this.status([ref], JOB_PAGE, signal, true)).get(changeRequestKey(ref))!
+  }
+
+  /** @see readGitLabCheckFailures */
+  async fetchCheckFailures(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeCheckFailures | ForgeFailure> {
+    const snapshot = await this.fetchChecks(ref, signal)
+    if ('code' in snapshot) return snapshot
+    return await readGitLabCheckFailures(this.client.api, snapshot, ref, this.limits.maxConcurrentRequests, signal)
   }
 
   /**

@@ -2,8 +2,10 @@
 
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
-  ChangeRequestBrief, ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeBriefsProvider, ForgeFailure, ForgeStatusProvider,
+  ChangeRequestBrief, ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeBriefsProvider,
+  ForgeCheckFailures, ForgeFailure, ForgeStatusProvider,
 } from '@deepseek-ai/dsh-experimental-forge'
+import { readGitHubCheckFailures } from './check-failures.ts'
 import { GitHubClient, parseJson, responseFailure, startFailure } from './client.ts'
 import { GhOutputLimitError, GhTimeoutError, GhUnavailableError, graphqlCall } from './gh.ts'
 import type { GhOutput } from './gh.ts'
@@ -86,6 +88,12 @@ export class GitHubStatus implements ForgeStatusProvider {
     const [result] = (await this.fetchSnapshots(ref.repository.host, query, signal, true)).values()
     // oxlint-disable-next-line typescript/no-non-null-assertion -- a query returns one result for each of its pull requests.
     return result!
+  }
+
+  /** @see readGitHubCheckFailures */
+  async fetchCheckFailures(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeCheckFailures | ForgeFailure> {
+    const snapshot = await this.fetchChecks(ref, signal)
+    return 'code' in snapshot ? snapshot : await readGitHubCheckFailures(this.client, snapshot, ref, signal)
   }
 
   /**

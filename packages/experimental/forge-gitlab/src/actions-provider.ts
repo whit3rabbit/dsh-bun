@@ -2,10 +2,12 @@
 
 import type {
   AutoMergeRequest, BranchUpdateRequest, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ForgeActionFailure,
-  ForgeActionProvider, ForgeFailure, ForgeRerunRequest, ForgeReviewerCandidate, ForgeReviewersProvider, ForgeReviewersRequest,
+  ForgeActionProvider, ForgeCreateRequest, ForgeCreateResult, ForgeFailure, ForgeRepository, ForgeRerunRequest, ForgeReviewerCandidate,
+  ForgeReviewersProvider, ForgeReviewersRequest,
   MergeRequest,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { GitLabClient } from './client.ts'
+import { createGitLabMergeRequest } from './create.ts'
 import { gitLabReviewerCandidates, requestGitLabReviews, rerunGitLabChecks, setGitLabAutoMerge, updateGitLabBranch } from './overview.ts'
 import { checkedProject, mergeRequestPath } from './urls.ts'
 
@@ -25,10 +27,14 @@ export class GitLabActions implements ForgeActionProvider {
   /**
    * @param client - host check and GitLab access of the provider.
    * @param readChecks - reads the complete checks of one merge request, which a retry of its failed jobs starts from.
+   * @param findByHead - finds the open merge requests of a branch, which a creation starts from.
    */
   constructor(
     private readonly client: GitLabClient,
     private readonly readChecks: (ref: ChangeRequestRef, signal: AbortSignal) => Promise<ChangeRequestSnapshot | ForgeFailure>,
+    private readonly findByHead: (
+      repository: ForgeRepository, branch: string, signal: AbortSignal,
+    ) => Promise<readonly ChangeRequestRef[] | ForgeFailure>,
   ) {
     this.reviewers = { requestReviews: this.requestReviews.bind(this), reviewerCandidates: this.reviewerCandidates.bind(this) }
   }
@@ -38,6 +44,17 @@ export class GitLabActions implements ForgeActionProvider {
     return await this.changeState(ref, 'ready', signal)
   }
   /* jscpd:ignore-end */
+
+  /**
+   * Open a merge request through REST, or return the open one of its source branch.
+   * @see createGitLabMergeRequest
+   */
+  async create(repository: ForgeRepository, request: ForgeCreateRequest, signal: AbortSignal): Promise<ForgeCreateResult> {
+    const failure = this.client.hostFailure(repository.host)
+    if (failure !== undefined) return { ok: false, code: 'failed', message: failure.message }
+    return await createGitLabMergeRequest(this.client.api, repository, request,
+      async () => await this.findByHead(repository, request.head, signal), signal)
+  }
 
   /**
    * Change a merge request's state through GraphQL: its draft flag with `mergeRequestSetDraft`, and closing and
