@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
-import { alignPackageVersions, mergeManifestValue } from './sync-deepseek-release.ts'
+import { alignPackageVersions, guardUpstreamWorkflow, mergeManifestValue } from './sync-deepseek-release.ts'
 
 it('sets the DSH packages that the merge left at the old version', () => {
   const root = mkdtempSync(join(tmpdir(), 'sync-deepseek-release-'))
@@ -60,4 +60,47 @@ it('keeps what this fork added and removed in a manifest that upstream changed t
   })
   // The first matching export condition wins.
   expect(JSON.stringify(merged)).toContain('".":{"bun"')
+})
+
+it('restricts every job to upstream, also when a job repeats the condition of a step', () => {
+  const root = mkdtempSync(join(tmpdir(), 'sync-deepseek-release-'))
+  onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
+  const file = join(root, 'ci.yml')
+  const guard = "github.repository == 'deepseek-ai/deepseek-harness'"
+  writeFileSync(file, `on:
+  pull_request:
+jobs:
+  build:
+    if: &validate \${{ ${guard} && (always()) }}
+    steps:
+      - if: &full >-
+          (github.event_name == 'pull_request')
+          || (github.event_name == 'push')
+        run: build
+  report:
+    if: *validate
+    steps: []
+  coverage:
+    if: *full
+    steps: []
+  folded:
+    if: >-
+      a
+      && b
+    steps: []
+  plain:
+    steps: []
+`)
+
+  expect(guardUpstreamWorkflow(file)).toBe(true)
+
+  const conditions = readFileSync(file, 'utf8').split('\n').filter(line => line.startsWith('    if:'))
+  expect(conditions).toEqual([
+    `    if: &validate \${{ ${guard} && (always()) }}`,
+    '    if: *validate',
+    `    if: \${{ ${guard} && ((github.event_name == 'pull_request') || (github.event_name == 'push')) }}`,
+    `    if: \${{ ${guard} && (a && b) }}`,
+    `    if: ${guard}`,
+  ])
+  expect(guardUpstreamWorkflow(file)).toBe(false)
 })
