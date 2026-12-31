@@ -11061,7 +11061,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LspProvider',
-    declaration: 'export interface LspProvider {\n    readonly id: LspProviderId;\n    readonly extensionToLanguage: Readonly<Record<string, string>>;\n    query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult>;\n    diagnose?(request: LspFileRequest & {\n        readonly languageId: string;\n    }, signal?: AbortSignal): Promise<readonly LspDiagnostic[]>;\n    rename?(request: LspRenameRequest & {\n        readonly languageId: string;\n    }, signal?: AbortSignal): Promise<readonly LspFileEdits[]>;\n    filesChanged?(workspaceRoot: string, changes: readonly LspFileChange[], signal?: AbortSignal): Promise<void>;\n}',
+    declaration: 'export interface LspProvider {\n    readonly id: LspProviderId;\n    readonly extensionToLanguage: Readonly<Record<string, string>>;\n    query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult>;\n    diagnose?(request: LspFileRequest & {\n        readonly languageId: string;\n    }, signal?: AbortSignal): Promise<readonly LspDiagnostic[]>;\n    rename?(request: LspRenameRequest & {\n        readonly languageId: string;\n    }, signal?: AbortSignal): Promise<readonly LspFileEdits[]>;\n    filesChanged?(workspaceRoot: string, changes: readonly LspFileChange[], signal?: AbortSignal): Promise<void>;\n    onServerEnd?(listener: (workspaceRoots: readonly string[]) => void): () => void;\n}',
   },
   {
     name: 'LspProviderId',

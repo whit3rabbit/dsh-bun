@@ -59,12 +59,15 @@ The `servers` record maps each stable provider id to one server command. The pro
 | `maxDocumentBytes` | `4000000` | Largest source file this host opens |
 | `shutdownTimeoutMs` | `5000` | Graceful `shutdown`/`exit` budget before escalation |
 | `killGraceMs` | `2000` | Request-cancel and SIGTERM→SIGKILL escalation grace |
+| `idleTimeoutMs` | `1800000` | Time without a request after which a workspace's server is stopped; `0` keeps it until disposal |
 
-`servers` must contain at least one entry with non-empty ids; timer budgets must be positive integers within Node's timer range, and byte caps must be positive. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-lsp-stdio) is the exhaustive source for every accepted field.
+`servers` must contain at least one entry with non-empty ids; timer budgets must be positive integers within Node's timer range (`idleTimeoutMs` may also be `0`), and byte caps must be positive. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-lsp-stdio) is the exhaustive source for every accepted field.
 
 ### What a query does
 
 On the first query for a workspace, the provider launches one server process for that workspace and keeps it pooled. Each query reads the current source through `ctx.fs`, opens it in the server (`textDocument/didOpen`), runs the requested operation, and closes it — so the server always sees current text and no document state persists between calls. Queries to one server and workspace run one at a time; different workspaces run in parallel. If the pooled process fails before or during a query, the provider retries that query once on a fresh process. Diagnostics and rename follow the same steps. A change notice goes to a running server in the same queue, and starts none.
+
+A server that receives no request or change notice for `idleTimeoutMs` is stopped, also when its workspace no longer exists; one with a request in flight is not. The next query waits for that process to end and starts a new one. A new server can answer "nothing found" while it still loads the project. A caller that treats empty answers as final once a project is loaded must therefore subscribe to the provider's `onServerEnd()`, which names the workspace roots of every server that was stopped or replaced; `dsh-tool-lsp` does not.
 
 ### Observable success and failures
 
@@ -147,7 +150,7 @@ These limits define when the provider is a poor fit or needs special operational
 - **No confinement policy** — this package trusts the configured server and does not sandbox its process; a restricted deployment must supply appropriate process and filesystem providers or a same-world sandbox wrapper.
 - **Transient-open compatibility floor** — servers whose synchronization omits open/close (or advertises `None`) are unsupported even if closed-document queries would work; the pinned TypeScript e2e establishes one compatibility floor, not a cross-language claim.
 - **Diagnostics need a version** — a server that neither answers `textDocument/diagnostic` nor names the version in what it publishes never satisfies `diagnose()`, which then waits until its caller gives up.
-- **Per-server and per-workspace serialization latency** — parallel agents sharing one server and workspace queue behind one process; long-lived workspace processes consume memory until disposal.
+- **Per-server and per-workspace serialization latency** — parallel agents sharing one server and workspace queue behind one process; workspace processes consume memory until `idleTimeoutMs` passes without a request.
 - **A hard-killed harness orphans language servers** — `initialize.processId: null` removes server-side client-PID monitoring, so servers are cleaned only by graceful service disposal; a SIGKILL'd harness leaves them running until they exit on their own.
 
 <a id="dev-note"></a>
