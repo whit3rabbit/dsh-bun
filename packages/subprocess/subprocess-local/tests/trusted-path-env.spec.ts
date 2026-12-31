@@ -27,7 +27,7 @@ it('trustedPathEnv distrusts the directory the host started in and the given one
   vi.spyOn(process, 'cwd').mockReturnValue(repo)
   vi.stubEnv('PATH', entries(join(repo, 'bin'), join(other, 'bin'), join(root, 'tools')))
   const ctx = new Context()
-  const fiber = await ctx.plugin(LocalSubprocessRuntime)
+  const fiber = await ctx.use(LocalSubprocessRuntime)
   try {
     expect(await ctx.subprocess.trustedPathEnv([])).toEqual({ PATH: entries(join(other, 'bin'), join(root, 'tools')) })
     expect(await ctx.subprocess.trustedPathEnv([other])).toEqual({ PATH: join(root, 'tools') })
@@ -72,7 +72,7 @@ it.runIf(process.platform === 'linux').each(['.', 'bin'])('starts no systemd-run
   }
   vi.stubEnv('PATH', entries(entry === '.' ? entry : join(repo, entry), process.env.PATH ?? ''))
   const ctx = new Context()
-  const fiber = await ctx.plugin(LocalSubprocessRuntime)
+  const fiber = await ctx.use(LocalSubprocessRuntime)
   const start = process.cwd()
   process.chdir(entry === '.' ? repo : root)
   try {

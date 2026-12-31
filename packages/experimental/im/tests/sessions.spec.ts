@@ -96,7 +96,7 @@ describe('ImSessions records', () => {
 
   it('records the canonical directory of a composition directory spelled through a link', async () => {
     const harness = await booted()
-    await harness.ctx.plugin(LocalFileSystem, {})
+    await harness.ctx.use(LocalFileSystem, {})
     const real = await realpath(harness.root)
     const link = join(real, 'link')
     await symlink(real, link, 'dir')

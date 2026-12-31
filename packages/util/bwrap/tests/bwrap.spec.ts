@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { SandboxInvalidRootError } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import {
@@ -17,6 +17,7 @@ import {
   bwrapProgram,
   bwrapRunnerArgv,
 } from '@deepseek-ai/dsh-util-bwrap'
+import { temporaryRuntimeMount } from '../src/runtime.ts'
 
 const RO: SandboxPolicy = { mode: 'read-only', workspaceRoot: '/ws' }
 const WW: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: '/ws' }
@@ -47,6 +48,22 @@ describe('bwrapProfileArgs', () => {
   })
 
   it('workspace-write adds an ephemeral /tmp and rebinds a missing workspace root as spelled', () => {
+    expect(bwrapProfileArgs(WW)).toEqual([...BASE, '--tmpfs', '/tmp', '--bind', '/ws', '/ws'])
+  })
+
+  it('keeps the directory of a standalone executable under /tmp readable', () => {
+    const { execPath } = process
+    onTestFinished(() => {
+      process.execPath = execPath
+      vi.unstubAllGlobals()
+    })
+    vi.stubGlobal('Bun', { isStandaloneExecutable: true })
+    process.execPath = '/tmp/.mount_dsh/usr/bin/dsh-bun'
+    expect(bwrapProfileArgs(WW)).toEqual([
+      ...BASE, '--tmpfs', '/tmp', '--ro-bind', '/tmp/.mount_dsh/usr/bin', '/tmp/.mount_dsh/usr/bin', '--bind', '/ws', '/ws',
+    ])
+    // An executable directly in /tmp must not expose the temporary files of other programs.
+    process.execPath = '/tmp/dsh-bun'
     expect(bwrapProfileArgs(WW)).toEqual([...BASE, '--tmpfs', '/tmp', '--bind', '/ws', '/ws'])
   })
 
@@ -96,6 +113,26 @@ describe('bwrapProfileArgs', () => {
 
   it('rejects relative denyReadPaths entries', () => {
     expect(() => bwrapProfileArgs({ ...RO, denyReadPaths: ['relative/secret'] })).toThrow(SandboxInvalidRootError)
+  })
+})
+
+describe('temporaryRuntimeMount', () => {
+  it.each([
+    ['/tmp/.mount_dsh123', '/tmp/.mount_dsh123/deepseek-harness', '/tmp/.mount_dsh123/resources/app.asar/dsh/index.js'],
+    ['/tmp/appimage_extracted_123', '/tmp/appimage_extracted_123/deepseek-harness', '/tmp/appimage_extracted_123/resources/app.asar/dsh/index.js'],
+    ['/tmp/.mount_dsh123/resources', '/tmp/.mount_dsh123/resources/primary-runtime/dependencies/node/bin/node', '/tmp/.mount_dsh123/resources/app.asar/dsh/index.js'],
+    ['/tmp/myapp', '/tmp/myapp/bin/node', '/tmp/myapp/share/app/app.js'],
+  ])('restores the shared application directory %s read-only', (root, executable, moduleFile) => {
+    expect(temporaryRuntimeMount(executable, moduleFile)).toEqual(['--ro-bind', root, root])
+  })
+
+  it.each([
+    ['/tmp/node', '/tmp/resources/app.asar/index.js'],
+    ['/opt/app/node', '/opt/app/resources/app.asar/index.js'],
+    ['/tmp/node', '/tmp/project/node_modules/index.js'],
+    ['/tmp/app/bin/node', '/tmp/app-other/resources/app.asar/index.js'],
+  ])('leaves the private temp directory unchanged for %s with module %s', (executable, moduleFile) => {
+    expect(temporaryRuntimeMount(executable, moduleFile)).toEqual([])
   })
 })
 

@@ -1,13 +1,10 @@
 # Generated from packages/bundle/web-app/presets/standard.patch.yml by `pnpm run gen-sdk-preset-patches`; edit that file.
-# Agent preset standard: one `@deepseek-ai/dsh-agent-preset` declaration inserted
-# after the web patch. Edits saved from the Web editor override this row's
-# `config.plugins` by id from the profile patch.
 - insert:
     - id: preset-standard
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: standard
-        order: 1
+        order: 3
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
@@ -35,13 +32,15 @@
               sampleOverCapGlobResults: false
           - id: tool-jobs
             name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-cua
+            name: '@deepseek-ai/dsh-tool-cua'
+            config:
+              exposedTool: cua_run_code
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
             config:
-              # The skills of dsh-agent-preset. The executable embeds no package files, so it looks beside itself. Never look
-              # in the working directory, which may be an untrusted repository.
               customSkillDirs: !!js (() => { const path = process.getBuiltinModule('node:path'), fs = process.getBuiltinModule('node:fs'), mod = process.getBuiltinModule('node:module'); try { return [path.join(path.dirname(mod.createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')]; } catch { const beside = path.join(path.dirname(process.execPath), 'node_modules/@deepseek-ai/dsh-agent-preset/skills'); if (fs.existsSync(beside)) return [beside]; return []; } })()
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'

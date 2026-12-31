@@ -1,13 +1,10 @@
 # Generated from packages/bundle/web-app/presets/ptc.patch.yml by `pnpm run gen-sdk-preset-patches`; edit that file.
-# Agent preset ptc: one `@deepseek-ai/dsh-agent-preset` declaration inserted
-# after the web patch. Edits saved from the Web editor override this row's
-# `config.plugins` by id from the profile patch.
 - insert:
     - id: preset-ptc
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: ptc
-        order: 3
+        order: 1
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
@@ -35,13 +32,15 @@
               sampleOverCapGlobResults: false
           - id: tool-jobs
             name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-cua
+            name: '@deepseek-ai/dsh-tool-cua'
+            config:
+              exposedTool: cua
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
             config:
-              # The skills of dsh-agent-preset. The executable embeds no package files, so it looks beside itself. Never look
-              # in the working directory, which may be an untrusted repository.
               customSkillDirs: !!js (() => { const path = process.getBuiltinModule('node:path'), fs = process.getBuiltinModule('node:fs'), mod = process.getBuiltinModule('node:module'); try { return [path.join(path.dirname(mod.createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')]; } catch { const beside = path.join(path.dirname(process.execPath), 'node_modules/@deepseek-ai/dsh-agent-preset/skills'); if (fs.existsSync(beside)) return [beside]; return []; } })()
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
@@ -116,6 +115,8 @@
               searchTimeoutMs: 60000
           - id: tool-registry-ptc
             name: '@deepseek-ai/dsh-tool-registry-ptc'
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
           - id: tool-document
@@ -125,4 +126,4 @@
             disabled: !!js "!ctx.get('profileContext')"
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
-            disabled: true
+            disabled: !!js "!ctx.get('profileContext')"

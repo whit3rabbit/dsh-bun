@@ -27,8 +27,8 @@ async function sentCap(
   const server = await mockServer([{ events: route.api === 'openai-completions' ? textEvents : anthropicTextEvents }])
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(PiAi, { providers: { gateway: {
+  await ctx.use(LlmRuntime)
+  await ctx.use(PiAi, { providers: { gateway: {
     apiKeyEnv: 'PI_OUTPUT_ROOM_KEY', api: route.api, baseURL: server.url,
     models: [{ id: 'm', contextWindow, ...route.effort === undefined ? {} : { reasoningEfforts: { high: 'high' } } }],
   } } })

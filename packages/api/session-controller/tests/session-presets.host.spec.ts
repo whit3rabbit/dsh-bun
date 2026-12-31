@@ -71,10 +71,10 @@ async function harness(options: HarnessOptions = {}) {
   tempDirs.push(cwd)
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   await mountTestPersistence(ctx)
   const preset = await ctx.sessionProjections.register(agentPresetProjectionDefinition)
   const presets = options.presets
@@ -232,7 +232,7 @@ function completedTurn(seq: number): SessionEvent[] {
 describe('session.create Agent preset identity', () => {
   it('records the canonical spelling of the requested project directory', async () => {
     const { ctx, remote, cwd } = await harness({ presets: ['standard'] })
-    await ctx.plugin(LocalFileSystem, { cwd })
+    await ctx.use(LocalFileSystem, { cwd })
     const real = join(cwd, 'real')
     const link = join(cwd, 'link')
     mkdirSync(real)
@@ -260,7 +260,7 @@ describe('session.create Agent preset identity', () => {
     const recorded = join(parent, 'project')
     mkdirSync(recorded, { recursive: true })
     const { ctx, remote } = await harness({ presets: ['standard'], directory: recorded })
-    await ctx.plugin(LocalFileSystem, { cwd: directory })
+    await ctx.use(LocalFileSystem, { cwd: directory })
     const replaced = planted === 'its parent' ? parent : recorded
     renameSync(replaced, `${replaced}-moved`)
     symlinkSync(outside, replaced)
@@ -531,7 +531,7 @@ describe('session.create reuse of a stored blank Session', () => {
       presets: ['standard'],
       stored: new Map([[draft, { header: storedHeader(draft, realpathSync.native(real)), events: [modelSelection(0)] }]]),
     })
-    await ctx.plugin(LocalFileSystem, { cwd: base })
+    await ctx.use(LocalFileSystem, { cwd: base })
 
     expect(await remote.create({ sessionId: draft, cwd: link })).toMatchObject({ ok: true, value: { sessionId: 'linked-draft' } })
     expect(resumed).toEqual(['linked-draft'])

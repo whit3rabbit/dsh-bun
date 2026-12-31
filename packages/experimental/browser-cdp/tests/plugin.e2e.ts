@@ -28,7 +28,7 @@ let call: Mounted['call']
 beforeEach(async () => { ({ ctx, first, second, home, call } = await mountTools()) })
 
 // The plugin host applies the schema, which turns these fields into live values.
-const mount = () => ctx.plugin(Provider, { executablePath: executable } as never)
+const mount = () => ctx.use(Provider, { executablePath: executable } as never)
 
 describe.skipIf(executable === undefined)('browser tools', { retry: 0, timeout: 60_000 }, () => {
   it('operates a page, keeps Agents apart, and cleans up', async () => {
@@ -176,7 +176,7 @@ describe.skipIf(executable === undefined)('browser tools', { retry: 0, timeout: 
     ctx.provide('webStartup', { trustedHosts: ['proxy.test:8443'], publicUrl: 'https://public.test/dsh' } as never)
     ctx.provide('webServer', { port: 4100 } as never)
     ctx.provide('inspector', { port: 4101 } as never)
-    await ctx.plugin(Provider, { executablePath: executable, harnessHosts: ['https://named.test'] } as never)
+    await ctx.use(Provider, { executablePath: executable, harnessHosts: ['https://named.test'] } as never)
     for (const url of ['http://localhost:4100/', 'http://127.0.0.1:4100/', 'http://localhost:4101/', 'https://proxy.test/', 'https://public.test/', 'http://named.test:81/']) {
       expect((await call(first, 'navigate', { url })).code, url).toBe('DSH_ORIGIN_BLOCKED')
     }

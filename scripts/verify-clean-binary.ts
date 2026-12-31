@@ -490,7 +490,7 @@ export function apply(ctx) {
       sessionId: 'computer-use', meta: { cwd: ${JSON.stringify(home)} },
       setup: async (agentCtx) => { await ctx.agentPresets.mount(agentCtx, 'standard') },
     })
-    const skill = await ctx.skills.get('computer-use').then(found => found?.content.length > 0, String)
+    const skill = await ctx.skills.get('computer-use', { scope: agent }).then(found => found?.content.length > 0, String)
     const { results } = await ctx.tools.execute({
       agent, signal: AbortSignal.timeout(60000),
       calls: [{ type: 'tool-call', id: 'capabilities', name: 'cua_run_code', arguments: JSON.stringify({

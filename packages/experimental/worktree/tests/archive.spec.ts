@@ -61,7 +61,7 @@ afterEach(async () => {
 })
 
 function agentFor(ctx: Context, session: Session): Agent {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const agent: Agent = {
     id: session.id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(),
     inbox: unsupportedInbox(),
@@ -91,38 +91,38 @@ async function fixture(options: {
   const root = await options.source?.(repositoryRoot, temporary) ?? repositoryRoot
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(options.localSandbox === true ? LocalSandbox : UnusedSandbox)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(LocalFileSystem, { cwd: root })
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(options.localSandbox === true ? LocalSandbox : UnusedSandbox)
   const confine = vi.spyOn(ctx.sandbox, 'confine')
   // Without the host's sandbox, record each policy and run the command unconfined.
   if (options.localSandbox !== true) confine.mockImplementation(async argv => ({ argv: [...argv] }) as ConfinedArgv)
-  await ctx.plugin(SandboxPolicyService, {
+  await ctx.use(SandboxPolicyService, {
     mode: options.mode ?? 'danger-full-access', workspaceRoot: root,
     additionalWritableRoots: options.additionalWritableRoots?.(temporary) ?? [],
   })
-  await ctx.plugin(WorkingDirectoryService, options.defaultInWorktree === true
+  await ctx.use(WorkingDirectoryService, options.defaultInWorktree === true
     ? { defaultDirectory: join(root, '.agents', 'worktrees', 'archive-me') }
     : {})
-  await ctx.plugin(SessionPersistence, { root: join(temporary, 'sessions'), compression: 'none' })
-  await ctx.plugin(ArchiveQueries)
-  await ctx.plugin(Storage)
+  await ctx.use(SessionPersistence, { root: join(temporary, 'sessions'), compression: 'none' })
+  await ctx.use(ArchiveQueries)
+  await ctx.use(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend(new MemoryMediaPool()))
   const domain = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', domain)
   ctx.provide('storageDomain', domain)
-  if (options.cache === true) await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 1_000, writeIntervalMs: 60_000 })
-  await ctx.plugin(WorkspaceRegistry)
+  if (options.cache === true) await ctx.use(SessionProjectionCache, { writeEveryEvents: 1_000, writeIntervalMs: 60_000 })
+  await ctx.use(WorkspaceRegistry)
   const {
     cache: _cache, mode: _mode, defaultInWorktree: _defaultInWorktree, localSandbox: _localSandbox, source: _source,
     additionalWritableRoots: _additionalWritableRoots, ...config
   } = options
-  const worktrees = ctx.plugin(WorktreeService, config)
+  const worktrees = ctx.use(WorktreeService, config)
   await worktrees
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('archive-owner'), meta: { cwd: root } })
   const agent = agentFor(ctx, session)
