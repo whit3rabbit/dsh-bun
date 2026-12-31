@@ -3,6 +3,7 @@ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import {
   SettingsFormModel, settingsTextField, type SettingsFieldState, type SettingsFormActions, type SettingsFormScope, type SettingsFormShell,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { BrowserStatus, EndpointTestResult } from '../types.ts'
 import { completeAddress } from './input.ts'
 
 /** Fields of the browser plugin that change without a restart. */
@@ -37,13 +38,31 @@ export interface BrowserSettingsState extends SettingsFormShell {
 export interface BrowserSettingsInjected extends SettingsFormActions {
   readonly hooks: { readonly settings: SnapshotStore<BrowserSettingsState> }
   readonly change: (field: SwitchField, on: boolean) => void
-  /** Stage one more site; false when the text names none. */
-  readonly addSite: (field: SitesField, text: string) => boolean
+  /** Stage one more site; false when the text names none, or `'duplicate'` when it is already listed. */
+  readonly addSite: (field: SitesField, text: string) => boolean | 'duplicate'
   readonly removeSite: (field: SitesField, site: string) => void
+  /** Query browser availability on the Host; `refresh` also updates tool registration. */
+  readonly loadStatus?: (refresh?: boolean) => Promise<BrowserStatus | undefined>
+  /** Probe a local debugging endpoint without attaching a Session. */
+  readonly testEndpoint?: (endpoint: string) => Promise<EndpointTestResult>
 }
 
 /** The Host accepts the same addresses: unencrypted, on this computer. */
 const LOCAL_ENDPOINT = /^(?:http|ws):\/\/(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d{1,5})?(?:\/\S*)?$/u
+
+/**
+ * Validate a local debugging address on the client with the same rules as the Host.
+ * @param text - candidate address.
+ * @returns true when the address is valid and usable.
+ */
+export function isValidLocalEndpoint(text: string): boolean {
+  const trimmed = text.trim()
+  if (trimmed === '' || !LOCAL_ENDPOINT.test(trimmed) || !URL.canParse(trimmed)) return false
+  const url = new URL(trimmed)
+  if ((url.protocol !== 'http:' && url.protocol !== 'ws:') || url.username !== '' || url.password !== '') return false
+  if (url.protocol === 'ws:' && (url.pathname === '' || url.pathname === '/')) return false
+  return true
+}
 
 const listed = (text: string): string[] => text.split('\n').filter(site => site !== '')
 
@@ -63,8 +82,13 @@ const sitesField = (field: SitesField) => ({
  */
 export function typedSite(field: SitesField, text: string): string | undefined {
   const entry = text.trim().toLowerCase()
+  if (entry === '') return undefined
   const complete = /^https?:\/\//u.test(entry)
   const pattern = field === 'blockedOrigins' && !complete && entry.startsWith('*.')
+  // Bare IPv6 literals such as ::1 or fe80::1 are accepted by the Host for blockedOrigins.
+  if (field === 'blockedOrigins' && !complete && !pattern && /^[0-9a-f:]+$/iu.test(entry) && entry.split(':').length >= 3 && URL.canParse(`http://[${entry}]`)) {
+    return entry
+  }
   const host = pattern ? entry.slice(2) : entry
   // An allowed site without a scheme means the address the panel would open. Only the host of a blocked one is kept.
   const withScheme = field === 'allowedOrigins' ? completeAddress(host) : `https://${host}`
@@ -87,7 +111,7 @@ export class BrowserSettingsForm {
     const form = this.form = new SettingsFormModel(scope, [
       switchField('localOnly'), switchField('allowLoopbackWithoutPrompt'), switchField('openWrittenPages'), switchField('headless'),
       sitesField('allowedOrigins'), sitesField('blockedOrigins'), settingsTextField('executablePath'),
-      { ...endpoint, parse: text => text.trim() === '' || LOCAL_ENDPOINT.test(text.trim()) ? endpoint.parse(text) : undefined },
+      { ...endpoint, parse: text => text.trim() === '' || isValidLocalEndpoint(text) ? endpoint.parse(text) : undefined },
     ])
     const on = (field: SwitchField): boolean => form.field(field).text === 'true'
     this.state = form.bind(() => ({
@@ -105,18 +129,20 @@ export class BrowserSettingsForm {
    * Build the registration face for the bundle's page.
    * @returns draft observable and edit actions.
    */
-  inject(): BrowserSettingsInjected {
+  inject(extras?: Pick<BrowserSettingsInjected, 'loadStatus' | 'testEndpoint'>): BrowserSettingsInjected {
     const actions = this.form.actions()
     const sites = (field: SitesField): readonly string[] => this.state.getSnapshot().sites[field]
     const stage = (field: SitesField, next: readonly string[]): void => { actions.edit(field, next.join('\n')) }
     return {
       ...actions,
+      ...extras,
       hooks: { settings: this.state },
       change: (field, on) => { actions.edit(field, String(on)) },
       addSite: (field, text) => {
         const site = typedSite(field, text)
         if (site === undefined) return false
-        if (!sites(field).includes(site)) stage(field, [...sites(field), site])
+        if (sites(field).includes(site)) return 'duplicate'
+        stage(field, [...sites(field), site])
         return true
       },
       removeSite: (field, site) => { stage(field, sites(field).filter(other => other !== site)) },

@@ -22,9 +22,30 @@ export interface BrowserTabView {
   readonly refused?: { readonly url: string; readonly code: string }
 }
 
+/** Availability and discovery mode of the built-in browser. */
+export interface BrowserStatus {
+  readonly available: boolean
+  readonly mode: 'auto' | 'executable' | 'cdp'
+  /** Detected executable path, configured executable path, or debugging endpoint. */
+  readonly target?: string
+  /** Why no browser is available, when `available` is false. */
+  readonly error?: string
+}
+
+/** Result of probing a running browser's debugging endpoint. */
+export interface EndpointTestResult {
+  readonly ok: boolean
+  /** Browser product and version reported by the endpoint. */
+  readonly product?: string
+  /** Actionable failure message when `ok` is false. */
+  readonly error?: string
+}
+
 /** The browser of one Session as the user interface shows it. */
 export interface BrowserView {
   readonly running: boolean
+  /** False when no installed or configured browser was found. Omitted when available or unknown. */
+  readonly available?: boolean
   /** Tab used last, by the agent or the user. */
   readonly current?: string
   readonly tabs: readonly BrowserTabView[]

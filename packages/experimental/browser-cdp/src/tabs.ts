@@ -90,6 +90,10 @@ export class Tab {
   admittedUrl: string | undefined
   /** Last main request, to recognize its redirects. */
   mainRequest: { id: string; url: string } | undefined
+  /** Set when the browser blocked a download during the current navigation so waiters stop immediately. */
+  downloadBlocked: string | undefined
+  /** Set when the current main-document network request failed before committing. */
+  mainFailed: string | undefined
 
   /**
    * @param id - short id shown to callers.
@@ -174,7 +178,7 @@ export class BrowserTabs {
       const { targetInfos } = await connection.send('Target.getTargets') as { targetInfos: AttachedTarget['targetInfo'][] }
       tabs.anchor = targetInfos.find(target => target.type === 'page')?.targetId
     }
-    await connection.send('Browser.setDownloadBehavior', { behavior: 'deny', ...tabs.context })
+    await connection.send('Browser.setDownloadBehavior', { behavior: 'deny', eventsEnabled: true, ...tabs.context })
     await connection.send('Target.setDiscoverTargets', { discover: true })
     await connection.send('Target.setAutoAttach', {
       autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'page' }],
@@ -440,12 +444,16 @@ export class BrowserTabs {
     start: () => Promise<string | undefined>,
   ): Promise<void> {
     tab.refused = undefined
+    tab.downloadBlocked = undefined
+    tab.mainFailed = undefined
     tab.callerUrl = withoutFragment(destination)
     const generation = tab.generation
     const reached = Promise.withResolvers<void>()
     const check = (): void => {
       const arrived = tab.generation !== generation && (until === 'commit' || tab.milestones.has(until))
-      if (arrived || tab.refused !== undefined || !this.tabs.has(tab.id)) reached.resolve()
+      const stopped = tab.refused !== undefined || tab.downloadBlocked !== undefined
+        || tab.mainFailed !== undefined || !this.tabs.has(tab.id)
+      if (arrived || stopped) reached.resolve()
     }
     const off = this.onChange(check)
     const timer = setTimeout(() => { reached.resolve() }, timeoutMs)
@@ -460,7 +468,11 @@ export class BrowserTabs {
       signal?.throwIfAborted()
       const refused = this.refusal(tab)
       if (refused !== undefined) throw new BrowserError(refused.message, refused.code)
+      const download = this.blockedDownload(tab)
+      if (download !== undefined) throw new BrowserError(`The browser blocked a file download from this address${download === '' ? '.' : ` (${download}).`}`, 'NAVIGATION_FAILED')
+      const failed = this.mainFailure(tab)
       if (failure !== undefined) throw new BrowserError(`The page did not load: ${failure}`, 'NAVIGATION_FAILED')
+      if (tab.generation === generation && failed !== undefined) throw new BrowserError(`The page did not load: ${failed}`, 'NAVIGATION_FAILED')
       this.get(tab.id)
       if (tab.generation === generation) throw new BrowserError(`No page arrived within ${timeoutMs} ms.`, 'CDP_TIMEOUT')
       await this.refreshTitles()
@@ -487,6 +499,14 @@ export class BrowserTabs {
   /** Read through a method, because the gate sets the field while a navigation is awaited. */
   private refusal(tab: Tab): RefusedNavigation | undefined {
     return tab.refused
+  }
+
+  private blockedDownload(tab: Tab): string | undefined {
+    return tab.downloadBlocked
+  }
+
+  private mainFailure(tab: Tab): string | undefined {
+    return tab.mainFailed
   }
 
   private changed(): void {
@@ -530,6 +550,15 @@ export class BrowserTabs {
       }
       case 'Target.targetInfoChanged': {
         if (this.retitle((params as { targetInfo: AttachedTarget['targetInfo'] }).targetInfo)) this.changed()
+        return
+      }
+      case 'Browser.downloadWillBegin': {
+        const tab = this.byTarget(String(params.frameId))
+        if (tab === undefined) return
+        const name = typeof params.suggestedFilename === 'string' ? params.suggestedFilename.slice(0, MAX_ENTRY_TEXT) : ''
+        pushBounded(tab.dialogs, name === '' ? 'Download blocked' : `Download blocked: ${name}`, 20)
+        tab.downloadBlocked = name
+        this.changed()
         return
       }
       default:
@@ -672,7 +701,19 @@ export class BrowserTabs {
       }
       case 'Network.loadingFailed': {
         const entry = tab.network.findLast(item => item.requestId === params.requestId)
-        if (entry !== undefined) entry.failure = String(params.errorText)
+        const errorText = String(params.errorText)
+        if (entry !== undefined) entry.failure = errorText
+        if (params.requestId === tab.mainRequest?.id && params.type === 'Document' && tab.refused === undefined && errorText !== 'net::ERR_ABORTED') {
+          tab.mainFailed = errorText
+          this.changed()
+        }
+        return
+      }
+      case 'Page.downloadWillBegin': {
+        const name = typeof params.suggestedFilename === 'string' ? params.suggestedFilename.slice(0, MAX_ENTRY_TEXT) : ''
+        pushBounded(tab.dialogs, name === '' ? 'Download blocked' : `Download blocked: ${name}`, 20)
+        tab.downloadBlocked = name
+        this.changed()
         return
       }
       default:

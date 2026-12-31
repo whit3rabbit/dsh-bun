@@ -39,6 +39,8 @@ interface WireMessage {
   error?: { message?: string }
 }
 
+const MAX_PIPE_MESSAGE_BYTES = 256 * 1_024 * 1_024
+
 /**
  * Frame messages with NUL bytes over the two pipes `--remote-debugging-pipe` uses.
  * @param output - the browser's fd 3, which receives commands.
@@ -52,20 +54,44 @@ export function pipeTransport(output: Writable, input: Readable): CdpTransport {
     listen(onMessage, onClose) {
       // Screencast frames span many chunks, so parts are joined once, when their terminator arrives.
       let parts: Buffer[] = []
+      let buffered = 0
       const close = (): void => {
         if (closed) return
         closed = true
+        parts = []
+        buffered = 0
         onClose()
       }
       input.on('data', (chunk: Buffer) => {
         let start = 0
         for (let end = chunk.indexOf(0); end !== -1; end = chunk.indexOf(0, start)) {
-          parts.push(chunk.subarray(start, end))
-          onMessage(Buffer.concat(parts).toString('utf8'))
+          const piece = chunk.subarray(start, end)
+          buffered += piece.byteLength
+          if (buffered > MAX_PIPE_MESSAGE_BYTES) {
+            output.destroy()
+            input.destroy()
+            close()
+            return
+          }
+          parts.push(piece)
+          const text = Buffer.concat(parts).toString('utf8')
           parts = []
+          buffered = 0
+          onMessage(text)
+          if (closed) return
           start = end + 1
         }
-        if (start < chunk.length) parts.push(chunk.subarray(start))
+        if (start < chunk.length) {
+          const tail = chunk.subarray(start)
+          buffered += tail.byteLength
+          if (buffered > MAX_PIPE_MESSAGE_BYTES) {
+            output.destroy()
+            input.destroy()
+            close()
+            return
+          }
+          parts.push(tail)
+        }
       })
       for (const stream of [input, output]) {
         stream.on('error', close)
@@ -155,7 +181,15 @@ export class CdpConnection {
   }
 
   private receive(text: string): void {
-    const message = JSON.parse(text) as WireMessage
+    let message: WireMessage
+    try {
+      const parsed: unknown = JSON.parse(text)
+      if (typeof parsed !== 'object' || parsed === null) throw new SyntaxError('CDP message is not an object')
+      message = parsed
+    } catch {
+      this.close()
+      return
+    }
     if (message.id !== undefined) {
       const command = this.pending.get(message.id)
       if (message.error === undefined) command?.settle({ result: message.result ?? {} })

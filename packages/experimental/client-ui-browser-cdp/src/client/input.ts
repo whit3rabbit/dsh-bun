@@ -27,6 +27,7 @@ function modifiers({ altKey, ctrlKey, metaKey, shiftKey }: HeldKeys): number {
 export function mouseMessage(
   kind: Mouse['event'], event: MouseEvent, picture: DOMRect, page: Pick<BrowserTabView, 'width' | 'height'>,
 ): Mouse | undefined {
+  if (picture.width <= 0 || picture.height <= 0) return undefined
   const pressed = kind === 'down' || kind === 'up'
   const button = pressed ? BUTTONS[event.button] : 'none'
   if (button === undefined) return undefined

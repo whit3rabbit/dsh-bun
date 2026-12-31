@@ -41,22 +41,25 @@ describe('Screencast', () => {
     expect(sent).toHaveLength(total)
   })
 
-  it('asks again until a picture arrives, and once more for each new page', () => {
+  it('asks again with capped backoff until a picture arrives, and once more for each new page', () => {
     const { tabs, tab, sent, frame, navigated } = setup()
     const cast = new Screencast(tabs, tab, 70)
     const requests = () => sent.filter(([method]) => method === 'Page.startScreencast').length
     const viewer = cast.join(() => {})
-    vi.advanceTimersByTime(600)
+    expect(requests()).toBe(1)
+    vi.advanceTimersByTime(800)
     expect(requests()).toBe(3)
+    vi.advanceTimersByTime(60_000)
+    expect(requests()).toBe(6)
     frame('a', 1)
     navigated({ parentId: 'top' })
     vi.advanceTimersByTime(5_000)
-    expect(requests()).toBe(3)
+    expect(requests()).toBe(6)
     navigated({})
-    expect(requests()).toBe(4)
+    expect(requests()).toBe(7)
     viewer.leave()
     vi.advanceTimersByTime(5_000)
-    expect(requests()).toBe(4)
+    expect(requests()).toBe(7)
   })
 
   it('lets a slow viewer skip to the newest picture and shows a late one the last', () => {

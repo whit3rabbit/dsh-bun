@@ -40,7 +40,9 @@ export function registerViewRoute(ctx: Context, sessions: BrowserSessions): void
           const signOut = (): void => { viewer.terminate() }
           peer.signal.addEventListener('abort', signOut, { once: true })
           const sessionId = brandString<SessionId>(query.get('session') ?? '')
-          const shown = sessions.show(sessionId, query.get('tab') ?? '', (picture) => { viewer.send(picture) })
+          const shown = sessions.show(sessionId, query.get('tab') ?? '', (picture) => {
+            if (viewer.readyState === viewer.OPEN) viewer.send(picture)
+          })
           if (shown === undefined) {
             viewer.close(BROWSER_VIEW_GONE)
             return

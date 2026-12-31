@@ -2,7 +2,7 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { BrowserError } from '@deepseek-ai/dsh-browser-cdp'
+import { BrowserError, BrowserSessionError } from '@deepseek-ai/dsh-browser-cdp'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterEach, expect, it, vi } from 'vitest'
 import BrowserUiController from '../src/index.ts'
@@ -18,7 +18,10 @@ async function setup() {
   const browser = {
     view: () => state.view,
     watch: (_id: SessionId, listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) },
-    open: vi.fn(async () => 't1'), navigate: vi.fn(async () => {}), history: vi.fn(async () => {}), close: vi.fn(async () => {}), resize: vi.fn(async () => {}),
+    open: vi.fn(async () => 't1'), openUrl: vi.fn(async () => 't1'), stop: vi.fn(async () => {}),
+    status: vi.fn(async () => ({ available: true, mode: 'auto', target: '/opt/chrome' })),
+    testEndpoint: vi.fn(async () => ({ ok: true, product: 'Chrome/136' })),
+    navigate: vi.fn(async () => {}), history: vi.fn(async () => {}), close: vi.fn(async () => {}), resize: vi.fn(async () => {}),
   }
   const ctx = new Context()
   contexts.push(ctx)
@@ -57,10 +60,18 @@ it('passes operations on and names the reason of a refusal', async () => {
   const { signal } = new AbortController()
   const agent = { id: S1 } as Agent
   await expect(ctx.browserUi.open(agent, signal)).resolves.toBe('t1')
+  await expect(ctx.browserUi.openUrl(agent, 'https://example.com/', signal)).resolves.toBe('t1')
+  await ctx.browserUi.stop(S1)
+  await expect(ctx.browserUi.status(true)).resolves.toEqual({ available: true, mode: 'auto', target: '/opt/chrome' })
+  await expect(ctx.browserUi.testEndpoint('http://127.0.0.1:9222', signal)).resolves.toEqual({ ok: true, product: 'Chrome/136' })
   await ctx.browserUi.navigate(agent, 't1', 'https://example.com/', signal)
   await ctx.browserUi.history(S1, 't1', 'back', signal)
   await ctx.browserUi.resize(S1, 't1', 640, 480, signal)
   await ctx.browserUi.closeTab(S1, 't1')
+  expect(browser.openUrl).toHaveBeenCalledWith(agent, 'https://example.com/', signal)
+  expect(browser.stop).toHaveBeenCalledWith(S1)
+  expect(browser.status).toHaveBeenCalledWith(true)
+  expect(browser.testEndpoint).toHaveBeenCalledWith('http://127.0.0.1:9222', signal)
   expect(browser.navigate).toHaveBeenCalledWith(agent, 't1', 'https://example.com/', signal)
   expect(browser.history).toHaveBeenCalledWith(S1, 't1', 'back', signal)
   expect(browser.resize).toHaveBeenCalledWith(S1, 't1', { width: 640, height: 480 }, signal)
@@ -68,6 +79,9 @@ it('passes operations on and names the reason of a refusal', async () => {
   browser.navigate.mockRejectedValueOnce(new BrowserError('no', 'ORIGIN_BLOCKED'))
   await expect(ctx.browserUi.navigate(agent, 't1', 'https://example.com/', signal))
     .rejects.toMatchObject({ code: 'browserUi/failed', message: 'no', details: { reason: 'ORIGIN_BLOCKED' } })
+  browser.open.mockRejectedValueOnce(new BrowserSessionError('locked', 'BROWSER_LOCKED'))
+  await expect(ctx.browserUi.open(agent, signal))
+    .rejects.toMatchObject({ code: 'browserUi/failed', message: 'locked', details: { reason: 'BROWSER_LOCKED' } })
   browser.open.mockRejectedValueOnce(new TypeError('defect'))
   await expect(ctx.browserUi.open(agent, signal)).rejects.toThrow(TypeError)
 })

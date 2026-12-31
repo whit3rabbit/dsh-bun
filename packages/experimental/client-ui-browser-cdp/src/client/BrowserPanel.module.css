@@ -149,6 +149,33 @@
   margin: 0;
 }
 
+.startActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: 2px;
+  background: var(--dsw-alias-state-business-primary);
+  opacity: 0.85;
+  animation: browserProgress 1.2s ease-in-out infinite;
+  transform-origin: left center;
+}
+
+@keyframes browserProgress {
+  0% { transform: scaleX(0.15) translateX(0%); }
+  50% { transform: scaleX(0.45) translateX(80%); }
+  100% { transform: scaleX(0.15) translateX(570%); }
+}
+
 .page {
   position: relative;
   display: flex;

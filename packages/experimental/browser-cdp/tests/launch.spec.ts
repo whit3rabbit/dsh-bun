@@ -33,6 +33,15 @@ describe('findBrowser', () => {
     await expect(findBrowser(undefined, search('darwin', [path]))).resolves.toBe(path)
   })
 
+  it('resolves a configured macOS .app bundle path and discovers Flatpak/Brave on Linux', async () => {
+    const exe = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    await expect(findBrowser('/Applications/Google Chrome.app', search('darwin', [exe]))).resolves.toBe(exe)
+    await expect(findBrowser('/Applications/Google Chrome.app/', search('darwin', [exe]))).resolves.toBe(exe)
+    const flatpak = '/var/lib/flatpak/exports/bin/com.google.Chrome'
+    await expect(findBrowser(undefined, search('linux', [flatpak]))).resolves.toBe(flatpak)
+    await expect(findBrowser(undefined, search('linux', ['/usr/bin/brave']))).resolves.toBe('/usr/bin/brave')
+  })
+
   it.skipIf(process.platform === 'win32')('accepts only executable files', async () => {
     const file = join(root, 'b')
     await writeFile(file, '')
@@ -69,10 +78,13 @@ describe('browser process', () => {
     expect(await readdir(join(root, 'profiles'))).toEqual([])
   })
 
-  it.skipIf(process.platform === 'win32')('leaves nothing behind when the program exits at once', async () => {
+  it.skipIf(process.platform === 'win32')('leaves nothing behind when the program exits at once and reports stderr', async () => {
     const program = join(root, 'exits')
-    await writeFile(program, '#!/bin/sh\nexit 3\n', { mode: 0o700 })
-    await expect(launchBrowser(options(program), new AbortController().signal)).rejects.toMatchObject({ code: 'BROWSER_UNAVAILABLE' })
+    await writeFile(program, '#!/bin/sh\necho "No usable sandbox!" >&2\nexit 3\n', { mode: 0o700 })
+    await expect(launchBrowser(options(program), new AbortController().signal)).rejects.toMatchObject({
+      code: 'BROWSER_UNAVAILABLE',
+      message: expect.stringMatching(/No usable sandbox.*disableChromiumSandbox/su) as string,
+    })
     expect(await readdir(join(root, 'profiles'))).toEqual([])
   })
 })
