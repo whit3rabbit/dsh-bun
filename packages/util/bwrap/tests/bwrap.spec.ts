@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { SandboxInvalidRootError } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import {
@@ -48,6 +48,22 @@ describe('bwrapProfileArgs', () => {
   })
 
   it('workspace-write adds an ephemeral /tmp and rebinds a missing workspace root as spelled', () => {
+    expect(bwrapProfileArgs(WW)).toEqual([...BASE, '--tmpfs', '/tmp', '--bind', '/ws', '/ws'])
+  })
+
+  it('keeps the directory of a standalone executable under /tmp readable', () => {
+    const { execPath } = process
+    onTestFinished(() => {
+      process.execPath = execPath
+      vi.unstubAllGlobals()
+    })
+    vi.stubGlobal('Bun', { isStandaloneExecutable: true })
+    process.execPath = '/tmp/.mount_dsh/usr/bin/dsh-bun'
+    expect(bwrapProfileArgs(WW)).toEqual([
+      ...BASE, '--tmpfs', '/tmp', '--ro-bind', '/tmp/.mount_dsh/usr/bin', '/tmp/.mount_dsh/usr/bin', '--bind', '/ws', '/ws',
+    ])
+    // An executable directly in /tmp must not expose the temporary files of other programs.
+    process.execPath = '/tmp/dsh-bun'
     expect(bwrapProfileArgs(WW)).toEqual([...BASE, '--tmpfs', '/tmp', '--bind', '/ws', '/ws'])
   })
 
