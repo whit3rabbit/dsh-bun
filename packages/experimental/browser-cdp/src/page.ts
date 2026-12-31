@@ -444,9 +444,11 @@ export class PageActions {
   private async settle(tab: Tab, signal?: AbortSignal): Promise<void> {
     const { generation } = tab
     await sleep(100, undefined, { signal })
+    if (!this.tabs.has(tab)) return
     if (tab.loading || tab.generation !== generation) {
-      for (let waited = 0; waited < 3_000 && !(tab.milestones.has('DOMContentLoaded') && !tab.loading); waited += 50) await sleep(50, undefined, { signal })
+      for (let waited = 0; waited < 3_000 && this.tabs.has(tab) && !(tab.milestones.has('DOMContentLoaded') && !tab.loading); waited += 50) await sleep(50, undefined, { signal })
     }
+    if (!this.tabs.has(tab)) return
     await this.tabs.refreshTitles()
   }
 

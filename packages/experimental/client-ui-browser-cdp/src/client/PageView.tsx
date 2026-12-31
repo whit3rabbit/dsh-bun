@@ -12,6 +12,8 @@ import { connectPage, type PageConnection } from './page-connection.ts'
 export interface PageViewProps extends PropsLocale<'browserPanel'> {
   readonly tab: BrowserTabView
   readonly address: string
+  /** Called when the user presses Cmd/Ctrl+R while the page view has focus. */
+  readonly onReload?: () => void
 }
 
 /**
@@ -19,7 +21,7 @@ export interface PageViewProps extends PropsLocale<'browserPanel'> {
  * @param props - shown tab and its socket.
  * @returns the picture.
  */
-export function PageView({ tab, address, t }: PageViewProps): ReactNode {
+export function PageView({ tab, address, onReload, t }: PageViewProps): ReactNode {
   const canvas = useRef<HTMLCanvasElement>(null)
   const keyboard = useRef<HTMLTextAreaElement>(null)
   const connection = useRef<PageConnection>(undefined)
@@ -92,10 +94,19 @@ export function PageView({ tab, address, t }: PageViewProps): ReactNode {
   }, [address])
 
   const key = (kind: 'down' | 'up', event: KeyboardEvent): void => {
+    const command = (event.ctrlKey || event.metaKey) && !event.altKey
+    const lower = event.key.toLowerCase()
+    // Reload the agent's tab instead of reloading the entire application.
+    if (command && !event.shiftKey && lower === 'r') {
+      event.preventDefault()
+      if (kind === 'down') onReload?.()
+      return
+    }
     const message = keyMessage(kind, event)
     if (message === undefined) return
-    // Combinations also keep their meaning in this window, such as reloading it.
-    if (!event.ctrlKey && !event.metaKey) event.preventDefault()
+    const remoteEditing = command && (lower === 'a' || lower === 'z' || lower === 'y')
+    // Keep remote editing shortcuts inside the page, while other combinations keep their meaning in this window.
+    if ((!event.ctrlKey && !event.metaKey) || remoteEditing) event.preventDefault()
     connection.current?.send(message)
   }
   const insert = (field: HTMLTextAreaElement): void => {

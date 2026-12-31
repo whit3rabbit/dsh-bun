@@ -28,6 +28,8 @@ export interface BrowserSourceDeps {
    * @returns the unsubscribe function.
    */
   readonly subscribeReset: (listener: () => void) => () => void
+  /** Called when the last subscriber leaves so callers can evict cached per-session entries. */
+  readonly onIdle?: () => void
 }
 
 /**
@@ -83,6 +85,7 @@ export function createBrowserSource(deps: BrowserSourceDeps): HostObservable<Bro
         reading?.abort()
         // The next reader must not see tabs that closed meanwhile.
         snapshot = { view: null }
+        deps.onIdle?.()
       }
     },
   }

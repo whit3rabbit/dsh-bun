@@ -8,7 +8,7 @@ import { SessionResources } from '@deepseek-ai/dsh-experimental-browser-use-runt
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { requestSiteAccess } from './access.ts'
-import { attachBrowser } from './attach.ts'
+import { attachBrowser, probeBrowserEndpoint } from './attach.ts'
 import { startAddressProxy, type AddressResolver } from './address-proxy.ts'
 import type { ResolvedConfig } from './config.ts'
 import { findBrowser, isExecutableFile } from './executable.ts'
@@ -18,7 +18,7 @@ import { Screencast, type Viewer } from './live-view.ts'
 import { PageActions } from './page.ts'
 import { effectivePort, SitePolicy } from './policy.ts'
 import { BrowserTabs, type Tab, type Viewport } from './tabs.ts'
-import type { BrowserView } from './types.ts'
+import type { BrowserStatus, BrowserView, EndpointTestResult } from './types.ts'
 import { UploadCopies } from './uploads.ts'
 
 /** Size of an image, and the page area it showed. */
@@ -59,6 +59,8 @@ export class BrowserSessions {
   private readonly resources: SessionResources<AgentBrowser>
   /** Browsers that run now. A viewer finds them here without starting one. */
   private readonly running = new Map<SessionId, AgentBrowser>()
+  /** Idempotent closers for running browsers, so a user can stop one without closing the Session. */
+  private readonly stoppers = new Map<SessionId, () => Promise<void>>()
   private readonly watchers = new Map<SessionId, Set<() => void>>()
   /** Last page the agent wrote, kept while somebody watches the Session. */
   private readonly written = new Map<SessionId, { id: number; path: string }>()
@@ -66,6 +68,7 @@ export class BrowserSessions {
   /** Ends every browser that started with the current engine settings. */
   private engine = new AbortController()
   private readonly screencasts = new WeakMap<Tab, Screencast>()
+  private lastStatus: BrowserStatus | undefined
 
   /**
    * @param ctx - provider context.
@@ -152,8 +155,10 @@ export class BrowserSessions {
     const tabs = this.running.get(sessionId)?.tabs
     const page = this.written.get(sessionId)
     const written = page === undefined ? {} : { written: page }
-    if (tabs === undefined) return { running: false, tabs: [], ...written }
-    return { running: true, ...written, ...tabs.current === undefined ? {} : { current: tabs.current.id }, tabs: tabs.views() }
+    const availability = this.lastStatus?.available === false ? { available: false } : {}
+    if (tabs === undefined) return { running: false, tabs: [], ...availability, ...written }
+    const current = tabs.current === undefined ? {} : { current: tabs.current.id }
+    return { running: true, ...availability, ...written, ...current, tabs: tabs.views() }
   }
 
   /**
@@ -207,8 +212,69 @@ export class BrowserSessions {
    */
   async available(): Promise<boolean> {
     const { config } = this
-    if (config.cdpEndpoint.get() !== '' || config.executablePath.get() !== '') return true
-    return await this.installed().then(() => true, () => false)
+    if (config.cdpEndpoint.get() !== '') {
+      this.recordStatus({ available: true, mode: 'cdp', target: config.cdpEndpoint.get() })
+      return true
+    }
+    if (config.executablePath.get() !== '') {
+      await this.checkStatus()
+      // Keep tools mounted when the user explicitly configured a path; the call reports why it failed.
+      return true
+    }
+    return (await this.checkStatus()).available
+  }
+
+  /**
+   * Detect the browser status for Settings and the sidebar without starting a browser.
+   * @returns availability, mode, target path/endpoint, and any error.
+   */
+  async checkStatus(): Promise<BrowserStatus> {
+    const { config } = this
+    const endpoint = config.cdpEndpoint.get()
+    let status: BrowserStatus
+    if (endpoint !== '') {
+      status = { available: true, mode: 'cdp', target: endpoint }
+    } else {
+      const configured = config.executablePath.get()
+      const mode = configured !== '' ? 'executable' : 'auto'
+      status = await this.installed().then(
+        (target): BrowserStatus => ({ available: true, mode, target }),
+        (error: unknown): BrowserStatus => ({
+          available: false,
+          mode,
+          ...configured !== '' ? { target: configured } : {},
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      )
+    }
+    this.recordStatus(status)
+    return status
+  }
+
+  /**
+   * Probe a local debugging endpoint without attaching a Session or creating tabs.
+   * @param endpoint - debugging address to test.
+   * @param signal - cancellation.
+   * @returns test outcome.
+   */
+  testEndpoint(endpoint: string, signal: AbortSignal): Promise<EndpointTestResult> {
+    return probeBrowserEndpoint(endpoint, this.config.operationTimeoutMs, signal)
+  }
+
+  /**
+   * Stop the running browser of a Session without closing the Session itself.
+   * @param sessionId - Session whose browser should close.
+   */
+  async stop(sessionId: SessionId): Promise<void> {
+    await this.stoppers.get(sessionId)?.()
+  }
+
+  private recordStatus(status: BrowserStatus): void {
+    const prevAvailable = this.lastStatus?.available
+    this.lastStatus = status
+    if (prevAvailable !== undefined && prevAvailable !== status.available) {
+      for (const id of [...this.watchers.keys()]) this.changed(id)
+    }
   }
 
   /** End every browser, because the settings that choose one changed. The next call of an Agent opens another. */
@@ -234,7 +300,8 @@ export class BrowserSessions {
   private controlPorts(): number[] {
     const inspector = this.ctx.get('inspector') as InspectorPort | undefined
     const endpoint = this.config.cdpEndpoint.get()
-    return [this.ctx.get('webServer')?.port, inspector?.port, endpoint === '' ? undefined : effectivePort(new URL(endpoint))]
+    const endpointPort = endpoint !== '' && URL.canParse(endpoint) ? effectivePort(new URL(endpoint)) : undefined
+    return [this.ctx.get('webServer')?.port, inspector?.port, endpointPort]
       .filter(port => port !== undefined)
   }
 
@@ -278,6 +345,7 @@ export class BrowserSessions {
       const forget = (): void => {
         if (value === undefined || this.running.get(agent.id) !== value) return
         this.running.delete(agent.id)
+        this.stoppers.delete(agent.id)
         this.changed(agent.id)
       }
       const outdated = (): void => { browser.connection.close() }
@@ -285,7 +353,8 @@ export class BrowserSessions {
         engine.signal.removeEventListener('abort', outdated)
         forget()
       })
-      const close = async (): Promise<void> => {
+      let closing: Promise<void> | undefined
+      const close = (): Promise<void> => closing ??= (async () => {
         forget()
         // A profile that cannot be deleted must not keep the proxy listening.
         try {
@@ -293,7 +362,7 @@ export class BrowserSessions {
         } finally {
           await Promise.all([proxy.close(), uploads.dispose()])
         }
-      }
+      })()
       try {
         const viewport = { width: config.viewportWidth, height: config.viewportHeight }
         const tabs = await BrowserTabs.open(browser.connection, policy, config, viewport, browser.contextId)
@@ -301,6 +370,7 @@ export class BrowserSessions {
         engine.signal.addEventListener('abort', outdated, { once: true })
         value = { tabs, page: new PageActions(tabs), images: new WeakMap<Tab, ShownImage>(), uploads }
         this.running.set(agent.id, value)
+        this.stoppers.set(agent.id, close)
         tabs.onChange(() => { this.changed(agent.id) })
         this.changed(agent.id)
         return { value, close, ended: browser.connection.closed }

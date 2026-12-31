@@ -65,4 +65,12 @@ describe('CDP connection', () => {
     await connection.closed
     await expect(connection.send('A.two')).rejects.toMatchObject({ code: 'BROWSER_DISCONNECTED' })
   })
+
+  it('closes cleanly on malformed JSON instead of throwing', async () => {
+    const { connection, fromBrowser } = connected()
+    const waiting = connection.send('A.one')
+    fromBrowser.write('{not-json\0')
+    await expect(waiting).rejects.toMatchObject({ code: 'BROWSER_DISCONNECTED' })
+    await connection.closed
+  })
 })
