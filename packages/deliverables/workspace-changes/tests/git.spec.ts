@@ -127,6 +127,29 @@ describe('snapshots and diffs', () => {
     expect(await readFile(join(cwd, '.git', 'index'))).toEqual(original)
   })
 
+  it('reads a file again when it changed in the second the index was written', async () => {
+    const cwd = await scratchDir('dsh-git-racy-', cleanups)
+    git(cwd, 'init', '-q')
+    // Fixed mtimes stand in for writes within one second; the change time cannot be set.
+    git(cwd, 'config', 'core.trustctime', 'false')
+    const path = join(cwd, 'a.txt')
+    await writeFile(path, '0')
+    await utimes(path, 1000, 1000)
+    git(cwd, 'add', '-A')
+    await writeFile(path, '1')
+    await utimes(path, 1000, 1000)
+    // Rounding this to milliseconds would reach the next second.
+    await utimes(join(cwd, '.git', 'index'), 1000.9999, 1000.9999)
+    const { git: command } = await runner()
+    const workspace = await locateGitWorkspace(command, cwd, objectsIn(await scratchDir('dsh-git-store-', cleanups)), signal)
+    assert.isNotNull(workspace)
+    const tree = await snapshotTree(command, workspace, signal)
+    assert.isNotNull(tree)
+    const blob = await treeBlob(command, workspace, tree, 'a.txt', signal)
+    assert.isNotNull(blob)
+    expect(await blobText(command, workspace, blob.oid, 64, signal)).toBe('1')
+  })
+
   it('keeps system and global drivers and refreshes only the name overridden locally', async () => {
     const cwd = await scratchDir('dsh-git-filter-scope-', cleanups)
     git(cwd, 'init', '-q')
