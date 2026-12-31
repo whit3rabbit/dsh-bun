@@ -39,6 +39,56 @@ export function mapUsage(usage: PiUsage): TokenUsage {
 const LEADING_HTTP_STATUS = /^[45]\d\d\b/
 
 /**
+ * Read the HTTP status an error text starts with.
+ * @param message - pi-ai's rendered error text.
+ * @returns the status, when the text leads with one.
+ */
+function leadingStatus(message: string): number | undefined {
+  const status = LEADING_HTTP_STATUS.exec(message)?.[0]
+  return status === undefined ? undefined : Number(status)
+}
+
+/**
+ * Terminal reasons with which a provider declines the content, in lower case: Anthropic, OpenAI-compatible endpoints,
+ * Bedrock, and Gemini.
+ */
+const REFUSAL_STOPS: ReadonlySet<string> = new Set([
+  'refusal', 'sensitive',
+  'content_filter',
+  'guardrail_intervened', 'content_filtered',
+  'safety', 'recitation', 'prohibited_content', 'blocklist', 'spii', 'model_armor', 'image_safety', 'image_prohibited_content', 'image_recitation',
+])
+
+/** pi-ai's wording for a prompt that Gemini or Vertex blocked; no candidate exists then, so there is no stop reason. */
+const GOOGLE_PROMPT_BLOCK = /^Google(?: Vertex)? prompt blocked: /
+
+/**
+ * What OpenRouter, OpenAI, and xAI write when a 403 is about the content and not about the key. Whole phrases only: a
+ * refused key can also name a flagged account or a content policy.
+ */
+const MODERATION_WORDING = new RegExp([
+  String.raw`\brequires moderation\b`, String.raw`\binput was flagged\b`, String.raw`\bflagged_input\b`,
+  String.raw`\bcontent_policy_violation\b`, String.raw`\berror_type\W{1,8}refusal\b`, String.raw`\bprompt injection patterns detected\b`,
+  String.raw`\bmisalignment_policy_violation\b`,
+  String.raw`\bcontent violates usage guidelines\b`, String.raw`\bi can['’]t help with that request\b`,
+].join('|'), 'i')
+
+/**
+ * Whether a failure is the provider declining the content. The provider's explanation is prose that can name a network,
+ * a timeout, or a long prompt, so this is decided before any rule that reads the wording.
+ * @param message - pi-ai's rendered error text.
+ * @param status - the HTTP status of the response that failed the call, reported or leading the text.
+ * @param rawStopReason - the provider's terminal stream reason. OpenRouter appends its native reason after a dot and
+ *   Responses puts the response status before one, so each part counts.
+ * @returns true for a refusal.
+ */
+function isRefusal(message: string, status: number | undefined, rawStopReason: string | undefined): boolean {
+  if (rawStopReason?.toLowerCase().split('.').some(part => REFUSAL_STOPS.has(part))) return true
+  if (status === undefined && GOOGLE_PROMPT_BLOCK.test(message)) return true
+  return (status === undefined || status === 403) && MODERATION_WORDING.test(message)
+}
+
+/**
  * Read a failure that never produced an HTTP status from its wording.
  * pi-ai flattens the caught error to text (`withCauseDetail(error)` appends the
  * `cause` message and code), so a dropped connection or an expired deadline
@@ -66,7 +116,7 @@ function transportCode(message: string): Extract<BuiltinLlmFailureCode, 'TIMEOUT
 }
 
 /**
- * Classify one pi-ai failure.
+ * Classify one pi-ai failure that is neither a refusal nor a context overflow.
  * @param message - pi-ai's rendered error text.
  * @param status - the HTTP status of the response that failed the call, when
  *   pi-ai reported one; without it the status rules read the text.
@@ -77,9 +127,13 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
   // Not every protocol leads its text with the status: `openai-responses`
   // renders `<provider> API error (<status>): <body>` and Gemini renders the
   // JSON body alone, so a reported status replaces the scan of quoted bodies.
-  const statusSource = status === undefined ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status)
+  const knownStatus = status ?? leadingStatus(message)
+  const statusSource = knownStatus === undefined ? message : String(knownStatus)
   if (/\b(?:401|403)\b/.test(statusSource)) return 'AUTH'
-  if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE
+  if (knownStatus === 402 || isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE
+  // Either the model or the address does not exist, and the status cannot tell which. OpenAI types this body
+  // `invalid_request_error`, so the status is read before the wording.
+  if (knownStatus === 404 || knownStatus === 410) return `HTTP_${knownStatus}`
   if (/\b429\b/.test(statusSource) || /rate.?limit/i.test(message)) return 'RATE_LIMIT'
   // A rejected request body (gateway or provider size cap): resending the
   // same request cannot succeed, so it is invalid, not transient.
@@ -167,13 +221,24 @@ function responseFacts(
  * @param response - the last HTTP response pi-ai reported for the call. An error
  *   response supplies the status the failure is classified by, with its retry
  *   delay and request identifier; without one the error text is classified.
- * @returns the mapped harness reason. Recognized error text, `stop` usage above
+ * @returns the mapped harness reason. A provider that declines the content maps
+ *   to `CONTENT_REFUSED`. Recognized error text, `stop` usage above
  *   `contextWindow`, and zero-output `length` usage that fills the window map
  *   to `CONTEXT_WINDOW_EXCEEDED`; a `stop` with no content blocks maps to an
  *   `EMPTY_RESPONSE` error, while terminal `pending` and `deferred` states map
  *   to non-retryable `PI_AI_ERROR` failures.
  */
 export function mapStopReason(message: AssistantMessage, contextWindow?: number, response?: ProviderResponse): FinishReason {
+  // Before the overflow checks, which read the refusal's explanation too.
+  if (message.stopReason === 'error') {
+    const text = message.errorMessage ?? 'The provider refused to answer'
+    if (isRefusal(text, failedResponse(text, response)?.status ?? leadingStatus(text), message.rawStopReason)) {
+      return {
+        kind: 'error',
+        failure: { message: text, code: 'CONTENT_REFUSED' satisfies BuiltinLlmFailureCode, ...responseFacts(text, response) },
+      }
+    }
+  }
   const piAiOverflow = isContextOverflow(message, contextWindow)
   const harnessOverflow = message.stopReason === 'error'
     && message.errorMessage !== undefined

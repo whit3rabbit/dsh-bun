@@ -1,8 +1,9 @@
-import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { devNull, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { linuxScopePrograms } from '../src/linux-scope.ts'
 
@@ -33,6 +34,28 @@ it('trustedPathEnv distrusts the directory the host started in and the given one
     expect(await ctx.subprocess.trustedPathEnv([other])).toEqual({ PATH: join(root, 'tools') })
     vi.stubEnv('PATH', undefined)
     expect(await ctx.subprocess.trustedPathEnv([other])).toEqual({ PATH: devNull })
+  } finally { await fiber.dispose() }
+})
+
+it.skipIf(process.platform === 'win32')('trustedExecutable skips a trusted entry whose program is a link into the repository', async () => {
+  const [linked, tools, planted] = [join(root, 'linked'), join(root, 'tools'), join(repo, 'bin', 'git')]
+  await mkdir(linked)
+  for (const file of [planted, join(tools, 'git')]) await writeFile(file, '', { mode: 0o755 })
+  await symlink(planted, join(linked, 'git'))
+  vi.stubEnv('PATH', entries(join(repo, 'bin'), linked, tools))
+  vi.spyOn(process, 'cwd').mockReturnValue(join(root, 'start'))
+  const ctx = new Context()
+  const fiber = await ctx.use(LocalSubprocessRuntime)
+  try {
+    // The entry stays, because it holds other programs too.
+    expect(await ctx.subprocess.trustedPathEnv([repo])).toEqual({ PATH: entries(linked, tools) })
+    expect(await ctx.subprocess.trustedExecutable('git', [repo])).toBe(join(tools, 'git'))
+    expect(await ctx.subprocess.trustedExecutable('git', [])).toBe(planted)
+    // An absolute path is the caller's own choice.
+    expect(await ctx.subprocess.trustedExecutable(join(linked, 'git'), [repo])).toBe(join(linked, 'git'))
+    vi.stubEnv('PATH', linked)
+    await expect(ctx.subprocess.trustedExecutable('git', [repo])).rejects.toThrow(SubprocessExecutableNotFoundError)
+    await expect(ctx.subprocess.trustedExecutable('bin/git', [repo])).rejects.toThrow('relative path')
   } finally { await fiber.dispose() }
 })
 

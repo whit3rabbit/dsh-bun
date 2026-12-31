@@ -37,6 +37,21 @@ describe('trustedPath', () => {
     expect(trustedPath(path, [nested], { home })).toBe(entries(join(home, 'bin')))
   })
 
+  it('drops the packages of a directory above that is in no repository, where package scripts add them', () => {
+    const project = join(root, 'plain', 'project')
+    const path = entries(
+      join(project, 'node_modules', '.bin'), join(root, 'plain', 'node_modules', '.bin'), join(root, 'node_modules', 'tool', 'bin'),
+      join(root, 'yarn-global', 'node_modules', '.bin'), join(root, 'plain', 'bin'))
+    expect(trustedPath(path, [project], { home })).toBe(entries(join(root, 'yarn-global', 'node_modules', '.bin'), join(root, 'plain', 'bin')))
+  })
+
+  it('drops the packages of the home directory, although it keeps the programs installed there', () => {
+    const path = entries(join(home, 'node_modules', '.bin'), join(home, 'bin'))
+    expect(trustedPath(path, [home], { home })).toBe(join(home, 'bin'))
+    expect(trustedPath(path, [join(home, 'project')], { home })).toBe(join(home, 'bin'))
+    expect(trustedPath(path, [], { home })).toBe(path)
+  })
+
   it.skipIf(process.platform === 'win32')('compares paths through symlinks, for entries that do not exist yet too', async () => {
     await symlink(repo, join(root, 'link'))
     await symlink(join(repo, 'bin'), join(root, 'linked-bin'))

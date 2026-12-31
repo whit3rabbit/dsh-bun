@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -484,6 +484,87 @@ describe('lsp-stdio end to end over a fake server', () => {
     if (instance !== undefined) await waitFor(async () => instance.dead)
     expect(await ctx.lsp.query(query('goToDefinition'))).toMatchObject({ kind: 'locations' })
     await ctx.fiber.dispose()
+  })
+
+  describe('idle servers', () => {
+    async function mountCounted(fakeEnv: Record<string, string>, overrides: Partial<LspLocalServerConfig>) {
+      let provider: LspProvider | undefined
+      let spawned = 0
+      const ctx = await mount(fakeEnv, overrides, (captured) => { provider = captured }, (mounted) => {
+        const spawn = mounted.subprocess.spawn.bind(mounted.subprocess)
+        vi.spyOn(mounted.subprocess, 'spawn').mockImplementation((spec) => { spawned++; return spawn(spec) })
+      })
+      const ended: (readonly string[])[] = []
+      const stop = provider?.onServerEnd?.((roots) => { ended.push(roots) })
+      return { ctx, ended, stop, spawned: () => spawned }
+    }
+
+    it('stops an idle server, names the workspace roots it served, and starts a new one on the next query', async () => {
+      const alias = join(root, 'alias')
+      await symlink(ws, alias, process.platform === 'win32' ? 'junction' : 'dir')
+      const exitMarker = join(root, 'exit')
+      const { ctx, ended, stop, spawned } = await mountCounted(
+        { LSP_FAKE_HOVER: JSON.stringify({ contents: 'ok' }), LSP_FAKE_EXIT_MARKER: exitMarker, LSP_FAKE_EXIT_DELAY_MS: '100' },
+        { idleTimeoutMs: 200 },
+      )
+      await ctx.lsp.query(query('hover'))
+      await ctx.lsp.query({ ...query('hover'), workspaceRoot: alias })
+      expect(spawned()).toBe(1)
+      expect(ended).toEqual([])
+      await vi.waitFor(() => { expect(ended).toEqual([[ws, alias]]) }, { timeout: 5_000 })
+      // The new server starts only after the old one has ended.
+      expect(await ctx.lsp.query(query('hover'))).toEqual({ kind: 'hover', hover: { contents: 'ok' } })
+      expect(await readFile(exitMarker, 'utf8')).not.toBe('')
+      expect(spawned()).toBe(2)
+      stop?.()
+      await vi.waitFor(async () => { expect((await readFile(exitMarker, 'utf8')).trim().split('\n')).toHaveLength(2) }, { timeout: 5_000 })
+      expect(ended).toHaveLength(1)
+      await ctx.fiber.dispose()
+    })
+
+    it('does not stop a server that has a request in flight', async () => {
+      const { ctx, ended, spawned } = await mountCounted({ LSP_FAKE_HANG: '1' }, { idleTimeoutMs: 1, killGraceMs: 50 })
+      using limit = deadline(undefined, 500, 'TEST')
+      await expect(ctx.lsp.query(query('hover'), limit.signal)).rejects.toThrow()
+      expect(spawned()).toBe(1)
+      // Only the canceled request ended the server, which ignored the cancellation.
+      expect(ended).toEqual([[ws]])
+      await ctx.fiber.dispose()
+    })
+
+    it('reports a server that died before the query it was replaced for settles', async () => {
+      const { ctx, ended, spawned } = await mountCounted({ LSP_FAKE_CRASH_ON_OPEN: '1' }, {})
+      await expect(ctx.lsp.query(query('hover'))).rejects.toThrow()
+      expect(spawned()).toBe(2)
+      expect(ended).toEqual([[ws], [ws]])
+      await ctx.fiber.dispose()
+    })
+
+    it('keeps idle servers when the limit is 0', async () => {
+      const { ctx, ended, spawned } = await mountCounted({ LSP_FAKE_HOVER: JSON.stringify({ contents: 'ok' }) }, { idleTimeoutMs: 0 })
+      await ctx.lsp.query(query('hover'))
+      await new Promise(resolve => setTimeout(resolve, 100))
+      await ctx.lsp.query(query('hover'))
+      expect([spawned(), ended.length]).toEqual([1, 0])
+      await ctx.fiber.dispose()
+    })
+
+    it('logs a failed idle stop and still serves the next query', async () => {
+      let spawns = 0
+      const ctx = await mount({ LSP_FAKE_HOVER: JSON.stringify({ contents: 'ok' }) }, { idleTimeoutMs: 1 }, undefined, (mounted) => {
+        const spawn = mounted.subprocess.spawn.bind(mounted.subprocess)
+        vi.spyOn(mounted.subprocess, 'spawn').mockImplementation((spec) => {
+          const handle = spawn(spec)
+          if (spawns++ === 0) vi.spyOn(handle, 'waitForExit').mockRejectedValue(new Error('range unavailable'))
+          return handle
+        })
+      })
+      const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+      await ctx.lsp.query(query('hover'))
+      await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('stopping the idle server "fake" failed')) }, { timeout: 5_000 })
+      expect(await ctx.lsp.query(query('hover'))).toEqual({ kind: 'hover', hover: { contents: 'ok' } })
+      await ctx.fiber.dispose()
+    })
   })
 
   it('does not spawn a server when the signal aborts during source read', async () => {

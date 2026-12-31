@@ -71,14 +71,14 @@ function eligible(session: Session): string | undefined {
  * opens an installer dialog instead of running, so it counts as absent until
  * developer tools are selected.
  * @param ctx - subprocess capability.
- * @param trusted - environment with the PATH to search.
+ * @param cwd - directory with untrusted contents that Git will run in.
  * @param signal - plugin lifetime.
  * @returns the executable path, or null when git is unavailable.
  */
-async function resolveGit(ctx: Context, trusted: Readonly<Record<string, string>>, signal: AbortSignal): Promise<string | null> {
+async function resolveGit(ctx: Context, cwd: string, signal: AbortSignal): Promise<string | null> {
   let executable: string
   try {
-    executable = await ctx.subprocess.resolveExecutable('git', trusted, signal)
+    executable = await ctx.subprocess.trustedExecutable('git', [cwd], signal)
   } catch {
     return null
   }
@@ -129,7 +129,7 @@ export function apply(ctx: Context, config: Config): void {
   const runners = new Map<string, Promise<GitRunner | null>>()
   const openRunner = async (cwd: string): Promise<GitRunner | null> => {
     const trusted = await ctx.subprocess.trustedPathEnv([cwd])
-    const executable = await resolveGit(ctx, trusted, lifetime.signal)
+    const executable = await resolveGit(ctx, cwd, lifetime.signal)
     if (executable === null) {
       ctx.logger.info(`workspace-changes: git is unavailable for ${cwd}; only file-tool edits are summarized`)
       return null

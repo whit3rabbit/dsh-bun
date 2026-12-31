@@ -116,7 +116,7 @@ describe('lsp-stdio provider resolution', () => {
     await ctx.fiber.dispose()
   })
 
-  it.each(['shutdownTimeoutMs', 'killGraceMs'] as const)('rejects %s above Node timer range at load', async (name) => {
+  it.each(['shutdownTimeoutMs', 'killGraceMs', 'idleTimeoutMs'] as const)('rejects %s above Node timer range at load', async (name) => {
     const ctx = new Context()
     await ctx.use(Lsp)
     await ctx.use(LocalSubprocessRuntime)
