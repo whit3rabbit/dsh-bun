@@ -29,10 +29,7 @@ function unwrap<T>(result: RemoteResult<T>): T {
   return result.value
 }
 
-/**
- * Register native preview when the Host renders this workspace locally and this document can show the Host's frames;
- * others keep the existing preview.
- */
+/** Register native preview when the Host can render it and this document can show the Host's frames. */
 async function register(ctx: Context): Promise<void> {
   const availability = await ctx.remote.officePreview.availability()
   // Switching the bundle off withdraws the Host's Office service while this call can still be in flight; this scope
@@ -69,7 +66,7 @@ function present(ctx: Context, frames: FrameForwardingClient | undefined): void 
  * @returns Disposer withdrawing the UI before its Remote contribution.
  */
 export async function mountOfficePreview(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
-  const remote = ctx.plugin(scope => scope.remote.$mount(contribution))
+  const remote = ctx.use(scope => scope.remote.$mount(contribution))
   const ui = ctx.inject(['remote:officePreview', ...inject.slice(1)], async (scope) => {
     await remote
     await register(scope)

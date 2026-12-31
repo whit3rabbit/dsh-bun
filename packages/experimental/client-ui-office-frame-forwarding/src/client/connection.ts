@@ -11,7 +11,6 @@ import type {
   OfficeReconnectTrigger, OfficeSelectionCommand,
   OfficeSelectionFormat, OfficeSelectionInput, OfficeSelectionText, OfficeViewport, OfficeRetentionFrame,
 } from '../types.ts'
-import { parseFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import {
   FrameForwardingOfficeSession, OfficeFrameTimeoutError, type OfficeFrameReceiver, type OfficePlaybackControl,
 } from './frame-forwarding.ts'
@@ -55,7 +54,15 @@ function geometry(info: OfficeDocumentInfo | undefined): OfficeDocumentInfo {
   return info
 }
 
-/** The View's open request: the Session supplies the workspace for the view's file path. */
+/** Read the pixels of one reply; the Remote client delivers binary fields as Blobs. */
+async function readPixels<T extends { readonly rgba: Blob }>(
+  result: RemoteResult<T>,
+): Promise<RemoteResult<Omit<T, 'rgba'> & { readonly rgba: Uint8Array }>> {
+  if (!result.ok) return result
+  return { ok: true, value: { ...result.value, rgba: new Uint8Array(await result.value.rgba.arrayBuffer()) } }
+}
+
+/** The View's open request: the Session and optional execution host authorize the view's absolute file path. */
 export interface OfficeOpenFields extends OfficeOpenRequest {
   readonly sessionId: SessionId
 }
@@ -177,37 +184,41 @@ export class OfficeConnection {
   }
 
   /** Open a document and attach its channel before returning it to the view.
-   * @param fields - Session, file and tab identity.
+   * @param fields - Session, optional execution host, file, and tab identity.
    * @param progress - Loading observer for this open.
+   * @param cancel - Aborting cancels the Host open or the wait for the first lease frame. The Client releases
+   *   any acquired lease and document before rejecting with the abort reason.
    * @returns The attached native document.
    */
-  async open(fields: OfficeOpenFields, progress?: (stage: OfficeLoadingStage) => void): Promise<OfficeOpenedDocument> {
+  async open(
+    fields: OfficeOpenFields, progress?: (stage: OfficeLoadingStage) => void, cancel?: AbortSignal,
+  ): Promise<OfficeOpenedDocument> {
     this.throwIfFailed()
-    const { sessionId, address, owner, revision, path } = fields
-    const parsed = parseFileAddress(address)
-    const hostId = parsed?.scope === 'session' ? parsed.hostId : undefined
-    if (hostId !== undefined) {
-      throw new RemoteError('workspace-file/host-not-authorized', 'Native Office requires a local filesystem.', { host: hostId })
-    }
+    cancel?.throwIfAborted()
+    const { sessionId, hostId, address, owner, revision, path } = fields
+    const request: OfficeOpenRequest = { address, owner, revision, path, ...(hostId === undefined ? {} : { hostId }) }
     const opened = await this.bounded(async (signal) => {
-      for await (const item of this.remote.open(sessionId, { address, owner, revision, path }, signal)) {
+      for await (const item of this.remote.open(sessionId, request, signal)) {
         if (item.kind === 'opened') return item.document
         try { progress?.(item.stage) } catch (error) { console.error(error) }
       }
       throw new Error('Office open ended without a document.')
-    }, undefined)
+    }, undefined, cancel)
     this.operationTimeouts.set(opened.documentId, opened.rendering.operationTimeoutMs)
     try {
       this.throwIfFailed()
+      cancel?.throwIfAborted()
       geometry(opened.info)
-      await this.bounded(() => this.retain(opened.documentId), opened.rendering.operationTimeoutMs)
+      await this.bounded(signal => this.retain(opened.documentId, signal), opened.rendering.operationTimeoutMs, cancel)
+      cancel?.throwIfAborted()
       await this.attachReply(opened)
       this.throwIfFailed()
+      cancel?.throwIfAborted()
       return opened
     } catch (error) { await this.releaseFailedOpen(opened.documentId); throw error }
   }
 
-  private async retain(documentId: OfficeDocumentId): Promise<void> {
+  private async retain(documentId: OfficeDocumentId, signal: AbortSignal): Promise<void> {
     const previous = this.leases.get(documentId)
     const carrier = { disconnected: false }
     const stream = this.lease(documentId, () => {
@@ -216,7 +227,9 @@ export class OfficeConnection {
     })
     this.leases.set(documentId, stream)
     await previous?.dispose()
+    signal.throwIfAborted()
     const ready = Promise.withResolvers<void>()
+    signal.addEventListener('abort', () => { ready.reject(signal.reason) }, { once: true })
     void (async () => {
       try {
         for await (const frame of stream) {
@@ -269,7 +282,15 @@ export class OfficeConnection {
       part: (part: number) => run(id => this.remote.part(id, part)).then(updated),
       viewport: (value: OfficeViewport) => run(id => this.remote.viewport(id, value)),
       values: (query: OfficeHeaderQuery) => run(id => this.remote.values(id, query)),
-      pagePreview: (value: OfficePagePreviewRequest) => run(id => this.remote.pagePreview(id, value)),
+      pagePreview: (value: OfficePagePreviewRequest) => run(async (id) => {
+        const result = await this.remote.pagePreview(id, value)
+        if (!result.ok) return result
+        const { width, height, rgba } = result.value
+        if (width !== value.pixelWidth || height !== value.pixelHeight || rgba.size !== width * height * 4) {
+          throw new RemoteError('gateway/internal', 'Invalid Office page response.', {})
+        }
+        return { ok: true, value: { ...result.value, rgba: new Uint8Array(await rgba.arrayBuffer()) } }
+      }),
       presentation: (control: OfficePresentationControl) => run(id => this.remote.presentation(id, control)),
       playback: (session, control, signal) => {
         const id = identify()
@@ -328,7 +349,7 @@ export class OfficeConnection {
     const { rx } = session
     if (!(rx instanceof PixelFrameReceiver))
       return this.onSession(documentId, session, () => this.remote.paint(documentId, { ...value, frame: { generation } }))
-    const reply = await this.onSession(documentId, session, () => this.remote.pagePreview(documentId, value))
+    const reply = await this.onSession(documentId, session, async () => readPixels(await this.remote.pagePreview(documentId, value)))
     if (reply !== undefined) rx.present(reply, { generation, window: value })
     return reply
   }
@@ -337,7 +358,7 @@ export class OfficeConnection {
   private presentationFrame(
     documentId: OfficeDocumentId, session: FrameForwardingOfficeSession, force: boolean,
   ): Promise<OfficePresentationFrameReply | undefined> {
-    return this.onSession(documentId, session, () => this.remote.presentationFrame(documentId, { force }))
+    return this.onSession(documentId, session, async () => readPixels(await this.remote.presentationFrame(documentId, { force })))
   }
 
   private async onSession<T>(documentId: OfficeDocumentId, session: FrameForwardingOfficeSession,
@@ -453,7 +474,9 @@ export class OfficeConnection {
     }
   }
   /** Cap retained exchanges; the Host owns open deadlines before a document supplies its operation budget. */
-  private async bounded<T>(exchange: (signal: AbortSignal) => Promise<T>, timeoutMs: number | undefined): Promise<T> {
+  private async bounded<T>(
+    exchange: (signal: AbortSignal) => Promise<T>, timeoutMs: number | undefined, cancel?: AbortSignal,
+  ): Promise<T> {
     if (this.pending >= MAX_PENDING_REQUESTS) throw new Error('Office input is busy.')
     this.pending++
     const lifetime = new AbortController()
@@ -465,7 +488,8 @@ export class OfficeConnection {
       lifetime.signal.addEventListener('abort', () => { clearTimeout(timer) }, { once: true })
     })
     try {
-      const request = exchange(lifetime.signal)
+      const signal = cancel === undefined ? lifetime.signal : AbortSignal.any([lifetime.signal, cancel])
+      const request = exchange(signal)
       return await (expired === undefined ? request : Promise.race([request, expired]))
     } finally {
       lifetime.abort()

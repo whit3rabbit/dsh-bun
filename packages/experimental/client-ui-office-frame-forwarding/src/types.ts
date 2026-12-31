@@ -34,8 +34,9 @@ export type OfficeFrameDelivery = 'shared' | 'pixels'
 export type OfficeLoadingStage = 'fonts' | 'engine' | 'document'
 
 /**
- * File and view identity for one open. The Host resolves `path` in the Session named by the
- * workspace-file scope and binds the resolved file to `address` and `owner` until release or expiry.
+ * File and view identity for one open. The Host authorizes `hostId` and resolves `path` in the
+ * Session named by the workspace-file scope, then binds the resolved file to `address` and `owner`
+ * until release or expiry.
  */
 export interface OfficeOpenRequest {
   /** Document address retained as view identity, never interpreted as a Host path. */
@@ -44,7 +45,9 @@ export interface OfficeOpenRequest {
   readonly owner: Branded<'TabId'>
   /** Nonnegative safe integer. A different revision replaces the document at this tab and address. */
   readonly revision: number
-  /** Absolute path or path relative to the Session workspace root. */
+  /** Non-local execution host identifier; omit for the local filesystem. */
+  readonly hostId?: string
+  /** Absolute file path on the addressed execution host (or the local filesystem). */
   readonly path: string
 }
 
@@ -93,9 +96,9 @@ export interface OfficeNativeView {
   readonly frameTimeoutMs: number
 }
 
-/** Whether this Host renders native previews for the connected workspace. */
+/** Native Office preview capabilities of the Host. */
 export interface OfficePreviewAvailability {
-  /** True when a native Kit runtime and the workspace files share this Host. */
+  /** True when the Host has a native Kit runtime, for local or remote files. */
   readonly local: boolean
   /** How opened documents deliver frames; `shared` additionally needs the renderer's `frameForwarding` service. */
   readonly delivery: OfficeFrameDelivery

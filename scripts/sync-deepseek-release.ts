@@ -179,20 +179,47 @@ function mergeDesktopPackageJson(): void {
   writeFileSync('apps/desktop/package.json', JSON.stringify(merged, null, 2) + '\n', 'utf8')
 }
 
-function mergeWorkspacePackageJson(file: string): void {
-  const ours = gitShowJson(`:2:${file}`)
-  const theirs = gitShowJson(`:3:${file}`)
-  if (isObjectRecord(ours.exports) && isObjectRecord(theirs.exports)) {
-    const mergedExports: Record<string, unknown> = { ...theirs.exports }
-    for (const [key, theirsVal] of Object.entries(theirs.exports)) {
-      const oursVal = ours.exports[key]
-      if (isObjectRecord(oursVal) && typeof oursVal.bun === 'string' && isObjectRecord(theirsVal)) {
-        mergedExports[key] = { bun: oursVal.bun, ...theirsVal }
-      }
-    }
-    theirs.exports = mergedExports
+/**
+ * Merge one value of a manifest that both sides changed, starting from upstream's version.
+ *
+ * Objects merge by key and arrays by item, so what this fork added or removed since the common ancestor survives. Any
+ * other value that both sides changed takes upstream's version. An item this fork added follows the item that precedes
+ * it in the fork, because the order of `dsh.bundle.patch` decides which layer wins.
+ * @param base - the value in the common ancestor, or undefined.
+ * @param ours - the value in this fork, or undefined.
+ * @param theirs - the value upstream, or undefined.
+ * @returns the merged value, or undefined when the entry is gone.
+ */
+export function mergeManifestValue(base: unknown, ours: unknown, theirs: unknown): unknown {
+  const key = (value: unknown): string => JSON.stringify(value)
+  if (key(ours) === key(base)) return theirs
+  if (key(theirs) === key(base)) return ours
+  if (isObjectRecord(ours) && isObjectRecord(theirs)) {
+    const ancestor = isObjectRecord(base) ? base : {}
+    const entries = [...new Set([...Object.keys(theirs), ...Object.keys(ours)])]
+      .map(name => [name, mergeManifestValue(ancestor[name], ours[name], theirs[name])] as const)
+      .filter(([, value]) => value !== undefined)
+    // Node and Bun use the first condition that matches, so `bun` has to precede `default`.
+    return Object.fromEntries([...entries.filter(([name]) => name === 'bun'), ...entries.filter(([name]) => name !== 'bun')])
   }
-  writeFileSync(file, JSON.stringify(theirs, null, 2) + '\n', 'utf8')
+  if (Array.isArray(ours) && Array.isArray(theirs)) {
+    const before = new Set((Array.isArray(base) ? base : []).map(key))
+    const kept = new Set(ours.map(key))
+    const merged: unknown[] = theirs.filter(item => !before.has(key(item)) || kept.has(key(item)))
+    ours.forEach((item: unknown, at) => {
+      if (before.has(key(item)) || merged.some(other => key(other) === key(item))) return
+      const previous: unknown = ours.slice(0, at).reverse().find(earlier => merged.some(other => key(other) === key(earlier)))
+      if (at === ours.length - 1 || previous === undefined) merged.push(item)
+      else merged.splice(merged.findIndex(other => key(other) === key(previous)) + 1, 0, item)
+    })
+    return merged
+  }
+  return theirs ?? ours
+}
+
+function mergeWorkspacePackageJson(file: string): void {
+  const [base, ours, theirs] = [1, 2, 3].map(stage => gitShowJson(`:${stage}:${file}`))
+  writeFileSync(file, JSON.stringify(mergeManifestValue(base, ours, theirs), null, 2) + '\n', 'utf8')
 }
 
 function resolveBunSource(dir: string, target: unknown): string | null {

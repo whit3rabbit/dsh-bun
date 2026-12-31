@@ -18,6 +18,10 @@
 - id: ui-account-notifications
   disabled: true
 
+# The Host half: it asks the DeepSeek account API for notifications and reports clicks on them.
+- id: deepseek-account-notifications
+  disabled: true
+
 - id: deepseek-chat-import
   disabled: true
 

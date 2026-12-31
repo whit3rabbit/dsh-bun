@@ -138,8 +138,9 @@ test('closing ends the view once and later listeners hear nothing', async () => 
 test('a document with pixel frames paints and plays through Remote replies without frame forwarding', async () => {
   const id = brandString<OfficeDocumentId>('doc')
   const nativeView = { rx: brandString<FrameRxId>('view'), frameTimeoutMs: 1000, pixels: { frameRate: 100 } }
-  const pagePreview = vi.fn(async () => ({ ok: true as const, value: { documentId: id, nativeView, ...red } }))
-  const presentationFrame = vi.fn(async () => ({ ok: true as const, value: { documentId: id, nativeView, ...red } }))
+  const pixels = { ...red, rgba: new Blob([Uint8Array.from(red.rgba)]) }
+  const pagePreview = vi.fn(async () => ({ ok: true as const, value: { documentId: id, nativeView, ...pixels } }))
+  const presentationFrame = vi.fn(async () => ({ ok: true as const, value: { documentId: id, nativeView, ...pixels } }))
   const presentation = vi.fn(async () => ({ ok: true as const, value: { documentId: id, nativeView } }))
   const remote = {
     async *open() {

@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/client-ui-office-frame-forwarding/README.md
 /:
-  en: ccf20a5bd1ccf8eb
-  zh: b5d15933153ae984
+  en: cbf3bb9bdce15314
+  zh: 47ff31af0378c5b1
 /deepseek-ai-dsh-client-ui-office-frame-forwarding:
   en: a45f08983e45d482
   zh: 5084ad1cd1baf20e
@@ -15,11 +15,11 @@
   en: 76368b6b1da79c80
   zh: 7ed15dcf86e90183
 /deepseek-ai-dsh-client-ui-office-frame-forwarding/use-this-package:
-  en: dc5f57ce859c191e
-  zh: 6fe84d486e015a73
+  en: 7a01d958de1c941f
+  zh: a755b80f6f5c8980
 /deepseek-ai-dsh-client-ui-office-frame-forwarding/understand-the-implementation:
-  en: c14f0ade31200c71
-  zh: b51ef589bc93ffec
+  en: c8bb37cd0615ab04
+  zh: 0ecbdba027bf6fb0
 /deepseek-ai-dsh-client-ui-office-frame-forwarding/model-experience:
   en: f83d480911872322
   zh: 20f790fd15ce537a
@@ -27,8 +27,8 @@
   en: 4f0eadf94828e66e
   zh: 97d3eb3e79199354
 /deepseek-ai-dsh-client-ui-office-frame-forwarding/known-limitations-and-deferred-work:
-  en: 137e385eb4b9ee7c
-  zh: 553f17147a6111d5
+  en: 5f8bc4ff8dbcfe74
+  zh: 7acff2cab12a161f
 /deepseek-ai-dsh-client-ui-office-frame-forwarding/known-limitations-and-deferred-work/dev-note:
   en: 28e5914fbf82f620
   zh: 2b6a52f82abafb0e

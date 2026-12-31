@@ -9,7 +9,7 @@
  *
  * @module dsh-llm-pi-ai/registry
  */
-import { FiberState, Service } from '@deepseek-ai/cordis'
+import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 
 import type {} from '@deepseek-ai/cordis-plugin-loader'
@@ -223,7 +223,7 @@ export class PiAiProviderRegistry extends Service implements PiAiProviders {
         registration = undefined
         this.registrations.delete(added)
         // A stopping adapter releases its routes itself.
-        if (this.owner.fiber.state === FiberState.ACTIVE) this.commit()
+        if (this.owner.fiber.isLive) this.commit()
       }
     }.bind(this), 'piAiProviders.register()')
     const handle = (() => void dispose()) as PiAiProviderRegistration
@@ -254,7 +254,7 @@ export class PiAiProviderRegistry extends Service implements PiAiProviders {
       this.replaceOffers(next)
       yield () => {
         // A stopping adapter withdraws its directory itself.
-        if (this.owner.fiber.state !== FiberState.ACTIVE) return
+        if (!this.owner.fiber.isReady) return
         const own = new Set(offers.map(({ provider }) => provider))
         this.replaceOffers(new Map([...this.offers].filter(([provider]) => !own.has(provider))))
       }

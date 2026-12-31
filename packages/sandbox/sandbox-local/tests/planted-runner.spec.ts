@@ -38,7 +38,7 @@ beforeEach(async () => {
     }
   }
   ctx = new Context()
-  await ctx.plugin(LocalSandboxProvider, {})
+  await ctx.use(LocalSandboxProvider, {})
 })
 afterEach(async () => {
   process.chdir(start)
@@ -127,7 +127,7 @@ describe('a runner below the home directory', () => {
     const policy = { mode: 'read-only', workspaceRoot: join(home, 'project') } as const
     await expect(ctx.sandbox.confine(['true'], policy)).rejects.toThrow(SandboxUnavailableError)
     const other = new Context()
-    await other.plugin(LocalSandboxProvider, {})
+    await other.use(LocalSandboxProvider, {})
     try {
       (other.sandbox as LocalSandboxProvider).internals = { platform: 'linux', probeLandlock: () => 'full', landlockLauncher: '/landlock-run' }
       expect((await other.sandbox.confine(['true'], policy)).argv[0]).toBe('/landlock-run')
@@ -147,7 +147,7 @@ describe('a runner below the home directory', () => {
 
   it('confines commands when runnerCommand names it', async () => {
     const allowed = new Context()
-    await allowed.plugin(LocalSandboxProvider, { runnerCommand: [personal], runnerFailureSignatures: ['bwrap: '] })
+    await allowed.use(LocalSandboxProvider, { runnerCommand: [personal], runnerFailureSignatures: ['bwrap: '] })
     try {
       const { argv, enforcement } = await allowed.sandbox.confine(
         ['/bin/sh', '-c', 'echo confined'], { mode: 'workspace-write', workspaceRoot: join(home, 'project') },

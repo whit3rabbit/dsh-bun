@@ -13,8 +13,8 @@ const IDENTITY = HARNESS_IDENTITY_TEXT
 async function boot(config: { includeHarnessIdentity?: boolean; includeRuntimeContext?: boolean }) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   const live = await liveConfig(ctx, SystemPrompt, config)
   return { ctx, live }
 }

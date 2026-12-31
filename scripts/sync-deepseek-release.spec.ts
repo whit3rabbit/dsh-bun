@@ -1,10 +1,10 @@
-/** Which package manifests an upstream release port sets to the new version. */
+/** How an upstream release port merges package manifests and sets their versions. */
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
-import { alignPackageVersions } from './sync-deepseek-release.ts'
+import { alignPackageVersions, mergeManifestValue } from './sync-deepseek-release.ts'
 
 it('sets the DSH packages that the merge left at the old version', () => {
   const root = mkdtempSync(join(tmpdir(), 'sync-deepseek-release-'))
@@ -28,4 +28,36 @@ it('sets the DSH packages that the merge left at the old version', () => {
   expect(read('packages/util/other/package.json')).toContain('"version": "1.0.0"')
   expect(read('benchmarks/package.json')).toContain('"version": "1.0.0"')
   expect(alignPackageVersions('2.0.0-rc.1', root)).toEqual([])
+})
+
+it('keeps what this fork added and removed in a manifest that upstream changed too', () => {
+  const base = {
+    version: '1.0.0',
+    files: ['cordis.patch.yml', 'presets/old.patch.yml', 'dropped.js'],
+    exports: { '.': { default: './lib/index.js' } },
+    dependencies: { shared: '1', retired: '1' },
+  }
+  const ours = {
+    version: '1.0.0',
+    files: ['cordis.patch.yml', 'cordis.early.patch.yml', 'presets/old.patch.yml', 'cordis.bun.patch.yml'],
+    exports: { '.': { bun: './src/index.ts', default: './lib/index.js' } },
+    dependencies: { shared: '1', retired: '1', 'fork-only': '1' },
+  }
+  const theirs = {
+    version: '2.0.0',
+    files: ['cordis.patch.yml', 'presets/new.patch.yml', 'dropped.js'],
+    exports: { '.': { types: './lib/index.d.ts', default: './lib/index.js' } },
+    dependencies: { shared: '2', added: '1' },
+  }
+
+  const merged = mergeManifestValue(base, ours, theirs)
+
+  expect(merged).toEqual({
+    version: '2.0.0',
+    files: ['cordis.patch.yml', 'cordis.early.patch.yml', 'presets/new.patch.yml', 'cordis.bun.patch.yml'],
+    exports: { '.': { bun: './src/index.ts', types: './lib/index.d.ts', default: './lib/index.js' } },
+    dependencies: { shared: '2', added: '1', 'fork-only': '1' },
+  })
+  // The first matching export condition wins.
+  expect(JSON.stringify(merged)).toContain('".":{"bun"')
 })

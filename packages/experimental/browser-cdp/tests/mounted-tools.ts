@@ -35,7 +35,7 @@ export async function mountTools() {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(BrowserUseRegistry)
+  await ctx.use(BrowserUseRegistry)
   ctx.llm.registerAdapter(['fixture'], new SilentModel())
   const harness = await mountAgentLoopTestHarness(ctx)
   const create = (id: string) => harness.create(brandString<SessionId>(id), { provider: 'fixture', model: 'm' }, { cwd: workspace })
