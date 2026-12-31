@@ -326,7 +326,7 @@ describe('workspace-changes in a repository', () => {
   it('warns and skips the turn when its git work fails', async () => {
     const cwd = await repository()
     const { ctx } = await boot()
-    vi.spyOn(ctx.subprocess, 'resolveExecutable').mockResolvedValue(join(cwd, 'missing-git'))
+    vi.spyOn(ctx.subprocess, 'trustedExecutable').mockResolvedValue(join(cwd, 'missing-git'))
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('warn'), meta: { cwd } })
     startTurn(session, 1)

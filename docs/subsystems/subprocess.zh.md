@@ -250,7 +250,7 @@ interface SubprocessOutcome {
 
 `terminalEnvironment(signal?)` 返回 `SubprocessTerminalEnvironment`：执行环境平台（`posix` 或 `windows`）与可选的 `defaultShell`。这些事实来自提供方，而非 Web 服务器或浏览器。`resolveExecutable` 验证候选 shell；`SubprocessExecutableNotFoundError` 表示可执行文件不存在，提供方与传输故障仍作为错误报告。
 
-`trustedPathEnv(directories)` 返回 harness 在内容不受信任的目录中启动程序时使用的 PATH。请把它同时传给 `resolveExecutable` 与 spawn 规格。[subprocess-local](../../packages/subprocess/subprocess-local/README.zh.md#resolving-executables) 定义它省略哪些条目；不过滤 PATH 的提供方不返回任何条目。
+`trustedPathEnv(directories)` 返回 harness 在内容不受信任的目录中启动程序时使用的 PATH。请把它传入 spawn 规格，并用 `trustedExecutable(command, directories, signal?)` 查找程序；后者还会跳过保留的 PATH 条目中指向被省略目录内程序的链接。[subprocess-local](../../packages/subprocess/subprocess-local/README.zh.md#resolving-executables) 定义它省略哪些条目；不过滤 PATH 的提供方不返回任何条目。
 
 ## 服务行为
 
@@ -296,14 +296,27 @@ abstract resolveExecutable( command: string, env?: Readonly<Record<string, strin
 /**
  * Environment for a program that the harness itself starts in a directory
  * with untrusted contents, such as Git in a Session's repository. Its PATH
- * omits relative entries and entries inside the host's start directory,
- * `directories`, or a repository that encloses one of them. Pass the result
- * to {@link resolveExecutable} and in the spawn spec's `env`: a trusted
+ * omits relative entries, entries inside the host's start directory,
+ * `directories`, or a repository that encloses one of them, and entries
+ * inside the `node_modules` of a directory above them. An entry that stays can
+ * still hold a link into an omitted directory, so find the program with
+ * {@link trustedExecutable}. Pass this result in the spawn spec's `env`: the
  * program finds its own helpers through the PATH it receives.
  * @param _directories - absolute directories with untrusted contents.
  * @returns the PATH entry, or no entries from a provider that does not filter PATH.
  */
 trustedPathEnv(_directories: readonly string[]): Promise<Readonly<Record<string, string>>>
+
+/**
+ * Resolve a program on the PATH of {@link trustedPathEnv}, skipping links to
+ * programs in the directories which that PATH omits. An absolute path is the
+ * caller's own choice and is only verified, as in {@link resolveExecutable}.
+ * @param command - absolute executable path or bare PATH name.
+ * @param directories - absolute directories with untrusted contents.
+ * @param signal - aborts remote or local lookup.
+ * @returns the executable path; a provider that does not filter PATH returns what {@link resolveExecutable} finds.
+ */
+async trustedExecutable(command: string, directories: readonly string[], signal?: AbortSignal): Promise<string>
 
 /**
  * Inspect shell-selection facts in the provider's execution environment.

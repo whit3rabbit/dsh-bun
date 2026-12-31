@@ -145,7 +145,7 @@ async function spawnCommand(
 ): Promise<SubprocessHandle> {
   signal.throwIfAborted()
   const trusted = await ctx.subprocess.trustedPathEnv([cwd])
-  const program = await ctx.subprocess.resolveExecutable(argv[0], trusted, signal)
+  const program = await ctx.subprocess.trustedExecutable(argv[0], [cwd], signal)
   const command = [program, ...argv.slice(1)]
   const wrapped = policy.mode === 'danger-full-access'
     ? command

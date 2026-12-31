@@ -60,7 +60,7 @@ Each query asks one of four semantic questions at a cursor position in a source 
 
 ### Diagnostics, rename and file changes
 
-Three methods serve plugins that own their tool, preview, permissions and writes. `diagnose()` reports the problems in one file, `rename()` proposes edits without writing them, and `filesChanged()` tells running servers what changed on disk. Call `filesChanged()` before a request that must see an edit: servers keep what they have read, and most rely on this notice. Bound `diagnose()` with a signal, as a server may never report. The [subsystem page](../../../docs/subsystems/lsp.md) has the contracts.
+Three methods serve plugins that own their tool, preview, permissions and writes. `diagnose()` reports the problems in one file, `rename()` proposes edits without writing them, and `filesChanged()` tells running servers what changed on disk. A provider may also offer `onServerEnd()`, which reports the workspace roots of each server process that ended, because its replacement can answer "nothing found" while it loads. Call `filesChanged()` before a request that must see an edit: servers keep what they have read, and most rely on this notice. Bound `diagnose()` with a signal, as a server may never report. The [subsystem page](../../../docs/subsystems/lsp.md) has the contracts.
 
 ### Failures and recovery
 

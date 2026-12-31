@@ -39,6 +39,8 @@ const DEFAULT_MAX_STDERR_BYTES = 1_000_000
 const DEFAULT_MAX_DOCUMENT_BYTES = 4_000_000
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 5_000
 const DEFAULT_KILL_GRACE_MS = 2_000
+/** Longer than a pause between two turns of a session, because a large project takes minutes to load again. */
+const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60_000
 
 /** One configured local language server and its host bounds. */
 export interface LspLocalServerConfig {
@@ -64,6 +66,8 @@ export interface LspLocalServerConfig {
   shutdownTimeoutMs?: number
   /** Request-cancel and SIGTERM→SIGKILL grace (ms). Default 2000. */
   killGraceMs?: number
+  /** Time without a request after which a workspace's server is stopped (ms); `0` keeps it. Default 1800000. */
+  idleTimeoutMs?: number
 }
 
 /** Plugin configuration: provider id → local language-server configuration. */
@@ -88,6 +92,7 @@ const LspLocalServerConfig: z<LspLocalServerConfig> = z.object({
   maxDocumentBytes: z.number().default(DEFAULT_MAX_DOCUMENT_BYTES),
   shutdownTimeoutMs: z.number().max(MAX_TIMER_DELAY_MS).default(DEFAULT_SHUTDOWN_TIMEOUT_MS),
   killGraceMs: z.number().max(MAX_TIMER_DELAY_MS).default(DEFAULT_KILL_GRACE_MS),
+  idleTimeoutMs: z.number().min(0).max(MAX_TIMER_DELAY_MS).default(DEFAULT_IDLE_TIMEOUT_MS),
 })
 
 export const Config: z<Config> = z.object({
@@ -170,6 +175,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         resolved,
         executable,
         spec => ctx.subprocess.spawn(spec),
+        (error) => {
+          ctx.logger.warn(`lsp-stdio: stopping the idle server "${providerId}" failed`)
+          ctx.logger.warn(error)
+        },
       )
     })
     try {
@@ -206,6 +215,7 @@ function validateServerConfig(providerId: string, resolved: ResolvedServerConfig
   // nonpositive value would let a server that ignores shutdown hang disposal forever. Fail at load.
   assertTimer(providerId, 'shutdownTimeoutMs', resolved.shutdownTimeoutMs)
   assertTimer(providerId, 'killGraceMs', resolved.killGraceMs)
+  if (resolved.idleTimeoutMs !== 0) assertTimer(providerId, 'idleTimeoutMs', resolved.idleTimeoutMs)
   // Byte caps must be positive: a nonpositive stderr cap defeats the retained-tail bound
   // (`slice(-0)` keeps everything), `maxMessageBytes: 0` makes every response fatal, and a bad
   // document cap fails later in the read path instead of at load.
@@ -234,6 +244,11 @@ class LocalLspProvider implements LspProvider {
   readonly extensionToLanguage: Readonly<Record<string, string>>
   /** One live instance per stable canonical workspace identity. */
   private readonly instances = new Map<WorkspaceKey, LspInstance>()
+  /** The `workspaceRoot` spellings that requests used for each live instance. */
+  private readonly roots = new Map<WorkspaceKey, Set<string>>()
+  /** The armed idle stop of each workspace whose queue is empty. */
+  private readonly idleTimers = new Map<WorkspaceKey, NodeJS.Timeout>()
+  private readonly endListeners = new Set<(workspaceRoots: readonly string[]) => void>()
   /** One complete source-read→open→query→close serialization tail per canonical workspace. */
   private readonly queues = new Map<WorkspaceKey, Promise<void>>()
   /** Workspace canonicalizations that have not entered a provider-owned queue yet. */
@@ -247,6 +262,7 @@ class LocalLspProvider implements LspProvider {
     private readonly config: ResolvedServerConfig,
     private readonly executable: string,
     private readonly spawner: ConnectionSpawner,
+    private readonly reportIdleStopFailure: (error: unknown) => void,
   ) {
     this.id = brandString<LspProviderId>(providerId)
     this.extensionToLanguage = config.extensionToLanguage
@@ -293,6 +309,13 @@ class LocalLspProvider implements LspProvider {
     await this.enqueue(targetKey, querySignal, async () => { await this.instances.get(targetKey)?.filesChanged(changes, querySignal) })
   }
 
+  onServerEnd(listener: (workspaceRoots: readonly string[]) => void): () => void {
+    // Wrapped, so that registering one function twice gives two independent registrations.
+    const registration = (workspaceRoots: readonly string[]): void => { listener(workspaceRoots) }
+    this.endListeners.add(registration)
+    return () => void this.endListeners.delete(registration)
+  }
+
   /** Canonicalize a workspace, visibly to disposal, which waits for it. */
   private async lookUpWorkspace(workspaceRoot: string, signal: AbortSignal): Promise<HostWorkspace> {
     const workspaceResult = canonicalizeWorkspace(this.fs, workspaceRoot, signal)
@@ -325,7 +348,7 @@ class LocalLspProvider implements LspProvider {
       // Disposal may have snapshotted the instance map while host I/O was pending. Re-check before a
       // synchronous get-or-create so every spawned process remains owned by teardown.
       this.assertActive(querySignal)
-      let instance = this.instanceFor(workspaceKey, workspace)
+      let instance = this.instanceFor(workspaceKey, workspace, request.workspaceRoot)
       let canRetryTransport = true
       for (;;) {
         const [queryOutcome] = await Promise.allSettled([
@@ -351,13 +374,15 @@ class LocalLspProvider implements LspProvider {
         }
         canRetryTransport = false
         this.assertActive(querySignal)
-        instance = this.instanceFor(workspaceKey, workspace)
+        instance = this.instanceFor(workspaceKey, workspace, request.workspaceRoot)
       }
     })
   }
 
   /** Serialize one complete query lifecycle for a canonical workspace. */
   private enqueue<T>(workspace: WorkspaceKey, signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
+    clearTimeout(this.idleTimers.get(workspace))
+    this.idleTimers.delete(workspace)
     const previous = this.queues.get(workspace) ?? Promise.resolve()
     const result = abortable(previous, signal).then(run)
     // The tail follows the actual prior work even when this caller aborts its wait. It never rejects,
@@ -365,25 +390,47 @@ class LocalLspProvider implements LspProvider {
     const tail = previous.then(() => result).then(() => undefined, () => undefined)
     this.queues.set(workspace, tail)
     void tail.then(() => {
-      if (this.queues.get(workspace) === tail) this.queues.delete(workspace)
+      if (this.queues.get(workspace) !== tail) return
+      this.queues.delete(workspace)
+      this.stopWhenIdle(workspace)
     })
     return result
   }
 
+  /** Arm the idle stop of a workspace whose queue has just emptied. Its next request disarms it. */
+  private stopWhenIdle(workspace: WorkspaceKey): void {
+    const instance = this.instances.get(workspace)
+    if (instance === undefined || this.config.idleTimeoutMs === 0 || this.isDisposed()) return
+    this.idleTimers.set(workspace, setTimeout(() => {
+      this.idleTimers.delete(workspace)
+      this.evictIfCurrent(workspace, instance)
+      // In the queue, so that a new request waits for this process to end and disposal waits for both.
+      this.enqueue(workspace, undefined, () => instance.dispose()).catch(this.reportIdleStopFailure)
+    }, this.config.idleTimeoutMs))
+  }
+
   /** Return or synchronously publish the one instance for a canonical workspace. */
-  private instanceFor(workspaceKey: WorkspaceKey, workspace: HostWorkspace): LspInstance {
+  private instanceFor(workspaceKey: WorkspaceKey, workspace: HostWorkspace, workspaceRoot: string): LspInstance {
     this.assertActive()
     const existing = this.instances.get(workspaceKey)
-    if (existing !== undefined) return existing
+    if (existing !== undefined) {
+      this.roots.get(workspaceKey)?.add(workspaceRoot)
+      return existing
+    }
     const created = this.createInstance(workspace)
     this.instances.set(workspaceKey, created)
+    this.roots.set(workspaceKey, new Set([workspaceRoot]))
     return created
   }
 
-  /** Drop the slot iff it still contains this instance. */
+  /** Drop the slot iff it still contains this instance, and tell the listeners that its server ended. */
   private evictIfCurrent(workspace: WorkspaceKey, instance: LspInstance): void {
     /* v8 ignore next -- mismatch requires another query to replace the slot before this finally runs. */
-    if (this.instances.get(workspace) === instance) this.instances.delete(workspace)
+    if (this.instances.get(workspace) !== instance) return
+    this.instances.delete(workspace)
+    const roots = [...this.roots.get(workspace) ?? []]
+    this.roots.delete(workspace)
+    for (const listener of this.endListeners) listener(roots)
   }
 
   private createInstance(workspace: HostWorkspace): LspInstance {
@@ -411,6 +458,9 @@ class LocalLspProvider implements LspProvider {
     const draining = [...this.queues.values()]
     const resolving = [...this.workspaceLookups]
     this.instances.clear()
+    this.roots.clear()
+    for (const timer of this.idleTimers.values()) clearTimeout(timer)
+    this.idleTimers.clear()
     const results = await Promise.allSettled([
       ...live.map(instance => instance.dispose()),
       ...draining,

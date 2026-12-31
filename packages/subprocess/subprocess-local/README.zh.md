@@ -41,7 +41,7 @@ kind: "package-reference"
 
 绝对可执行文件路径会被验证；裸名称根据清理后的 PATH 并以平台感知的可执行文件扩展名（Windows 上为 `.COM`/`.EXE`/`.BAT`/`.CMD`）解析。含分隔符的相对路径会被拒绝——请提供绝对路径或裸 PATH 名称——相对 PATH 条目会被忽略，因为它们会从宿主启动目录中选取程序。
 
-`trustedPathEnv(directories)` 返回的 PATH 不含相对条目，也不含位于宿主进程 cwd、给定目录或包含这些目录的仓库之内的条目；比较时同时使用原始写法与解析符号链接后的路径。包含主目录的目录不排除任何条目。没有剩余条目时，PATH 指向空设备，因为 POSIX 查找会把空 PATH 视为当前目录。Linux scope 启动器在[同样过滤后的 PATH](../../util/trusted-path/README.zh.md) 上查找 `systemd-run` 与 `systemctl`，并以命令的 cwd 作为给定目录，且从不使用主目录下的程序。
+`trustedPathEnv(directories)` 返回的 PATH 不含相对条目，也不含位于宿主进程 cwd、给定目录或包含这些目录的仓库之内的条目，还不含位于其任一上级目录的 `node_modules` 之内的条目（包脚本会添加它们）；比较时同时使用原始写法与解析符号链接后的路径。包含主目录的目录只排除其 `node_modules`。`trustedExecutable(command, directories)` 搜索该 PATH，并跳过指向被省略目录内程序的链接；绝对路径只做验证。没有剩余条目时，PATH 指向空设备，因为 POSIX 查找会把空 PATH 视为当前目录。Linux scope 启动器在[同样过滤后的 PATH](../../util/trusted-path/README.zh.md) 上查找 `systemd-run` 与 `systemctl`，并以命令的 cwd 作为给定目录，且从不使用主目录下的程序。
 
 Windows 普通子进程通过 `windowsHide` 启动私有 Job runner，并为原生目标请求隐藏初始窗口。标准流和 Job 归属不依赖窗口可见性；显式创建自身窗口的命令不在此保证范围内。
 

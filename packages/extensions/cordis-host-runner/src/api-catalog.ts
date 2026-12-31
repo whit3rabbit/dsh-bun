@@ -5738,9 +5738,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'trustedPathEnv(_directories: readonly string[]): Promise<Readonly<Record<string, string>>>',
-        description: 'Environment for a program that the harness itself starts in a directory with untrusted contents, such as Git in a Session\'s repository. Its PATH omits relative entries and entries inside the host\'s start directory, `directories`, or a repository that encloses one of them. Pass the result to resolveExecutable and in the spawn spec\'s `env`: a trusted program finds its own helpers through the PATH it receives.',
+        description: 'Environment for a program that the harness itself starts in a directory with untrusted contents, such as Git in a Session\'s repository. Its PATH omits relative entries, entries inside the host\'s start directory, `directories`, or a repository that encloses one of them, and entries inside the `node_modules` of a directory above them. An entry that stays can still hold a link into an omitted directory, so find the program with trustedExecutable. Pass this result in the spawn spec\'s `env`: the program finds its own helpers through the PATH it receives.',
         parameters: [{ name: '_directories', description: 'absolute directories with untrusted contents.' }],
         returns: 'the PATH entry, or no entries from a provider that does not filter PATH.',
+      },
+      {
+        signature: 'async trustedExecutable(command: string, directories: readonly string[], signal?: AbortSignal): Promise<string>',
+        description: 'Resolve a program on the PATH of trustedPathEnv, skipping links to programs in the directories which that PATH omits. An absolute path is the caller\'s own choice and is only verified, as in resolveExecutable.',
+        parameters: [{ name: 'command', description: 'absolute executable path or bare PATH name.' }, { name: 'directories', description: 'absolute directories with untrusted contents.' }, { name: 'signal', description: 'aborts remote or local lookup.' }],
+        returns: 'the executable path; a provider that does not filter PATH returns what resolveExecutable finds.',
       },
       {
         signature: 'abstract terminalEnvironment(signal?: AbortSignal): Promise<SubprocessTerminalEnvironment>',
@@ -11061,7 +11067,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LspProvider',
-    declaration: 'export interface LspProvider {\n    readonly id: LspProviderId;\n    readonly extensionToLanguage: Readonly<Record<string, string>>;\n    query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult>;\n    diagnose?(request: LspFileRequest & {\n        readonly languageId: string;\n    }, signal?: AbortSignal): Promise<readonly LspDiagnostic[]>;\n    rename?(request: LspRenameRequest & {\n        readonly languageId: string;\n    }, signal?: AbortSignal): Promise<readonly LspFileEdits[]>;\n    filesChanged?(workspaceRoot: string, changes: readonly LspFileChange[], signal?: AbortSignal): Promise<void>;\n}',
+    declaration: 'export interface LspProvider {\n    readonly id: LspProviderId;\n    readonly extensionToLanguage: Readonly<Record<string, string>>;\n    query(request: LspProviderQuery, signal?: AbortSignal): Promise<LspQueryResult>;\n    diagnose?(request: LspFileRequest & {\n        readonly languageId: string;\n    }, signal?: AbortSignal): Promise<readonly LspDiagnostic[]>;\n    rename?(request: LspRenameRequest & {\n        readonly languageId: string;\n    }, signal?: AbortSignal): Promise<readonly LspFileEdits[]>;\n    filesChanged?(workspaceRoot: string, changes: readonly LspFileChange[], signal?: AbortSignal): Promise<void>;\n    onServerEnd?(listener: (workspaceRoots: readonly string[]) => void): () => void;\n}',
   },
   {
     name: 'LspProviderId',
