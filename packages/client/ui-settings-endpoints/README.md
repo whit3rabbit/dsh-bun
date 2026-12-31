@@ -25,7 +25,7 @@ Open **Settings → Models** to connect a model server on your machine, a gatewa
 <a id="use-this-package"></a>
 ## Use this package
 
-With no endpoint saved and no model available, the app opens a prompt that leads to this form; **Later** closes it.
+With no endpoint saved and no model available, the app opens a prompt that leads to this form; **Later** closes it. A plugin with its own page for adding a model can [name that page](#name-the-first-run-page) instead.
 
 Choose **Add endpoint** and pick a **Service**:
 
@@ -47,6 +47,11 @@ Each model of a compatible endpoint has a context window, a maximum output, and 
 **Auxiliary model** writes session titles and does other small tasks. It follows the conversation's model until you choose another one; the endpoint of a chosen model then receives the text those tasks need. **Automatic** appears instead when `cordis.patch.yml` lists candidates for the [`auxiliary-model`](../../llm/auxiliary-model/README.md) row.
 
 **Remove** deletes the endpoint and the key entered for it. A key stored under a name this page did not choose stays, because another feature may use it.
+
+<a id="name-the-first-run-page"></a>
+### Name the page the first-run prompt opens
+
+A browser plugin that registers its own `settings.section` page calls `ctx.provide('modelSetupPage', { section: '<its section id>' })`. The prompt's button then opens that page and does not start the endpoint form. The name is read when the user presses the button, so load order does not matter, and it ends with the plugin. Without a named page the prompt opens the form above. It also does so, with a warning in the browser console, when no page with that id is registered. Only one plugin can name a page; a second one fails to load.
 
 -----
 

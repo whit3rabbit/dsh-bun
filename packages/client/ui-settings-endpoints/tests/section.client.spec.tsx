@@ -7,7 +7,7 @@ import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { EndpointsSection, type EndpointsSectionProps } from '../src/client/EndpointsSection.tsx'
 import { en, zh, type EndpointsKey } from '../src/client/locales.ts'
-import { SetupStep, type SetupStepProps } from '../src/client/SetupStep.tsx'
+import { SetupStep, type SetupStepFace, type SetupStepProps } from '../src/client/SetupStep.tsx'
 import { apply as hostApply } from '../src/index.ts'
 import { mount, refuse } from './host.client.ts'
 
@@ -52,7 +52,9 @@ describe('SetupStep', () => {
     // jsdom does not define `inert`, which a browser starts at false.
     root.inert = false
     onTestFinished(() => { root.remove() })
-    const props = { t, actions: host.actions, useEndpoints: bindSnapshotSelector(host.store), ...owner } as unknown as SetupStepProps
+    const step = host.slots.entries('settings.onboarding')[0]!
+    const face = (step.inject as () => Record<string, unknown>)() as Record<string, unknown> & SetupStepFace
+    const props = { t, ...face, useEndpoints: bindSnapshotSelector(host.store), ...owner } as unknown as SetupStepProps
     const view = render(<SetupStep {...props} />)
     return { host, owner, root, view }
   }
@@ -75,6 +77,44 @@ describe('SetupStep', () => {
     expect(host.store.getSnapshot().form).toBeDefined()
     view.unmount()
     expect(root.inert).toBe(false)
+  })
+
+  /** A plugin that names `section`, and registers that page unless `registered` is false. */
+  function nameSetupPage(host: Awaited<ReturnType<typeof mount>>, section: string, registered = true) {
+    return host.ctx.use({ inject: ['slots'], apply: (ctx: typeof host.ctx) => {
+      if (registered) ctx.slots.register({ name: 'settings.section', id: section }, () => null)
+      ctx.provide('modelSetupPage', { section })
+    } })
+  }
+
+  it('opens the page a plugin names, without starting the endpoint form', async () => {
+    const { host, owner } = await start()
+    // Named after the prompt was mounted: plugins load in any order.
+    await nameSetupPage(host, 'my-providers').await()
+    fireEvent.click(await screen.findByRole('button', { name: en.add }))
+    expect(owner.complete).toHaveBeenCalledOnce()
+    expect(owner.openSection.mock.calls).toEqual([['my-providers']])
+    expect(host.store.getSnapshot().form).toBeUndefined()
+  })
+
+  it('opens the endpoint form again once the naming plugin is gone', async () => {
+    const { host, owner } = await start()
+    const plugin = nameSetupPage(host, 'my-providers')
+    await plugin.await()
+    await plugin.dispose()
+    fireEvent.click(await screen.findByRole('button', { name: en.add }))
+    expect(owner.openSection.mock.calls).toEqual([['models']])
+    expect(host.store.getSnapshot().form).toBeDefined()
+  })
+
+  it('reports a named page that is not registered and opens the endpoint form', async () => {
+    const { host, owner } = await start()
+    const warn = vi.spyOn(host.fiber.ctx.logger, 'warn').mockImplementation(() => {})
+    await nameSetupPage(host, 'missing', false).await()
+    fireEvent.click(await screen.findByRole('button', { name: en.add }))
+    expect(owner.openSection.mock.calls).toEqual([['models']])
+    expect(host.store.getSnapshot().form).toBeDefined()
+    expect(warn.mock.calls.join()).toContain('missing')
   })
 
   it('can be put off', async () => {
