@@ -35,7 +35,7 @@ const bwrap = trustedExecutable('bwrap', untrusted) // '/usr/bin/bwrap', or unde
 const env = trustedPathEnvironment(process.env, untrusted) // for a child such as git, which looks up its helpers
 ```
 
-请用 `trustedExecutable` 返回的路径启动程序。裸名称会在启动时再次查找，此时相对条目会从子进程的工作目录中选择程序。对于必须由系统提供的程序，请将 `homeDirectories()` 作为 `writable` 传入，使主目录绝不会提供它；`trustedPathEnvironment` 接受同样的参数。对于还会启动其他程序的子进程，请传入 `trustedPathEnvironment`。拥有 `ctx.subprocess` 服务的代码请改为调用 [`trustedPathEnv()`](../../subprocess/subprocess/README.zh.md)，它也覆盖远端执行。
+请用 `trustedExecutable` 返回的路径启动程序。裸名称会在启动时再次查找，此时相对条目会从子进程的工作目录中选择程序。对于必须由系统提供的程序，请将 `homeDirectories()` 作为 `writable` 传入，使主目录绝不会提供它；`trustedPathEnvironment` 接受同样的参数。对于还会启动其他程序的子进程，请传入 `trustedPathEnvironment`。拥有 `ctx.subprocess` 服务的代码请改为调用 [`trustedExecutable()` 与 `trustedPathEnv()`](../../subprocess/subprocess/README.zh.md)，它们也覆盖远端执行。
 
 -----
 
@@ -45,7 +45,7 @@ const env = trustedPathEnvironment(process.env, untrusted) // for a child such a
 <details>
 <summary>实现细节——点击展开</summary>
 
-相对条目会被丢弃；位于所列目录或包含该目录的仓库之内的条目也会被丢弃，比较时同时使用原始写法与解析符号链接后的路径。包含主目录的目录不排除任何条目，因为那样也会排除用户安装在主目录中的程序。作为 `writable` 传入的目录可由受限命令写入，因此没有这一例外，因为该命令可能已在其中放置程序。此时文件系统根目录只排除主目录；如果它本身就是主目录，则不排除任何条目，否则将没有任何已安装的程序可用。`trustedExecutable` 还会跳过指向被排除目录中程序的链接。没有剩余条目时，`PATH` 指向空设备，因为 POSIX 查找会把空 `PATH` 视为当前目录。这些函数是同步的，因此调用方可以在不让出执行权的情况下查找并启动程序。
+相对条目会被丢弃；位于所列目录、包含该目录的仓库或其任一上级目录的 `node_modules` 之内的条目也会被丢弃，比较时同时使用原始写法与解析符号链接后的路径。包含主目录的目录只排除其 `node_modules`，因为那样也会排除用户安装在主目录中的程序。作为 `writable` 传入的目录可由受限命令写入，因此没有这一例外，因为该命令可能已在其中放置程序。此时文件系统根目录只排除主目录；如果它本身就是主目录，则不排除任何条目，否则将没有任何已安装的程序可用。`trustedExecutable` 还会跳过指向被排除目录中程序的链接；调用方自行查找时可用 `isTrustedProgram` 进行同样的检查。含有链接的条目会留在 PATH 中，因为它可能包含其他程序，因此自行查找程序的子进程仍可能找到该链接。没有剩余条目时，`PATH` 指向空设备，因为 POSIX 查找会把空 `PATH` 视为当前目录。这些函数是同步的，因此调用方可以在不让出执行权的情况下查找并启动程序。
 
 ### 源码地图
 

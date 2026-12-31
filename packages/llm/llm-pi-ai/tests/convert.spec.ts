@@ -949,7 +949,11 @@ describe('mapStopReason / mapUsage', () => {
     ['a gateway 500 relaying an upstream 401', '500 {"error":{"origin":"upstream","message":"upstream returned an error response: User not found.","type":"upstream_error","code":"upstream_response_error","upstream":{"provider":"custom","status":401,"body":{"error":{"type":"<nil>","message":"User not found."},"type":"error"}}}}', 'SERVER'],
     ['a 502 quoting a non-retryable 400', '502 {"error":{"message":"upstream status 400"}}', 'SERVER'],
     ['a 400 quoting a retryable 429', '400 {"error":{"message":"upstream returned 429 Too Many Requests"}}', 'INVALID_REQUEST'],
-    ['a 404 quoting a 403', '404 {"error":{"message":"upstream status 403"}}', 'PI_AI_ERROR'],
+    ['a 404 quoting a 403', '404 {"error":{"message":"upstream status 403"}}', 'HTTP_404'],
+    ['an OpenAI 404 for a model', '404 {"error":{"type":"invalid_request_error","code":"model_not_found","message":"The model does not exist"}}', 'HTTP_404'],
+    ['a leading 402', '402 {"error":{"message":"This request requires more credits, or fewer max_tokens"}}', 'QUOTA'],
+    ['a leading moderation 403', '403 {"error":{"message":"x/y requires moderation on OpenRouter. Your input was flagged for \\"violence\\"."}}', 'CONTENT_REFUSED'],
+    ['a 400 quoting a moderation phrase', '400 {"error":{"code":"content_policy_violation","message":"rejected"}}', 'INVALID_REQUEST'],
     ['a leading 401', '401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}', 'AUTH'],
     ['a leading 429', '429 Too Many Requests: slow down', 'RATE_LIMIT'],
   ] as const)('classifies %s by its leading response status', (_label, errorMessage, code) => {
@@ -976,6 +980,37 @@ describe('mapStopReason / mapUsage', () => {
   })
 
   it.each([
+    // The explanation is the provider's prose, so its words say nothing about the connection or the context window.
+    ['Anthropic', 'I cannot help attack a network, even if the prompt is too long.', 'refusal'],
+    ['Anthropic safety filters', 'Provider stopped with: sensitive', 'sensitive'],
+    ['OpenAI Chat Completions', 'Provider finish_reason: content_filter', 'content_filter'],
+    ['OpenRouter', 'Provider finish_reason: content_filter (native_finish_reason: refusal)', 'content_filter.refusal'],
+    ['OpenAI Responses', 'Response incomplete: content_filter', 'incomplete.content_filter'],
+    ['Gemini', 'Provider stopped with: SAFETY', 'SAFETY'],
+    ['Gemini recitation', 'Provider stopped with: RECITATION', 'RECITATION'],
+    ['Bedrock', 'Provider stopped with: guardrail_intervened', 'guardrail_intervened'],
+    ['a Gemini prompt block', 'Google prompt blocked: OTHER. The connection of topics timed out our review', undefined],
+    ['a Vertex prompt block', 'Google Vertex prompt blocked: PROHIBITED_CONTENT', undefined],
+    ['an OpenRouter error inside a stream', 'Input was flagged by the network filter', undefined],
+  ] as const)('reports a refusal by %s as CONTENT_REFUSED', (_label, errorMessage, rawStopReason) => {
+    const message = assistant({ stopReason: 'error', errorMessage, ...rawStopReason === undefined ? {} : { rawStopReason } })
+    expect(mapStopReason(message, undefined, { status: 200, headers: { 'request-id': 'req_ok' } }))
+      .toEqual({ kind: 'error', failure: { message: errorMessage, code: 'CONTENT_REFUSED', requestId: 'req_ok' } })
+    const policy = resolveRetryPolicy(undefined, 'llm-pi-ai')
+    expect(policy.mode === 'normal' && policy.retryableCodes.includes('CONTENT_REFUSED')).toBe(false)
+  })
+
+  it('names a refusal that pi-ai reports without a message', () => {
+    expect(mapStopReason(assistant({ stopReason: 'error', rawStopReason: 'refusal' })))
+      .toEqual({ kind: 'error', failure: { message: 'The provider refused to answer', code: 'CONTENT_REFUSED' } })
+  })
+
+  it('keeps a stop reason that only resembles a refusal', () => {
+    expect(mapStopReason(assistant({ stopReason: 'error', errorMessage: 'Provider finish_reason: network_error', rawStopReason: 'network_error' })))
+      .toMatchObject({ kind: 'error', failure: { code: 'PI_AI_ERROR' } })
+  })
+
+  it.each([
     ['Provider stopped with: MALFORMED_RESPONSE', 'MALFORMED_RESPONSE'],
     ['OpenRouter returned an empty response (native_finish_reason: MALFORMED_RESPONSE)', 'stop.MALFORMED_RESPONSE'],
   ])('retries %s under the default policy', (errorMessage, rawStopReason) => {
@@ -999,7 +1034,12 @@ describe('mapStopReason / mapUsage', () => {
       ['a 400 quoting a 429', '{"error":{"message":"upstream returned 429 Too Many Requests"}}', 400, 'INVALID_REQUEST'],
       // pi-ai reads a text that names 413 as a context overflow; this body does not name it.
       ['a 413 the body does not name', '{"error":{"message":"body rejected"}}', 413, 'INVALID_REQUEST'],
-      ['a 404 quoting a 403', 'gateway API error (404): {"message":"upstream status 403"}', 404, 'PI_AI_ERROR'],
+      ['a 404 quoting a 403', 'gateway API error (404): {"message":"upstream status 403"}', 404, 'HTTP_404'],
+      ['a 404 whose body names a network', '404 {"error":{"message":"no such model on this network"}}', 404, 'HTTP_404'],
+      ['a 410', 'gateway API error (410): {"message":"model retired"}', 410, 'HTTP_410'],
+      ['a 402', 'gateway API error (402): {"message":"payment required"}', 402, 'QUOTA'],
+      ['a 403 about the key', 'gateway API error (403): {"message":"account flagged under our content policy"}', 403, 'AUTH'],
+      ['a 403 that refuses the content', 'gateway API error (403): {"message":"Content violates usage guidelines."}', 403, 'CONTENT_REFUSED'],
       ['a 429 whose body reports an exhausted quota', 'gateway API error (429): insufficient_quota', 429, 'QUOTA'],
     ] as const)('classifies %s by the reported status', (_label, errorMessage, status, code) => {
       expect(failure(errorMessage, { status })).toEqual({ kind: 'error', failure: { message: errorMessage, code, status } })

@@ -237,6 +237,16 @@ interface LspProvider {
    * @param signal - optional cancellation.
    */
   filesChanged?(workspaceRoot: string, changes: readonly LspFileChange[], signal?: AbortSignal): Promise<void>
+  /**
+   * Observe the end of server processes, after which the next request starts a new one. A new server can answer
+   * "nothing found" while it still loads the project, so a caller that knows a workspace as loaded must forget that.
+   * The listener runs when an idle server is stopped, and at the latest before a request answered by a replacement
+   * settles; check again after a request whose answer must come from a loaded server. It is not called when the
+   * provider itself is disposed. A provider without this method does not report its processes.
+   * @param listener - receives each `workspaceRoot` spelling that requests used for the ended server; must not throw.
+   * @returns a disposer that removes the listener.
+   */
+  onServerEnd?(listener: (workspaceRoots: readonly string[]) => void): () => void
 }
 ```
 

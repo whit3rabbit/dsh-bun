@@ -17,7 +17,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type * as NodePty from 'node-pty'
 import type { IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
 import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
-import { trustedPath } from '@deepseek-ai/dsh-trusted-path'
+import { isTrustedProgram, trustedPath } from '@deepseek-ai/dsh-trusted-path'
 import { SubprocessRuntime, SubprocessError, SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
 import type {
   SubprocessHandle,
@@ -224,7 +224,27 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
   /** @inheritdoc */
   // oxlint-disable-next-line typescript/require-await -- A remote provider answers this contract asynchronously.
   override async trustedPathEnv(directories: readonly string[]): Promise<Readonly<Record<string, string>>> {
-    return { PATH: trustedPath(environmentValue(childEnv(), 'PATH') ?? '', [process.cwd(), ...directories]) }
+    return { PATH: this.trustedPathValue(directories) }
+  }
+
+  private trustedPathValue(directories: readonly string[]): string {
+    return trustedPath(environmentValue(childEnv(), 'PATH') ?? '', [process.cwd(), ...directories])
+  }
+
+  /** @inheritdoc */
+  override async trustedExecutable(command: string, directories: readonly string[], signal?: AbortSignal): Promise<string> {
+    if (isAbsolute(command)) return this.resolveExecutable(command, undefined, signal)
+    for (const entry of this.trustedPathValue(directories).split(delimiter)) {
+      let program: string
+      try {
+        program = await this.resolveExecutable(command, { PATH: entry }, signal)
+      } catch (error) {
+        if (error instanceof SubprocessExecutableNotFoundError) continue
+        throw error
+      }
+      if (isTrustedProgram(program, [process.cwd(), ...directories])) return program
+    }
+    throw new SubprocessExecutableNotFoundError(`subprocess-local: command ${JSON.stringify(command)} was not found on the trusted PATH`)
   }
 
   spawn(spec: SubprocessSpawnSpec): SubprocessHandle {

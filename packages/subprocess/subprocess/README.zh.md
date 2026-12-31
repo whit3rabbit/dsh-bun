@@ -52,7 +52,7 @@ const { exitCode, signal } = await handle.done
 const output = handle.collected.stdout?.readFrom(0)
 ```
 
-要在内容不受信任的目录中启动 Git 等程序，请先调用 `trustedPathEnv([directory])`，并把结果同时传给 `resolveExecutable()` 和 spawn 请求的 `env`。否则，位于仓库内的 PATH 条目会让该仓库提供该程序，或提供该程序启动的辅助程序。
+要在内容不受信任的目录中启动 Git 等程序，请用 `trustedExecutable('git', [directory])` 查找它，并在 spawn 请求的 `env` 中传入 `trustedPathEnv([directory])`。否则，位于仓库内的 PATH 条目，或其他条目中指向仓库的链接，会让该仓库提供该程序，或提供该程序启动的辅助程序。仅靠 PATH 无法排除这类链接，因为含有链接的条目也包含其他程序；该程序查找的辅助程序仍可能是这样的链接。
 
 ### 选择输出投递方式
 
