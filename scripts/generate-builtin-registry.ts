@@ -102,6 +102,9 @@ const extraPlugins = [
   '@deepseek-ai/dsh-forge-gitlab',
   '@deepseek-ai/dsh-experimental-forge-session',
   '@deepseek-ai/dsh-experimental-client-ui-forge',
+  // The same holds for the browser half of worktrees. Only forge-bundle names it, although the worktree service itself
+  // is embedded.
+  '@deepseek-ai/dsh-client-ui-worktree',
 ]
 
 for (const extra of extraPlugins) {
