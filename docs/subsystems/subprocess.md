@@ -250,7 +250,7 @@ The terminal spec fully specifies argv, cwd, environment overrides, terminal typ
 
 `terminalEnvironment(signal?)` returns `SubprocessTerminalEnvironment`: the execution environment platform (`posix` or `windows`) and optional `defaultShell`. These facts come from the provider rather than the Web server or browser. `resolveExecutable` verifies shell candidates; `SubprocessExecutableNotFoundError` identifies a missing executable, while provider and transport failures remain errors.
 
-`trustedPathEnv(directories)` returns the PATH for a program that the harness starts in a directory with untrusted contents. Pass it to both `resolveExecutable` and the spawn spec. [subprocess-local](../../packages/subprocess/subprocess-local/README.md#resolving-executables) defines which entries it omits; a provider that does not filter PATH returns no entries.
+`trustedPathEnv(directories)` returns the PATH for a program that the harness starts in a directory with untrusted contents. Pass it in the spawn spec, and find the program with `trustedExecutable(command, directories, signal?)`, which also skips a link from a PATH entry that stays to a program in an omitted directory. [subprocess-local](../../packages/subprocess/subprocess-local/README.md#resolving-executables) defines which entries it omits; a provider that does not filter PATH returns no entries.
 
 ## Service behavior
 
@@ -296,14 +296,27 @@ abstract resolveExecutable( command: string, env?: Readonly<Record<string, strin
 /**
  * Environment for a program that the harness itself starts in a directory
  * with untrusted contents, such as Git in a Session's repository. Its PATH
- * omits relative entries and entries inside the host's start directory,
- * `directories`, or a repository that encloses one of them. Pass the result
- * to {@link resolveExecutable} and in the spawn spec's `env`: a trusted
+ * omits relative entries, entries inside the host's start directory,
+ * `directories`, or a repository that encloses one of them, and entries
+ * inside the `node_modules` of a directory above them. An entry that stays can
+ * still hold a link into an omitted directory, so find the program with
+ * {@link trustedExecutable}. Pass this result in the spawn spec's `env`: the
  * program finds its own helpers through the PATH it receives.
  * @param _directories - absolute directories with untrusted contents.
  * @returns the PATH entry, or no entries from a provider that does not filter PATH.
  */
 trustedPathEnv(_directories: readonly string[]): Promise<Readonly<Record<string, string>>>
+
+/**
+ * Resolve a program on the PATH of {@link trustedPathEnv}, skipping links to
+ * programs in the directories which that PATH omits. An absolute path is the
+ * caller's own choice and is only verified, as in {@link resolveExecutable}.
+ * @param command - absolute executable path or bare PATH name.
+ * @param directories - absolute directories with untrusted contents.
+ * @param signal - aborts remote or local lookup.
+ * @returns the executable path; a provider that does not filter PATH returns what {@link resolveExecutable} finds.
+ */
+async trustedExecutable(command: string, directories: readonly string[], signal?: AbortSignal): Promise<string>
 
 /**
  * Inspect shell-selection facts in the provider's execution environment.

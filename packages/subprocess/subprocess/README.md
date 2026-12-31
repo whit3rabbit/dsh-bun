@@ -52,7 +52,7 @@ const { exitCode, signal } = await handle.done
 const output = handle.collected.stdout?.readFrom(0)
 ```
 
-To start a program such as Git in a directory with untrusted contents, call `trustedPathEnv([directory])` first and pass its result both to `resolveExecutable()` and in the spawn request's `env`. Otherwise a PATH entry inside a repository lets that repository supply the program, or a helper that the program starts.
+To start a program such as Git in a directory with untrusted contents, find it with `trustedExecutable('git', [directory])` and pass `trustedPathEnv([directory])` in the spawn request's `env`. Otherwise a PATH entry inside a repository, or a link into it from another entry, lets that repository supply the program, or a helper that the program starts. The PATH alone does not exclude such links, because the entry that holds one also holds other programs; a helper that the program looks up can still be one.
 
 ### Choosing how output is delivered
 

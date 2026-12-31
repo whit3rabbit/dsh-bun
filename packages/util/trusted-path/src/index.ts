@@ -54,8 +54,9 @@ export interface TrustedPathOptions {
 }
 
 /**
- * Drop relative PATH entries and those inside `directories` or a repository that encloses one of them. Both the
- * spelling and the symlink-resolved form of each path are compared.
+ * Drop relative PATH entries, those inside `directories` or a repository that encloses one of them, and those inside
+ * the `node_modules` of any directory that encloses one of them. Both the spelling and the symlink-resolved form of
+ * each path are compared.
  * @param path - PATH value of this host.
  * @param directories - directories whose contents are untrusted.
  * @param options - writable directories and the home directory.
@@ -77,7 +78,11 @@ export function trustedPath(path: string, directories: readonly string[], option
   for (const directory of [...directories, ...writable]) {
     for (const spelling of new Set([resolve(directory), canonical(resolve(directory))])) {
       distrust(spelling)
+      // Package scripts add `node_modules/.bin` of their directory and of every directory above it to PATH. A package
+      // is not a program that the user installed for all directories, so the home directory is no exception.
+      untrusted.add(join(spelling, 'node_modules'))
       for (let child = spelling, parent = dirname(child); parent !== child; child = parent, parent = dirname(child)) {
+        untrusted.add(join(parent, 'node_modules'))
         if (existsSync(join(parent, '.git'))) distrust(parent)
       }
     }
@@ -125,13 +130,23 @@ export function trustedExecutable(
 ): string | undefined {
   return trustedPath(process.env.PATH ?? '', directories, { writable }).split(delimiter)
     .map(directory => join(directory, name))
-    .find((candidate) => {
-      try {
-        accessSync(candidate, constants.X_OK)
-        const target = dirname(realpathSync.native(candidate))
-        return statSync(candidate).isFile() && trustedPath(target, directories, { writable }) === target
-      } catch (_missingOrNotExecutable) {
-        return false
-      }
-    })
+    .find(candidate => isTrustedProgram(candidate, directories, writable))
+}
+
+/**
+ * Test a program that a lookup on a {@link trustedPath} found. A trusted entry can hold a link to a program in an
+ * excluded directory, as `npm link` creates, next to programs that are fine.
+ * @param program - absolute path of the program, not resolved.
+ * @param directories - directories whose contents are untrusted.
+ * @param writable - directories that a confined command can write; see {@link TrustedPathOptions.writable}.
+ * @returns true when the path names an executable file whose real location is not in an excluded directory.
+ */
+export function isTrustedProgram(program: string, directories: readonly string[], writable: readonly string[] = []): boolean {
+  try {
+    accessSync(program, constants.X_OK)
+    const target = dirname(realpathSync.native(program))
+    return statSync(program).isFile() && trustedPath(target, directories, { writable }) === target
+  } catch (_missingOrNotExecutable) {
+    return false
+  }
 }
