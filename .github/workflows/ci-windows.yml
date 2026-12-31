@@ -183,7 +183,7 @@ jobs:
           job-index: ${{ strategy.job-index || 0 }}
 
   windows-coverage:
-    if: *full
+    if: ${{ github.repository == 'deepseek-ai/deepseek-harness' && ((github.event_name == 'pull_request' && (!github.event.pull_request.draft || github.run_attempt > 1)) || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-8vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
@@ -279,7 +279,7 @@ jobs:
   # `windows checks passed`.
   windows-coverage-report:
     needs: windows-coverage
-    if: *full
+    if: ${{ github.repository == 'deepseek-ai/deepseek-harness' && ((github.event_name == 'pull_request' && (!github.event.pull_request.draft || github.run_attempt > 1)) || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-8vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
