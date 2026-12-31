@@ -1,6 +1,6 @@
 /** Git working-tree snapshots, tree diffs, and ignore checks through the subprocess capability. */
 import { createHash } from 'node:crypto'
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, rm, stat, utimes } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { parseNumstat, type NumstatEntry } from './numstat.ts'
@@ -225,9 +225,16 @@ export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, sign
   try {
     const index = join(scratch, 'index')
     // A repository without an index yet (fresh `git init`) starts from scratch.
-    await copyFile(join(workspace.gitDir, 'index'), index).catch((error: unknown) => {
+    try {
+      const source = join(workspace.gitDir, 'index')
+      const { mtimeMs } = await stat(source)
+      await copyFile(source, index)
+      // Git rereads files that are not older than the index, so the copy must never look newer than its source.
+      const seconds = Math.floor(mtimeMs / 1000)
+      await utimes(index, seconds, seconds)
+    } catch (error) {
       if (!isMissing(error)) throw error
-    })
+    }
     const env = { ...workspace.env, GIT_INDEX_FILE: index }
     const options = { cwd: workspace.root, env, signal }
     const drivers = await repositoryFilters(git, options)
