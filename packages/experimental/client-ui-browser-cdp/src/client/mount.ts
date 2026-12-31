@@ -59,6 +59,7 @@ function registerPanel(ctx: Context): void {
     const browser = createBrowserSource({
       open: signal => remote.follow(sessionId, signal),
       subscribeReset: listener => ctx.on('connection/reset', listener),
+      onIdle: () => { if (faces.get(sessionId) === created) faces.delete(sessionId) },
     })
     // The panel opens once for each browser that starts, so closing it lasts.
     let opened = false
@@ -86,14 +87,18 @@ function registerPanel(ctx: Context): void {
       hooks: { browser },
       watchBrowser: () => browser.subscribe(follow),
       open: async () => failureOf(await remote.open(sessionId)),
-      go: async (tabId, url) => {
-        if (tabId !== undefined) return failureOf(await remote.navigate(sessionId, tabId, url))
-        const tab = await remote.open(sessionId)
-        return failureOf(tab.ok ? await remote.navigate(sessionId, tab.value, url) : tab)
-      },
+      go: async (tabId, url) => failureOf(
+        tabId === undefined ? await remote.openUrl(sessionId, url) : await remote.navigate(sessionId, tabId, url),
+      ),
       history: async (tabId, action) => failureOf(await remote.history(sessionId, tabId, action)),
       close: async tabId => failureOf(await remote.closeTab(sessionId, tabId)),
       resize: async (tabId, width, height) => failureOf(await remote.resize(sessionId, tabId, width, height)),
+      stop: async () => failureOf(await remote.stop(sessionId)),
+      openSettings: () => { ctx.get('pluginNavigation')?.openBundle(BUNDLE) },
+      redetect: async () => {
+        const result = await remote.status(true)
+        return result.ok ? result.value : undefined
+      },
       pageAddress: tabId => pageAddress(sessionId, tabId),
     }
     faces.set(sessionId, created)
@@ -112,10 +117,21 @@ function registerPanel(ctx: Context): void {
 }
 
 function registerSettings(ctx: Context): void {
+  const remote = ctx.remote.browserUi
   const form = new BrowserSettingsForm(ctx.configForms.get<BrowserSettingsValue>(ENTRY))
   ctx.effect(() => () => { form.dispose() }, 'browser-ui: settings form')
+  const extras = {
+    loadStatus: async (refresh?: boolean) => {
+      const result = await remote.status(refresh)
+      return result.ok ? result.value : undefined
+    },
+    testEndpoint: async (endpoint: string) => {
+      const result = await remote.testEndpoint(endpoint)
+      return result.ok ? result.value : { ok: false, error: result.error.message }
+    },
+  }
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
-    name: 'plugins.bundle.config', key: BUNDLE, locale: NS, inject: () => form.inject(),
+    name: 'plugins.bundle.config', key: BUNDLE, locale: NS, inject: () => form.inject(extras),
   }, BrowserSettings))
 }
 

@@ -134,13 +134,15 @@ async function ask(ctx: Context, timeoutMs: number, question: Question): Promise
   const reason = question.reason?.replace(/\s+/gu, ' ').trim().slice(0, MAX_REASON)
   const detail = {
     en: [
-      local ? `This address is on your computer or its network${at}, not on the public internet.` : '',
-      'The agent can read, click, and type on this site. Its pages can also load content from other public sites.',
+      local
+        ? `This address is on your computer or its network${at}, not on the public internet. The agent can read, click, and type on this site, and once allowed, other pages in this browser can connect to it.`
+        : 'The agent can read, click, and type on this site. Its pages can also load content from other public sites.',
       reason ? `The agent's reason: “${reason}”` : '',
     ].filter(Boolean).join(' '),
     zh: [
-      local ? `此地址位于你的电脑或其所在网络${at}，不在公共互联网上。` : '',
-      '智能体可以在此网站上读取、点击和输入。网站页面还可以从其他公共网站加载内容。',
+      local
+        ? `此地址位于你的电脑或其所在网络${at}，不在公共互联网上。智能体可以在此网站上读取、点击和输入；允许后，此浏览器中的其他页面也可以连接到它。`
+        : '智能体可以在此网站上读取、点击和输入。网站页面还可以从其他公共网站加载内容。',
       reason ? `智能体给出的理由：“${reason}”` : '',
     ].filter(Boolean).join(''),
   }

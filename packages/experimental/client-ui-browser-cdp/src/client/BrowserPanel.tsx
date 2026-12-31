@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import {
   Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, IconFullscreenOutlineRegular,
-  IconPlusOutlineRegular, IconRefreshOutlineRegular, Tooltip,
+  IconPlusOutlineRegular, IconRefreshOutlineRegular, IconStopFillRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -30,7 +30,8 @@ function siteOf(url: string | undefined): string {
  * @param props - browser state, operations, and copy.
  * @returns the panel.
  */
-export function BrowserPanel({ useBrowser, useTabInfo, open, go, history, close, resize, pageAddress, t }: BrowserPanelProps): ReactNode {
+export function BrowserPanel(props: BrowserPanelProps): ReactNode {
+  const { useBrowser, useTabInfo, open, go, history, close, resize, stop, openSettings, redetect, pageAddress, t } = props
   const { tab: seat } = useTabInfo()
   const view = useBrowser(state => state.view) ?? STOPPED
   const [picked, setPicked] = useState<{ readonly id: string; readonly instead: string | undefined }>()
@@ -80,8 +81,21 @@ export function BrowserPanel({ useBrowser, useTabInfo, open, go, history, close,
   const problem = refused === undefined ? failure : { reason: refused.code, message: refused.url }
   const copy = problem === undefined ? undefined : FAILURES[problem.reason]
   const address = shown === undefined || shown.url === BLANK ? '' : shown.url
+  const missingBrowser = view.available === false
+  const loading = busy || shown?.loading === true
+  const noticeText = problem === undefined ? ''
+    : problem.reason === 'BROWSER_UNAVAILABLE' && problem.message.trim() !== '' ? problem.message
+      : copy === undefined ? t('error.other', { message: problem.message })
+        : t(copy, { site: siteOf(refusedUrl) })
+  const showSettingsButton = openSettings !== undefined && (problem?.reason === 'LOCAL_ONLY_BLOCKED' || problem?.reason === 'BROWSER_UNAVAILABLE')
+  const [checking, setChecking] = useState(false)
+  const checkAgain = useCallback((): void => {
+    if (redetect === undefined || checking) return
+    setChecking(true)
+    void redetect().finally(() => { setChecking(false) })
+  }, [redetect, checking])
 
-  const startCopy = t(busy ? 'starting' : 'start')
+  const startCopy = t(busy ? 'starting' : missingBrowser ? 'unavailable' : 'start')
   return (
     <div className={css.root}>
       {view.tabs.length > 0 && <div className={css.tabs}>
@@ -96,32 +110,45 @@ export function BrowserPanel({ useBrowser, useTabInfo, open, go, history, close,
         })}
         <button type="button" className={css.tool} aria-label={t('newTab')} title={t('newTab')} disabled={busy}
           onClick={() => { setPicked(undefined); void run(open()) }}><IconPlusOutlineRegular size={14} /></button>
+        {view.running && <button type="button" className={css.tool} aria-label={t('stop')} title={t('stop')} disabled={busy}
+          onClick={() => { setPicked(undefined); void run(stop()) }}><IconStopFillRegular size={12} /></button>}
       </div>}
       <form className={css.toolbar} onSubmit={submit}>
-        <button type="button" className={css.tool} aria-label={t('back')} title={t('back')} disabled={shownId === undefined}
+        <button type="button" className={css.tool} aria-label={t('back')} title={t('back')} disabled={shownId === undefined || busy}
           onClick={() => { if (shownId !== undefined) void run(history(shownId, 'back')) }}><IconChevronLeftOutlineRegular /></button>
-        <button type="button" className={css.tool} aria-label={t('forward')} title={t('forward')} disabled={shownId === undefined}
+        <button type="button" className={css.tool} aria-label={t('forward')} title={t('forward')} disabled={shownId === undefined || busy}
           onClick={() => { if (shownId !== undefined) void run(history(shownId, 'forward')) }}><IconChevronRightOutlineRegular /></button>
         <Tooltip label={t('reload')} shortcutKeys={seat.refreshShortcut?.keys} side="bottom" delayMs={500}>
           <button type="button" className={css.tool} aria-label={t('reload')} aria-keyshortcuts={seat.refreshShortcut?.aria}
-            disabled={shownId === undefined} onClick={reload}><IconRefreshOutlineRegular /></button>
+            disabled={shownId === undefined || busy} onClick={reload}><IconRefreshOutlineRegular /></button>
         </Tooltip>
         <input className={css.address} value={draft ?? address} aria-label={t('address')} placeholder={t('address')} spellCheck={false}
           onChange={(event) => { setDraft(event.currentTarget.value) }}
           onKeyDown={(event) => { if (event.key === 'Escape') setDraft(undefined) }} />
-        <button type="button" className={css.tool} aria-label={t('fit')} title={t('fit')} disabled={shownId === undefined}
+        <button type="button" className={css.tool} aria-label={t('fit')} title={t('fit')} disabled={shownId === undefined || busy}
           onClick={fit}><IconFullscreenOutlineRegular size={14} /></button>
+        {view.running && view.tabs.length === 0 && <button type="button" className={css.tool} aria-label={t('stop')} title={t('stop')} disabled={busy}
+          onClick={() => { setPicked(undefined); void run(stop()) }}><IconStopFillRegular size={12} /></button>}
       </form>
       {problem !== undefined && <div className={css.notice} role="alert">
-        <span className={css.noticeText}>{copy === undefined ? t('error.other', { message: problem.message }) : t(copy, { site: siteOf(refusedUrl) })}</span>
+        <span className={css.noticeText}>{noticeText}</span>
         {refused?.code === 'NEEDS_REQUEST_ACCESS' && <Button size="sm" variant="outline" disabled={busy} className={css.ask} onClick={askRefused}>{t('ask')}</Button>}
+        {showSettingsButton && <Button size="sm" variant="outline" className={css.ask} onClick={openSettings}>{t('openSettings')}</Button>}
       </div>}
-      <div ref={area} className={css.content} aria-busy={busy || shown?.loading === true}>
+      <div ref={area} className={css.content} aria-busy={loading}>
+        {loading && <div className={css.progress} role="progressbar" aria-label={t('loading')} />}
         {shown === undefined && <div className={css.start}>
           <p>{startCopy}</p>
-          <p>{t('shared')}</p>
+          {missingBrowser ? <div className={css.startActions}>
+            {openSettings !== undefined && <Button size="sm" variant="outline" onClick={openSettings}>{t('openSettings')}</Button>}
+            {redetect !== undefined && <Button size="sm" variant="outline" disabled={checking} onClick={checkAgain}>
+              {t('settings.redetect')}
+            </Button>}
+          </div> : <p>{t('shared')}</p>}
         </div>}
-        {shown !== undefined && <PageView key={pageAddress(shown.id)} tab={shown} address={pageAddress(shown.id)} t={t} />}
+        {shown !== undefined && (
+          <PageView key={pageAddress(shown.id)} tab={shown} address={pageAddress(shown.id)} onReload={reload} t={t} />
+        )}
       </div>
     </div>
   )

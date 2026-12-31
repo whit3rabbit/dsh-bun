@@ -12,6 +12,7 @@ it('maps a point on the shrunken picture to the page', () => {
   })
   expect(mouseMessage('move', event, HALF, PAGE)).toMatchObject({ button: 'none', clicks: 0 })
   expect(mouseMessage('down', new MouseEvent('mousedown', { button: 3 }), HALF, PAGE)).toBeUndefined()
+  expect(mouseMessage('down', event, { left: 0, top: 0, width: 0, height: 0 } as DOMRect, PAGE)).toBeUndefined()
 })
 
 it.each([[0, 3], [1, 48], [2, 2_400]])('reads wheel unit %i', (deltaMode, deltaY) => {

@@ -4,9 +4,10 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ResolvedConfig } from './config.ts'
 import { BrowserError } from './error.ts'
+import { parseSiteUrl } from './policy.ts'
 import type { BrowserSessions, AgentBrowser } from './sessions.ts'
 import type { Tab, Viewport } from './tabs.ts'
-import type { BrowserView } from './types.ts'
+import type { BrowserStatus, BrowserView, EndpointTestResult } from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -24,7 +25,11 @@ export class BuiltInBrowser {
    * @param sessions - browsers and site policies.
    * @param config - resolved plugin configuration.
    */
-  constructor(private readonly sessions: BrowserSessions, private readonly config: ResolvedConfig) {}
+  constructor(
+    private readonly sessions: BrowserSessions,
+    private readonly config: ResolvedConfig,
+    private readonly onRefresh?: () => Promise<void>,
+  ) {}
 
   /**
    * Describe the browser of a Session.
@@ -59,6 +64,56 @@ export class BuiltInBrowser {
     }
     const running = this.sessions.peek(agent.id)
     return running === undefined ? await this.sessions.run(agent, signal, create) : await create(running)
+  }
+
+  /**
+   * Validate and approve an address, then open it in a new tab (closing the tab if navigation fails).
+   * @param agent - live Agent that owns the browser.
+   * @param url - absolute HTTP(S) address.
+   * @param signal - cancellation.
+   * @returns the new tab's id.
+   */
+  async openUrl(agent: Agent, url: string, signal: AbortSignal): Promise<string> {
+    parseSiteUrl(url)
+    await this.sessions.requestAccess(agent, url, { byUser: true }, signal)
+    const tabId = await this.open(agent, signal)
+    try {
+      const { browser: { tabs }, tab } = this.tab(agent.id, tabId)
+      await tabs.navigate(tab, url, 'commit', this.config.navigationTimeoutMs, signal)
+      return tabId
+    } catch (error: unknown) {
+      await this.close(agent.id, tabId).catch(() => {})
+      throw error
+    }
+  }
+
+  /**
+   * Stop the running browser of a Session without closing the Session.
+   * @param sessionId - Session that owns the browser.
+   */
+  async stop(sessionId: SessionId): Promise<void> {
+    await this.sessions.stop(sessionId)
+  }
+
+  /**
+   * Report whether a browser is available and which mode/target is active.
+   * When `refresh` is true, also updates whether the agent gets the browser tools.
+   * @param refresh - re-run availability detection and tool registration.
+   * @returns current browser status.
+   */
+  async status(refresh: boolean = false): Promise<BrowserStatus> {
+    if (refresh && this.onRefresh !== undefined) await this.onRefresh()
+    return await this.sessions.checkStatus()
+  }
+
+  /**
+   * Probe a local debugging endpoint without creating a browser context or tabs.
+   * @param endpoint - candidate debugging address.
+   * @param signal - cancellation.
+   * @returns test result.
+   */
+  testEndpoint(endpoint: string, signal: AbortSignal): Promise<EndpointTestResult> {
+    return this.sessions.testEndpoint(endpoint, signal)
   }
 
   /**

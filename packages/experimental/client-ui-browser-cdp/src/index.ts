@@ -6,10 +6,10 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { BrowserError } from '@deepseek-ai/dsh-browser-cdp'
+import { BrowserError, BrowserSessionError } from '@deepseek-ai/dsh-browser-cdp'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import type { BrowserView } from './types.ts'
+import type { BrowserStatus, BrowserView, EndpointTestResult } from './types.ts'
 
 export type * from './types.ts'
 
@@ -24,8 +24,10 @@ async function calling<T>(operation: () => Promise<T>): Promise<T> {
   try {
     return await operation()
   } catch (error) {
-    if (!(error instanceof BrowserError)) throw error
-    throw new RemoteError('browserUi/failed', error.message, { reason: error.code }, { cause: error })
+    if (error instanceof BrowserError || error instanceof BrowserSessionError) {
+      throw new RemoteError('browserUi/failed', error.message, { reason: error.code }, { cause: error })
+    }
+    throw error
   }
 }
 
@@ -78,6 +80,49 @@ export class BrowserUiController extends TypertRemoteService {
   @Remote
   async open(agent: Agent, signal: AbortSignal): Promise<string> {
     return await calling(() => this.home.browserCdp.open(agent, signal))
+  }
+
+  /**
+   * Validate and approve an address, then open it in a new tab (closing the tab if navigation fails).
+   * @param agent - Agent that owns the browser.
+   * @param url - absolute HTTP(S) address.
+   * @param signal - request cancellation.
+   * @returns the new tab's id.
+   * @throws `browserUi/failed` when the site is refused, no browser starts, or navigation fails.
+   */
+  @Remote
+  async openUrl(agent: Agent, url: string, signal: AbortSignal): Promise<string> {
+    return await calling(() => this.home.browserCdp.openUrl(agent, url, signal))
+  }
+
+  /**
+   * Stop the running browser of a Session without closing the Session itself.
+   * @param sessionId - Session that owns the browser.
+   */
+  @Remote
+  async stop(sessionId: SessionId): Promise<void> {
+    await calling(() => this.home.browserCdp.stop(sessionId))
+  }
+
+  /**
+   * Report whether a browser is installed or configured, and optionally re-run tool registration.
+   * @param refresh - re-evaluate browser availability and mount/unmount tools.
+   * @returns current browser status.
+   */
+  @Remote
+  async status(refresh?: boolean): Promise<BrowserStatus> {
+    return await calling(() => this.home.browserCdp.status(refresh === true))
+  }
+
+  /**
+   * Probe a local debugging endpoint without creating a browser context or tabs.
+   * @param endpoint - debugging address to test.
+   * @param signal - request cancellation.
+   * @returns test result with the reported browser product or an actionable error message.
+   */
+  @Remote
+  async testEndpoint(endpoint: string, signal: AbortSignal): Promise<EndpointTestResult> {
+    return await calling(() => this.home.browserCdp.testEndpoint(endpoint, signal))
   }
 
   /**

@@ -117,6 +117,8 @@ async function removeProfile(path: string): Promise<void> {
   await rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 }
 
+const MAX_STARTUP_STDERR_BYTES = 4_096
+
 /**
  * Start a browser and wait until it answers.
  * The debugging pipe also ends the browser when this process dies, because Chromium exits when the pipe closes.
@@ -131,17 +133,25 @@ export async function launchBrowser(options: LaunchOptions, signal: AbortSignal)
   await sweepProfiles(options.profileRoot)
   const profile = await mkdtemp(join(options.profileRoot, PROFILE_PREFIX))
   let child: ChildProcess
+  let startupStderr = ''
+  let capturingStderr = true
+  const onStderr = (chunk: Buffer): void => {
+    if (!capturingStderr || startupStderr.length >= MAX_STARTUP_STDERR_BYTES) return
+    startupStderr += chunk.toString('utf8').slice(0, MAX_STARTUP_STDERR_BYTES - startupStderr.length)
+  }
   try {
     await mkdir(join(profile, 'Default'), { mode: 0o700 })
     await writeFile(join(profile, 'Default', 'Preferences'), JSON.stringify(PREFERENCES))
     signal.throwIfAborted()
     child = spawn(options.executable, browserArguments(options, profile), {
-      cwd: profile, env: scrubbedParentEnv(), stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true,
+      cwd: profile, env: scrubbedParentEnv(), stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], windowsHide: true,
     })
+    child.stderr?.on('data', onStderr)
+    child.stderr?.on('error', () => {})
     // Bun has no pipes to offer until the process exists, and reports a missing program only through this event.
     await new Promise<void>((resolve, reject) => {
       child.once('spawn', resolve)
-      child.once('error', (cause) => { reject(startFailure(options.executable, cause)) })
+      child.once('error', (cause) => { reject(startFailure(options.executable, cause, startupStderr)) })
     })
   } catch (error: unknown) {
     await removeProfile(profile)
@@ -165,15 +175,30 @@ export async function launchBrowser(options: LaunchOptions, signal: AbortSignal)
   })()
   try {
     const { product } = await connection.send('Browser.getVersion', {}, { signal })
+    capturingStderr = false
+    child.stderr?.off('data', onStderr)
+    // Drain stderr after startup so a full pipe never blocks Chromium.
+    child.stderr?.resume()
     return { connection, product: String(product), close: () => close(options.shutdownGraceMs) }
   } catch (error: unknown) {
+    capturingStderr = false
+    // Give stderr a brief moment to finish flushing if the child exited immediately.
+    await Promise.race([exited, new Promise<void>((resolve) => { setTimeout(resolve, 50) })])
+    child.stderr?.off('data', onStderr)
+    child.stderr?.resume()
+    const captured = startupStderr
     await close(0)
     signal.throwIfAborted()
-    throw startFailure(options.executable, error)
+    throw startFailure(options.executable, error, captured)
   }
 }
 
-function startFailure(executable: string, cause: unknown): BrowserError {
+function startFailure(executable: string, cause: unknown, stderr = ''): BrowserError {
   const reason = cause instanceof Error ? cause.message : String(cause)
-  return new BrowserError(`The browser at ${executable} did not start: ${reason}`, 'BROWSER_UNAVAILABLE', { cause })
+  const detail = stderr.trim()
+  const sandboxHint = /no-sandbox|user namespaces|SUID|sandbox/iu.test(detail)
+    ? ' In a container or restricted Linux host, set disableChromiumSandbox: true in your browser-cdp config.'
+    : ''
+  const suffix = detail === '' ? '' : ` (${detail})`
+  return new BrowserError(`The browser at ${executable} did not start: ${reason}${suffix}${sandboxHint}`, 'BROWSER_UNAVAILABLE', { cause })
 }

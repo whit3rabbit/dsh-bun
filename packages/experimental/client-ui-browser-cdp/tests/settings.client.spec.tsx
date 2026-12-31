@@ -18,12 +18,12 @@ const VALUE: BrowserSettingsValue = {
   openWrittenPages: false, headless: true, executablePath: '', cdpEndpoint: '',
 }
 
-function mount(writable = true) {
+function mount(writable = true, extras?: Parameters<BrowserSettingsForm['inject']>[0]) {
   const scope = stubConfigForm<BrowserSettingsValue>()
   scope.publish({ status: 'ready', value: VALUE, base: VALUE, user: {}, writable, revision: 3 })
   const form = new BrowserSettingsForm(scope.scope)
   forms.push(form)
-  const { hooks, ...actions } = form.inject()
+  const { hooks, ...actions } = form.inject(extras)
   const t = (key: keyof typeof en, values: Record<string, string> = {}) =>
     Object.entries(values).reduce<string>((text, [name, value]) => text.replace(`{${name}}`, value), en[key])
   const props = { view: 'page', ...actions, useSettings: bindSnapshotSelector(hooks.settings), t } as BrowserSettingsProps
@@ -89,9 +89,28 @@ it.each([
   ['blockedOrigins', 'https://example.com/a', 'https://example.com'],
   ['blockedOrigins', 'http://localhost:3000', 'http://localhost:3000'],
   ['blockedOrigins', 'localhost:3000', 'localhost:3000'],
+  ['blockedOrigins', '::1', '::1'],
+  ['blockedOrigins', 'fe80::1', 'fe80::1'],
   ['blockedOrigins', 'a.*.com', undefined],
   ['blockedOrigins', '*.', undefined],
   ['blockedOrigins', 'file:///etc', undefined],
 ] as const)('reads a site for %s from %j', (field, text, expected) => {
   expect(typedSite(field, text)).toBe(expected)
+})
+
+it('shows browser status, supports re-detect and test connection, and dims overridden controls', async () => {
+  const loadStatus = vi.fn(async () => ({ available: false, mode: 'auto' as const, error: 'No browser found' }))
+  const testEndpoint = vi.fn(async () => ({ ok: true, product: 'Chrome/136.0' }))
+  const { page } = mount(true, { loadStatus, testEndpoint })
+  await vi.waitFor(() => { expect(page.getByText('No browser found')).toBeTruthy() })
+  fireEvent.click(page.getByRole('button', { name: en['settings.redetect'] }))
+  await vi.waitFor(() => { expect(loadStatus).toHaveBeenCalledWith(true) })
+  fireEvent.change(page.getByLabelText(en['settings.endpoint']), { target: { value: 'http://127.0.0.1:9222' } })
+  expect(page.getByRole('switch', { name: en['settings.window'] })).toHaveProperty('disabled', true)
+  expect(page.getByLabelText(en['settings.executable'])).toHaveProperty('disabled', true)
+  fireEvent.click(page.getByRole('button', { name: en['settings.endpoint.test'] }))
+  await vi.waitFor(() => { expect(page.getByText('Connected: Chrome/136.0')).toBeTruthy() })
+  fireEvent.change(page.getByLabelText(en['settings.endpoint']), { target: { value: 'http://127.0.0.1:99999' } })
+  expect(page.getByText(en['settings.endpoint.invalid'])).toBeTruthy()
+  expect(page.getByRole('button', { name: en['settings.save'] })).toHaveProperty('disabled', true)
 })

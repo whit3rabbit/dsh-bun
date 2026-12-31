@@ -1,11 +1,12 @@
 /** What the browser panel is given: one Session's browser and the operations on it. */
 
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { BrowserStatus } from '../types.ts'
 import type { BrowserSnapshot } from './source.ts'
 
 /** Why an operation did not happen. */
 export interface BrowserFailure {
-  /** `BrowserErrorCode`, or another Remote error code. */
+  /** `BrowserErrorCode`, `BrowserSessionErrorCode`, or another Remote error code. */
   readonly reason: string
   readonly message: string
 }
@@ -20,6 +21,12 @@ export interface BrowserInjected {
   readonly history: (tabId: string, action: 'back' | 'forward' | 'reload') => Promise<BrowserFailure | undefined>
   readonly close: (tabId: string) => Promise<BrowserFailure | undefined>
   readonly resize: (tabId: string, width: number, height: number) => Promise<BrowserFailure | undefined>
+  /** Stop the running browser of this Session without closing the Session. */
+  readonly stop: () => Promise<BrowserFailure | undefined>
+  /** Navigate to Plugins › Browser › Settings when plugin navigation is available. */
+  readonly openSettings?: () => void
+  /** Re-run browser detection on the Host and refresh tool registration. */
+  readonly redetect?: () => Promise<BrowserStatus | undefined>
   /** Address of the socket that shows a tab. */
   readonly pageAddress: (tabId: string) => string
 }

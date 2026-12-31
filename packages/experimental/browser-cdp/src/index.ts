@@ -21,6 +21,7 @@ import { watchWrittenPages } from './written-pages.ts'
 export { Config, type ResolvedConfig } from './config.ts'
 export type { BuiltInBrowser } from './service.ts'
 export { BrowserError, type BrowserErrorCode } from './error.ts'
+export { BrowserSessionError, type BrowserSessionErrorCode } from '@deepseek-ai/dsh-experimental-browser-use-runtime'
 
 /** Loader identity. */
 export const name = 'browser-cdp'
@@ -93,6 +94,10 @@ export async function apply(ctx: Context, config: ResolvedConfig): Promise<void>
     // Profiles without a web server have nobody to show a page to.
     const view = ctx.use({ name: 'browser-cdp-view', inject: ['webServer'], apply: (inner) => { registerViewRoute(inner, sessions) } })
     yield view.dispose
-    yield ctx.provide('browserCdp', new BuiltInBrowser(sessions, config))
+    const refresh = async (): Promise<void> => {
+      updated = updated.then(update).catch((error: unknown) => { ctx.logger.error('browser-cdp: the browser tools could not be updated', error) })
+      await updated
+    }
+    yield ctx.provide('browserCdp', new BuiltInBrowser(sessions, config, refresh))
   }, 'browser-cdp.runtime')
 }
