@@ -14,8 +14,8 @@ afterEach(async () => { for (const root of roots.splice(0)) await root.fiber.dis
 async function mounted() {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
-  const connection = ctx.plugin(Connection)
+  await ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
+  const connection = ctx.use(Connection)
   await connection.await()
   return { ctx, connection, origin: ctx.webServer.getOrigin() }
 }
@@ -71,7 +71,7 @@ it('authenticates once and passes the selected Peer to shared and custom RPC rou
   ctx.connection.authentication.register({ authenticate })
   const handler = vi.fn<Connection.ConnectionRpcHandler>(async (_endpoint, _payload, _signal, caller) => ({ ok: true, value: caller.id }))
   ctx.connection.rpc.intercept('/api', () => true, handler)
-  await ctx.plugin({ inject: ['connection', 'webServer'], apply(owner: Context) {
+  await ctx.use({ inject: ['connection', 'webServer'], apply(owner: Context) {
     owner.connection.rpc.handle('/custom', handler)
   } }).await()
   for (const channel of ['/api', '/custom']) {
@@ -100,7 +100,7 @@ it('withdraws authorization with Connection and leaves authenticated routes unav
 it('refuses a signed-in browser page on another port of the same host', async () => {
   const { ctx, origin } = await mounted()
   provideBrowserCredentials(ctx)
-  await ctx.plugin(Token, { cookieMaxAgeDays: 30 }).await()
+  await ctx.use(Token, { cookieMaxAgeDays: 30 }).await()
   const auth = await BrowserAuth.create(ctx[Context.root], ctx.credentials, 30)
   const login = await send(auth.authenticatedUrl(`${origin}/`), 'GET', {})
   const cookie = login.headers['set-cookie']?.[0]?.split(';', 1)[0]

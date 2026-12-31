@@ -50,7 +50,7 @@ export async function apply(ctx: Context, config: ResolvedConfig): Promise<void>
     const sessions = new BrowserSessions(ctx, config, dshHomePath('browser'))
     yield () => sessions.dispose()
     watchWrittenPages(ctx, sessions, config)
-    const mountTools = () => ctx.plugin({
+    const mountTools = () => ctx.use({
       name: 'browser-cdp-tools',
       inject: ['tools', 'systemPrompt'],
       apply(inner) {
@@ -91,7 +91,7 @@ export async function apply(ctx: Context, config: ResolvedConfig): Promise<void>
       updated = updated.then(update).catch((error: unknown) => { ctx.logger.error('browser-cdp: the browser tools could not be updated', error) })
     })
     // Profiles without a web server have nobody to show a page to.
-    const view = ctx.plugin({ name: 'browser-cdp-view', inject: ['webServer'], apply: (inner) => { registerViewRoute(inner, sessions) } })
+    const view = ctx.use({ name: 'browser-cdp-view', inject: ['webServer'], apply: (inner) => { registerViewRoute(inner, sessions) } })
     yield view.dispose
     yield ctx.provide('browserCdp', new BuiltInBrowser(sessions, config))
   }, 'browser-cdp.runtime')

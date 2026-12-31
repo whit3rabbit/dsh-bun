@@ -27,9 +27,9 @@ beforeEach(async () => {
   await mkdir(ws)
   await writeFile(join(ws, 'a.ts'), 'const x = 1\n')
   ctx = new Context()
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(Lsp)
+  await ctx.use(LocalFileSystem, { cwd: root })
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(Lsp)
 })
 
 afterEach(async () => {
@@ -38,7 +38,7 @@ afterEach(async () => {
 })
 
 async function serve(env: Record<string, unknown>): Promise<void> {
-  await ctx.plugin(stdio, { servers: { fake: {
+  await ctx.use(stdio, { servers: { fake: {
     command: process.execPath, args: [fixtureServer], extensionToLanguage: { '.ts': 'typescript' }, shutdownTimeoutMs: 200, killGraceMs: 200,
     env: {
       LSP_FAKE_RECEIVED_MARKER: received,

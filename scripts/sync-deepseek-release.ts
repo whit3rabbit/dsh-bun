@@ -179,20 +179,47 @@ function mergeDesktopPackageJson(): void {
   writeFileSync('apps/desktop/package.json', JSON.stringify(merged, null, 2) + '\n', 'utf8')
 }
 
-function mergeWorkspacePackageJson(file: string): void {
-  const ours = gitShowJson(`:2:${file}`)
-  const theirs = gitShowJson(`:3:${file}`)
-  if (isObjectRecord(ours.exports) && isObjectRecord(theirs.exports)) {
-    const mergedExports: Record<string, unknown> = { ...theirs.exports }
-    for (const [key, theirsVal] of Object.entries(theirs.exports)) {
-      const oursVal = ours.exports[key]
-      if (isObjectRecord(oursVal) && typeof oursVal.bun === 'string' && isObjectRecord(theirsVal)) {
-        mergedExports[key] = { bun: oursVal.bun, ...theirsVal }
-      }
-    }
-    theirs.exports = mergedExports
+/**
+ * Merge one value of a manifest that both sides changed, starting from upstream's version.
+ *
+ * Objects merge by key and arrays by item, so what this fork added or removed since the common ancestor survives. Any
+ * other value that both sides changed takes upstream's version. An item this fork added follows the item that precedes
+ * it in the fork, because the order of `dsh.bundle.patch` decides which layer wins.
+ * @param base - the value in the common ancestor, or undefined.
+ * @param ours - the value in this fork, or undefined.
+ * @param theirs - the value upstream, or undefined.
+ * @returns the merged value, or undefined when the entry is gone.
+ */
+export function mergeManifestValue(base: unknown, ours: unknown, theirs: unknown): unknown {
+  const key = (value: unknown): string => JSON.stringify(value)
+  if (key(ours) === key(base)) return theirs
+  if (key(theirs) === key(base)) return ours
+  if (isObjectRecord(ours) && isObjectRecord(theirs)) {
+    const ancestor = isObjectRecord(base) ? base : {}
+    const entries = [...new Set([...Object.keys(theirs), ...Object.keys(ours)])]
+      .map(name => [name, mergeManifestValue(ancestor[name], ours[name], theirs[name])] as const)
+      .filter(([, value]) => value !== undefined)
+    // Node and Bun use the first condition that matches, so `bun` has to precede `default`.
+    return Object.fromEntries([...entries.filter(([name]) => name === 'bun'), ...entries.filter(([name]) => name !== 'bun')])
   }
-  writeFileSync(file, JSON.stringify(theirs, null, 2) + '\n', 'utf8')
+  if (Array.isArray(ours) && Array.isArray(theirs)) {
+    const before = new Set((Array.isArray(base) ? base : []).map(key))
+    const kept = new Set(ours.map(key))
+    const merged: unknown[] = theirs.filter(item => !before.has(key(item)) || kept.has(key(item)))
+    ours.forEach((item: unknown, at) => {
+      if (before.has(key(item)) || merged.some(other => key(other) === key(item))) return
+      const previous: unknown = ours.slice(0, at).reverse().find(earlier => merged.some(other => key(other) === key(earlier)))
+      if (at === ours.length - 1 || previous === undefined) merged.push(item)
+      else merged.splice(merged.findIndex(other => key(other) === key(previous)) + 1, 0, item)
+    })
+    return merged
+  }
+  return theirs ?? ours
+}
+
+function mergeWorkspacePackageJson(file: string): void {
+  const [base, ours, theirs] = [1, 2, 3].map(stage => gitShowJson(`:${stage}:${file}`))
+  writeFileSync(file, JSON.stringify(mergeManifestValue(base, ours, theirs), null, 2) + '\n', 'utf8')
 }
 
 function resolveBunSource(dir: string, target: unknown): string | null {
@@ -288,13 +315,28 @@ function guardCondition(value: string): string {
   return `${anchor}\${{ ${UPSTREAM_GUARD} && (${condition}) }}`
 }
 
+/** Read the `if` value that starts at line `at`, joining the more deeply indented lines of a folded one. */
+function conditionAt(lines: readonly string[], at: number): { text: string; until: number } {
+  const indent = (line: string | undefined): number => line?.search(/\S/u) ?? -1
+  let until = at + 1
+  while (indent(lines[until]) > indent(lines[at])) until++
+  return { text: lines.slice(at, until).join(' '), until }
+}
+
+/** Reduce an `if` line to its value, without the folding mark that may follow a YAML anchor. */
+function conditionValue(text: string): string {
+  return text.replace(/^ *if:\s*/u, '').replace(/^(&\S+\s+)?>-?\s+/u, '$1').replace(/\s+/gu, ' ')
+}
+
 /**
  * Add the upstream-only guard to every job of an inherited workflow that starts by itself.
  *
  * Taking upstream's version of a conflicted workflow drops the fork's guards, and new workflows never had them.
  * Without a guard, this repository queues jobs for runners and secrets that only upstream has.
+ * @param file - workflow file, rewritten in place.
+ * @returns whether a job received the guard.
  */
-function guardUpstreamWorkflow(file: string): boolean {
+export function guardUpstreamWorkflow(file: string): boolean {
   const lines = readFileSync(file, 'utf8').split('\n')
   const jobsLine = lines.indexOf('jobs:')
   if (jobsLine < 0) return false
@@ -316,14 +358,22 @@ function guardUpstreamWorkflow(file: string): boolean {
     if (at < 0) {
       job.splice(1, 0, `    if: ${UPSTREAM_GUARD}`)
     } else {
-      let until = at + 1
-      while (/^ {6,}\S/u.test(job[until] ?? '')) until++
-      const text = job.slice(at, until).join(' ')
-      if (text.includes('github.repository ==') || /if:\s*\*/u.test(text)) {
+      const { text, until } = conditionAt(job, at)
+      let value = conditionValue(text)
+      // An alias repeats a condition that another job or a step defines. A job's own condition already has its guard.
+      const alias = /^\*(\S+)/u.exec(value)?.[1]
+      if (alias !== undefined) {
+        // `- if:` opens a step; its other keys are indented like the key itself.
+        const named = [...out, ...lines.slice(i)].map(line => line.replace(/^( *)- /u, '$1  '))
+        const defined = named.findIndex(line => new RegExp(`^ *if:\\s*&${alias}\\s`, 'u').test(line))
+        if (defined < 0) throw new Error(`${file}: no \`if\` defines the YAML anchor ${alias}`)
+        const source = conditionAt(named, defined)
+        value = conditionValue(source.text).replace(/^&\S+\s+/u, '')
+      }
+      if (value.includes('github.repository ==')) {
         out.push(...job)
         continue
       }
-      const value = text.replace(/^ {4}if:\s*/u, '').replace(/^>-?\s+/u, '').replace(/\s+/gu, ' ')
       job.splice(at, until - at, `    if: ${guardCondition(value)}`)
     }
     changed = true

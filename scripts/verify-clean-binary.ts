@@ -442,7 +442,7 @@ export function apply(ctx) {
     return [0xff2730d7, 0xffc26f23].every(color => pixels.filter(pixel => pixel === color).length > 1000) || 'colours missing'
   }
   const convert = async (path) => {
-    const { data } = await ctx.officeKit.render(scope, path, 'foreground', signal)
+    const { data } = await ctx.officeKit.render(scope, { path }, 'foreground', signal)
     return Buffer.from(data.subarray(0, 5)).toString() === '%PDF-' || 'no PDF'
   }
   setTimeout(async () => {
@@ -675,7 +675,7 @@ export function apply(ctx) {
       sessionId: 'computer-use', meta: { cwd: ${JSON.stringify(home)} },
       setup: async (agentCtx) => { await ctx.agentPresets.mount(agentCtx, 'standard') },
     })
-    const skill = await ctx.skills.get('computer-use').then(found => found?.content.length > 0, String)
+    const skill = await ctx.skills.get('computer-use', { scope: agent }).then(found => found?.content.length > 0, String)
     const { results } = await ctx.tools.execute({
       agent, signal: AbortSignal.timeout(60000),
       calls: [{ type: 'tool-call', id: 'capabilities', name: 'cua_run_code', arguments: JSON.stringify({

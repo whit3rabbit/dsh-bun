@@ -23,7 +23,7 @@ async function setup() {
   const ctx = new Context()
   contexts.push(ctx)
   ctx.provide('browserCdp', browser as never)
-  const fiber = ctx.plugin(BrowserUiController)
+  const fiber = ctx.use(BrowserUiController)
   await fiber
   const change = (view: BrowserView): void => {
     state.view = view

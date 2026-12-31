@@ -68,12 +68,12 @@ describe('LocalSubprocessRuntime', () => {
     const userInfo = vi.spyOn(os, 'userInfo').mockImplementation(() => ({
       uid: 1, gid: 1, username: 'terminal-user', homedir: '/home/terminal-user', shell: loginShell,
     }))
-    let fiber: Awaited<ReturnType<Context['plugin']>> | undefined
+    let fiber: Awaited<ReturnType<Context['use']>> | undefined
     let restorePlatform: (() => void) | undefined
     try {
       syncBuiltinESMExports()
       const ctx = new Context()
-      fiber = await ctx.plugin(LocalSubprocessRuntime)
+      fiber = await ctx.use(LocalSubprocessRuntime)
       const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
       restorePlatform = () => { platform.mockRestore() }
       vi.stubEnv('SHELL', '/environment/shell')
@@ -119,7 +119,7 @@ describe('LocalSubprocessRuntime', () => {
     const prior = vi.fn()
     process.on('exit', prior)
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     try {
       const listeners = process.listeners('exit')
       const finalizer = listeners.find(candidate => !baseline.has(candidate) && candidate !== prior)
@@ -134,7 +134,7 @@ describe('LocalSubprocessRuntime', () => {
   it('keeps the host-exit finalizer active until normal disposal reaches quiescence', async () => {
     const before = new Set(process.listeners('exit'))
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const listener = process.listeners('exit').find(candidate => !before.has(candidate))
     expect(listener).toBeTypeOf('function')
 
@@ -177,7 +177,7 @@ describe('LocalSubprocessRuntime', () => {
     const ctx = new Context()
     const disposalErrors: unknown[] = []
     ctx.logger.error = ((error: unknown) => { disposalErrors.push(error) }) as typeof ctx.logger.error
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const listener = process.listeners('exit').find(candidate => !before.has(candidate))
     const rangeFailure = new Error('managed range became unreadable')
     const terminate = vi.fn()
@@ -214,7 +214,7 @@ describe('LocalSubprocessRuntime', () => {
   it('contains each host-exit termination failure and continues with the other targets', async () => {
     const before = new Set(process.listeners('exit'))
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const listener = process.listeners('exit').find(candidate => !before.has(candidate))
     expect(listener).toBeTypeOf('function')
     const ordinaryFailure = vi.fn(() => { throw new Error('ordinary failed') })
@@ -243,7 +243,7 @@ describe('LocalSubprocessRuntime', () => {
 
   it('resolves absolute and PATH executables and honors lookup cancellation', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     expect(await ctx.subprocess.resolveExecutable(process.execPath)).toBe(process.execPath)
     expect(await ctx.subprocess.resolveExecutable(basename(process.execPath), {
       PATH: dirname(process.execPath),
@@ -269,7 +269,7 @@ describe('LocalSubprocessRuntime', () => {
 
   it('builds Windows executable candidates with case-insensitive overrides', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const service = ctx.subprocess as LocalSubprocessRuntime
     const candidates = (service as unknown as {
       executableCandidates(command: string, env: NodeJS.ProcessEnv): string[]
@@ -296,7 +296,7 @@ describe('LocalSubprocessRuntime', () => {
 
   it('validates terminal allocation inputs before allocating a PTY', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const base: SubprocessTerminalSpawnSpec = {
       argv: ['bash'], cwd: process.cwd(), rows: 24, cols: 80, terminalType: 'dumb', graceMs: 10,
     }
@@ -308,7 +308,7 @@ describe('LocalSubprocessRuntime', () => {
 
   it('terminates and joins an owned terminal during disposal', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const terminate = vi.fn(async () => {})
     const terminal: SubprocessTerminalHandle = {
       pid: 1,
@@ -331,7 +331,7 @@ describe('LocalSubprocessRuntime', () => {
   it('waits for every terminal cleanup and aggregates teardown failures', async () => {
     const before = new Set(process.listeners('exit'))
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const listener = process.listeners('exit').find(candidate => !before.has(candidate))
     expect(listener).toBeTypeOf('function')
     const service = ctx.subprocess
@@ -389,7 +389,7 @@ describe('LocalSubprocessRuntime', () => {
     const failure = new Error('single cleanup failure')
     const disposalErrors: unknown[] = []
     ctx.logger.error = ((error: unknown) => { disposalErrors.push(error) }) as typeof ctx.logger.error
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const listener = process.listeners('exit').find(candidate => !before.has(candidate))
     expect(listener).toBeTypeOf('function')
     const service = ctx.subprocess
@@ -418,7 +418,7 @@ describe('LocalSubprocessRuntime', () => {
   it('force-terminates and retains failed disposal targets for host exit', async () => {
     const before = new Set(process.listeners('exit'))
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const listener = process.listeners('exit').find(candidate => !before.has(candidate))
     expect(listener).toBeTypeOf('function')
     const failure = new Error('cleanup failed')
@@ -476,7 +476,7 @@ describe('LocalSubprocessRuntime', () => {
     try {
       const { default: IsolatedLocalSubprocessRuntime } = await import('../src/index.ts')
       const ctx = new Context()
-      const fiber = await ctx.plugin(IsolatedLocalSubprocessRuntime)
+      const fiber = await ctx.use(IsolatedLocalSubprocessRuntime)
       const service = ctx.subprocess as InstanceType<typeof IsolatedLocalSubprocessRuntime>
       const handle = await ctx.subprocess.spawnTerminal({
         argv: ['shell'], cwd: process.cwd(), rows: 24, cols: 80, terminalType: 'dumb', graceMs: 1,
@@ -509,7 +509,7 @@ describe('LocalSubprocessRuntime', () => {
     try {
       const { default: IsolatedLocalSubprocessRuntime } = await import('../src/index.ts')
       const ctx = new Context()
-      const fiber = await ctx.plugin(IsolatedLocalSubprocessRuntime)
+      const fiber = await ctx.use(IsolatedLocalSubprocessRuntime)
       await expect(ctx.subprocess.spawnTerminal({
         argv: ['shell'], cwd: process.cwd(), rows: 24, cols: 80, terminalType: 'dumb', graceMs: 1,
       })).rejects.toMatchObject({ name: 'SubprocessError', code: 'SUBPROCESS_PTY_UNAVAILABLE', cause: loadFailure })
@@ -559,7 +559,7 @@ describe('LocalSubprocessRuntime', () => {
     try {
       const { default: IsolatedLocalSubprocessRuntime } = await import('../src/index.ts')
       const ctx = new Context()
-      fiber = await ctx.plugin(IsolatedLocalSubprocessRuntime)
+      fiber = await ctx.use(IsolatedLocalSubprocessRuntime)
       const runtime = ctx.subprocess as InstanceType<typeof IsolatedLocalSubprocessRuntime>
       runtime.terminalInspector = inspector
       const spawn = async (platform: NodeJS.Platform): Promise<SubprocessTerminalHandle> => {
@@ -660,7 +660,7 @@ describe('LocalSubprocessRuntime', () => {
     try {
       const { default: IsolatedLocalSubprocessRuntime } = await import('../src/index.ts')
       const ctx = new Context()
-      fiber = await ctx.plugin(IsolatedLocalSubprocessRuntime)
+      fiber = await ctx.use(IsolatedLocalSubprocessRuntime)
       const runtime = ctx.subprocess as InstanceType<typeof IsolatedLocalSubprocessRuntime>
       runtime.internals = { platform: 'linux' }
       runtime.terminalInspector = inspector
@@ -767,7 +767,7 @@ describe('LocalSubprocessRuntime', () => {
       const { default: IsolatedLocalSubprocessRuntime } = await import('../src/index.ts')
       const ctx = new Context()
       vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-      fiber = await ctx.plugin(IsolatedLocalSubprocessRuntime)
+      fiber = await ctx.use(IsolatedLocalSubprocessRuntime)
       const runtime = ctx.subprocess as InstanceType<typeof IsolatedLocalSubprocessRuntime>
       runtime.internals = { platform: 'linux' }
       runtime.terminalInspector = {
@@ -844,7 +844,7 @@ describe('LocalSubprocessRuntime', () => {
     try {
       const { default: IsolatedLocalSubprocessRuntime } = await import('../src/index.ts')
       const ctx = new Context()
-      fiber = await ctx.plugin(IsolatedLocalSubprocessRuntime)
+      fiber = await ctx.use(IsolatedLocalSubprocessRuntime)
       const runtime = ctx.subprocess as InstanceType<typeof IsolatedLocalSubprocessRuntime>
       runtime.internals = { platform: 'linux' }
       runtime.terminalInspector = inspector
@@ -882,7 +882,7 @@ describe('LocalSubprocessRuntime', () => {
       const ctx = new Context()
       const disposalErrors: unknown[] = []
       ctx.logger.error = ((error: unknown) => { disposalErrors.push(error) }) as typeof ctx.logger.error
-      const fiber = await ctx.plugin(IsolatedLocalSubprocessRuntime)
+      const fiber = await ctx.use(IsolatedLocalSubprocessRuntime)
       const alive = new Set([124])
       // Pins the containment choice: with the host's native scope a mocked PTY
       // exit races the scope bootstrap.
@@ -919,7 +919,7 @@ describe('LocalSubprocessRuntime', () => {
 
   it('registers as ctx.subprocess and spawns managed handles', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const handle = ctx.subprocess.spawn(spec('echo managed'))
     expect(handle).not.toHaveProperty('pid')
     const result = await handle.done
@@ -933,7 +933,7 @@ describe('LocalSubprocessRuntime', () => {
     rmSync(removedDir, { recursive: true, force: true })
     const ctx = new Context()
     const logged = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const runtime = ctx.subprocess as LocalSubprocessRuntime
     runtime.internals = { spillDir: removedDir }
     try {
@@ -960,7 +960,7 @@ describe('LocalSubprocessRuntime', () => {
   it('warns once when ordinary spawns use the weaker macOS fallback', async () => {
     const ctx = new Context()
     const warning = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const runtime = ctx.subprocess as LocalSubprocessRuntime
     runtime.internals = { platform: 'darwin' }
     try {
@@ -987,7 +987,7 @@ describe('LocalSubprocessRuntime', () => {
     ] as const) {
       const ctx = new Context()
       const warning = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-      const fiber = await ctx.plugin(LocalSubprocessRuntime)
+      const fiber = await ctx.use(LocalSubprocessRuntime)
       const runtime = ctx.subprocess as unknown as {
         warnFallback(platform: NodeJS.Platform, kind: 'ordinary' | 'terminal', selectedReason?: string): void
       }
@@ -1069,7 +1069,7 @@ describe('LocalSubprocessRuntime', () => {
       const { default: IsolatedLocalSubprocessRuntime } = await import('../src/index.ts')
       const linuxContext = new Context()
       const warn = vi.spyOn(linuxContext.logger, 'warn').mockImplementation(() => {})
-      const linuxFiber = await linuxContext.plugin(IsolatedLocalSubprocessRuntime)
+      const linuxFiber = await linuxContext.use(IsolatedLocalSubprocessRuntime)
       fibers.push(linuxFiber)
       const linuxRuntime = linuxContext.subprocess as InstanceType<typeof IsolatedLocalSubprocessRuntime>
       linuxRuntime.internals = { platform: 'linux' }
@@ -1091,7 +1091,7 @@ describe('LocalSubprocessRuntime', () => {
       expect(warn).toHaveBeenCalledOnce()
 
       const windowsContext = new Context()
-      const windowsFiber = await windowsContext.plugin(IsolatedLocalSubprocessRuntime)
+      const windowsFiber = await windowsContext.use(IsolatedLocalSubprocessRuntime)
       fibers.push(windowsFiber)
       const windowsRuntime = windowsContext.subprocess as InstanceType<typeof IsolatedLocalSubprocessRuntime>
       windowsRuntime.internals = { platform: 'win32' }
@@ -1168,7 +1168,7 @@ describe('LocalSubprocessRuntime', () => {
       const ctx = new Context()
       vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
       const debug = vi.spyOn(ctx.logger, 'debug').mockImplementation(() => {})
-      fiber = await ctx.plugin(IsolatedLocalSubprocessRuntime)
+      fiber = await ctx.use(IsolatedLocalSubprocessRuntime)
       const runtime = ctx.subprocess as InstanceType<typeof IsolatedLocalSubprocessRuntime>
       runtime.internals = { platform: 'linux' }
       const settle = () => new Promise(resolve => setImmediate(resolve))
@@ -1235,7 +1235,7 @@ describe('LocalSubprocessRuntime', () => {
       const { default: IsolatedLocalSubprocessRuntime } = await import('../src/index.ts')
       const linuxContext = new Context()
       vi.spyOn(linuxContext.logger, 'warn').mockImplementation(() => {})
-      const linuxFiber = await linuxContext.plugin(IsolatedLocalSubprocessRuntime)
+      const linuxFiber = await linuxContext.use(IsolatedLocalSubprocessRuntime)
       fibers.push(linuxFiber)
       const linuxRuntime = linuxContext.subprocess as InstanceType<typeof IsolatedLocalSubprocessRuntime>
       linuxRuntime.internals = { platform: 'linux' }
@@ -1252,7 +1252,7 @@ describe('LocalSubprocessRuntime', () => {
 
       const windowsContext = new Context()
       vi.spyOn(windowsContext.logger, 'warn').mockImplementation(() => {})
-      const windowsFiber = await windowsContext.plugin(IsolatedLocalSubprocessRuntime)
+      const windowsFiber = await windowsContext.use(IsolatedLocalSubprocessRuntime)
       fibers.push(windowsFiber)
       const windowsRuntime = windowsContext.subprocess as InstanceType<typeof IsolatedLocalSubprocessRuntime>
       windowsRuntime.internals = { platform: 'win32' }
@@ -1275,7 +1275,7 @@ describe('LocalSubprocessRuntime', () => {
 
   it('disposal kills still-running processes and awaits their exit', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const handle = ctx.subprocess.spawn(spec('sleep 60'))
     await fiber.dispose()
     const outcome = await handle.done
@@ -1285,7 +1285,7 @@ describe('LocalSubprocessRuntime', () => {
 
   it('a settled process leaves the live set (disposal does not re-kill it)', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const handle = ctx.subprocess.spawn(spec('true'))
     const outcome = await handle.done
     expect(outcome.exitCode).toBe(0)
@@ -1321,7 +1321,7 @@ describe('LocalSubprocessRuntime', () => {
     try {
       const { default: IsolatedLocalSubprocessRuntime } = await import('../src/index.ts')
       const ctx = new Context()
-      fiber = await ctx.plugin(IsolatedLocalSubprocessRuntime)
+      fiber = await ctx.use(IsolatedLocalSubprocessRuntime)
       const runtime = ctx.subprocess as InstanceType<typeof IsolatedLocalSubprocessRuntime>
       runtime.internals = { platform: 'darwin' }
       const spawned = runtime.spawn(spec('true', {
@@ -1354,7 +1354,7 @@ describe('LocalSubprocessRuntime', () => {
 
   it('disposal tolerates a handle whose spawn already failed', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     const handle = ctx.subprocess.spawn(spec('true', { cwd: '/nonexistent-dir-dsh-subprocess-test' }))
     await expect(handle.done).rejects.toThrow()
     await fiber.dispose()
@@ -1362,7 +1362,7 @@ describe('LocalSubprocessRuntime', () => {
 
   it('disposal contains a spawn-failure rejection that races teardown', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     // Dispose before the rejection continuation removes the handle from the
     // live set, so teardown itself must swallow the rejected done. Two
     // settlements are valid and the winner is a race: a bootstrap that
@@ -1388,8 +1388,8 @@ describe('LocalSubprocessRuntime', () => {
 
   it('loading a second implementation throws (one processes service per context — cordis standard)', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     class SecondManager extends LocalSubprocessRuntime {}
-    await expect(ctx.plugin(SecondManager)).rejects.toThrow(/service "subprocess" has been registered/)
+    await expect(ctx.use(SecondManager)).rejects.toThrow(/service "subprocess" has been registered/)
   })
 })

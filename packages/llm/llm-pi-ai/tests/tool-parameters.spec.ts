@@ -22,8 +22,8 @@ async function harness(baseURL: string): Promise<Context> {
   vi.stubEnv('PI_TOOL_PARAMETERS_KEY', 'fixture-key')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(PiAi, { providers: {
+  await ctx.use(LlmRuntime)
+  await ctx.use(PiAi, { providers: {
     gateway: { apiKeyEnv: 'PI_TOOL_PARAMETERS_KEY', api: 'openai-completions', baseURL, models: [{ id: 'm' }] },
     moonshotai: { apiKeyEnv: 'PI_TOOL_PARAMETERS_KEY', baseURL },
   } })

@@ -8,7 +8,6 @@ import standardPatchYml from '../../../../packages/bundle/web-app/presets/standa
 import chatPatchYml from '../../../../packages/bundle/web-app/presets/chat.patch.yml' with { type: 'text' }
 import ptcPatchYml from '../../../../packages/bundle/web-app/presets/ptc.patch.yml' with { type: 'text' }
 import minimalPatchYml from '../../../../packages/bundle/web-app/presets/minimal.patch.yml' with { type: 'text' }
-import cordisPatchYml from '../../../../packages/bundle/web-app/presets/cordis.patch.yml' with { type: 'text' }
 import baseManifest from '../../../../packages/bundle/base/package.json' with { type: 'json' }
 import webAppManifest from '../../../../packages/bundle/web-app/package.json' with { type: 'json' }
 import headlessManifest from '../../../../packages/bundle/headless/package.json' with { type: 'json' }
@@ -57,11 +56,10 @@ export const BUILTIN_BUNDLES: Record<string, BuiltinBundleDef> = {
           patch: [
             './cordis.patch.yml',
             './cua.patch.yml',
-            './presets/standard.patch.yml',
-            './presets/chat.patch.yml',
             './presets/ptc.patch.yml',
+            './presets/chat.patch.yml',
+            './presets/standard.patch.yml',
             './presets/minimal.patch.yml',
-            './presets/cordis.patch.yml',
             './cordis.bun.patch.yml',
             './cordis.privacy.patch.yml',
           ],
@@ -71,11 +69,10 @@ export const BUILTIN_BUNDLES: Record<string, BuiltinBundleDef> = {
     patches: [
       { file: 'packages/bundle/web-app/cordis.patch.yml', content: webAppPatchYml },
       { file: 'packages/bundle/web-app/cua.patch.yml', content: webAppCuaPatchYml },
-      { file: 'packages/bundle/web-app/presets/standard.patch.yml', content: standardPatchYml },
-      { file: 'packages/bundle/web-app/presets/chat.patch.yml', content: chatPatchYml },
       { file: 'packages/bundle/web-app/presets/ptc.patch.yml', content: ptcPatchYml },
+      { file: 'packages/bundle/web-app/presets/chat.patch.yml', content: chatPatchYml },
+      { file: 'packages/bundle/web-app/presets/standard.patch.yml', content: standardPatchYml },
       { file: 'packages/bundle/web-app/presets/minimal.patch.yml', content: minimalPatchYml },
-      { file: 'packages/bundle/web-app/presets/cordis.patch.yml', content: cordisPatchYml },
       { file: 'packages/bundle/web-app/cordis.bun.patch.yml', content: webAppBunPatchYml },
       { file: 'packages/bundle/web-app/cordis.privacy.patch.yml', content: webAppPrivacyPatchYml },
     ],

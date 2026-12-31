@@ -419,8 +419,8 @@ describe('plugin', () => {
     respond(result('https://a.test/', 'A') + result('https://b.test/', 'B'))
     const ctx = new Context()
     try {
-      await ctx.plugin(WebService, { searchProvider: 'duckduckgo' }).await()
-      const fiber = ctx.plugin(plugin, {})
+      await ctx.use(WebService, { searchProvider: 'duckduckgo' }).await()
+      const fiber = ctx.use(plugin, {})
       await fiber.await()
       expect(ctx.web.listProviders().search.map(provider => provider.id)).toEqual([...SERVICES])
       expect(await ctx.web.search({ query: 'q', maxResults: 1 })).toEqual({ sources: [{ url: 'https://a.test/', title: 'A' }], truncated: true })
@@ -439,8 +439,8 @@ describe('plugin', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string | URL) => { asked.push(new URL(url).host); return new Response('', { status: 500 }) }))
     const ctx = new Context()
     try {
-      await ctx.plugin(WebService, { searchProvider: 'searxng' }).await()
-      await ctx.plugin(plugin, { searxngBaseURL: 'http://127.0.0.1:8888' }).await()
+      await ctx.use(WebService, { searchProvider: 'searxng' }).await()
+      await ctx.use(plugin, { searxngBaseURL: 'http://127.0.0.1:8888' }).await()
       expect(ctx.web.listProviders().search.map(provider => provider.id)).toEqual([...SERVICES, 'searxng'])
       await expect(ctx.web.search({ query: 'q' })).rejects.toThrow('SearXNG answered HTTP 500')
       expect(asked).toEqual(['127.0.0.1:8888'])

@@ -23,7 +23,7 @@
 | 范围 | 禁用、移除或修改的内容 |
 | --- | --- |
 | 遥测与上传 | 禁用 `otel`、`session-telemetry-otel`、`desktop-product-telemetry`、`product-analytics`、`session-log-deepseek`、`plugin-package-inventory-deepseek`、`deepseek-llm-api-extensions` 和 `remote-config`。消息反馈仅保留在本地设备。 |
-| DeepSeek 账户与默认模型 | 禁用 `deepseek-account`、`deepseek-auth`、`llm-deepseek`、`llm-deepseek-account`、`ui-settings-account`、`ui-account-notifications`、`deepseek-chat-import`、`web-search-deepseek` 和 `web-deepseek-api`。清空 `agent-default-model`，并用厂商中立的**设置 > 模型**页面替换官方页面。 |
+| DeepSeek 账户与默认模型 | 禁用 `deepseek-account`、`deepseek-auth`、`llm-deepseek`、`llm-deepseek-account`、`ui-settings-account`、`ui-account-notifications`、`deepseek-account-notifications`、`deepseek-chat-import`、`web-search-deepseek` 和 `web-deepseek-api`。清空 `agent-default-model`，并用厂商中立的**设置 > 模型**页面替换官方页面。 |
 | 注册表、镜像与目录 | 禁用 `plugin-recommendations`、`upstream-skills`、`ui-plugin-manager` 注册表探测、npm 备用镜像（`registry.npmmirror.com`）和 npm 文件 CDN（`jsdelivr`、`unpkg`、`npmmirror`）。在默认目录中隐藏 17 个 DeepSeek 及中国区托管提供商（用户自行配置的仍会显示）。 |
 | 可选插件包 | 将可选连接器、IM 集成、侧边栏浏览器及会发起外发请求的实验性插件包移至按需安装，并从打包产物中排除（仍可通过后续补丁层重新启用或手动安装）。 |
 | 桌面页面策略（CSP） | 在 Tauri 桌面应用中，页面仅允许从自身和环回地址加载脚本、样式、图片、字体、框架和数据，防止模型回复中的远程图片泄露你的 IP 或通过提示词注入外传内容。详见[桌面应用](PRIVACY.md#desktop-app)。 |

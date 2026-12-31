@@ -34,7 +34,7 @@ Open **Plugins** in the Web sidebar and switch on **Custom plugin indexes** unde
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-The static `cordis.patch.yml` inserts the `plugin-market` service row, disabled without a profile like `plugin-manager`, and the `ui-plugin-market` browser row. The Creator preset keeps its `tool-plugin-market` row; that plugin registers `plugin_market` only while `pluginMarket` is mounted, so the row neither waits nor shows the tool without this bundle. The Plugins page shows its tabs only when a `plugins.tab` entry exists, so it needs no knowledge of this bundle. `cordis.privacy.patch.yml` turns off the npm file CDNs an entry's page would otherwise read. The standalone executable embeds this bundle, so it can be switched on without a download.
+The static `cordis.patch.yml` inserts the `plugin-market` service row, disabled without a profile like `plugin-manager`, and the `ui-plugin-market` browser row. Agent Mode keeps its `tool-plugin-market` row; that plugin registers `plugin_market` only while `pluginMarket` is mounted, so the row neither waits nor shows the tool without this bundle. The Plugins page shows its tabs only when a `plugins.tab` entry exists, so it needs no knowledge of this bundle. `cordis.privacy.patch.yml` turns off the npm file CDNs an entry's page would otherwise read. The standalone executable embeds this bundle, so it can be switched on without a download.
 
 </details>
 
@@ -43,11 +43,11 @@ The static `cordis.patch.yml` inserts the `plugin-market` service row, disabled 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the `pluginMarket` service: with the bundle switched on, the Creator preset gains the read-only `plugin_market` tool documented in [`dsh-plugin-market`](../../boot/plugin-market/README.md#model-experience).
+Indirectly, through the `pluginMarket` service: with the bundle switched on, Agent Mode gains the read-only `plugin_market` tool documented in [`dsh-plugin-market`](../../boot/plugin-market/README.md#model-experience).
 
 #### KV Cache effect
 
-Switching the bundle on or off adds or removes one tool schema in Creator sessions, which changes the cached request prefix of later requests.
+Switching the bundle on or off adds or removes the `plugin_market` binding in Agent Mode, which changes the cached request prefix of later requests.
 
 ## Known Limitations and Deferred Work
 

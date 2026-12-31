@@ -275,7 +275,7 @@ export function apply(ctx: Context, config: Config): void {
   const appRootUrl = (): string => publicUrl ?? ctx.webServer.getOrigin()
   ctx.provide('webApp', { getAdvertisedUrl: appRootUrl } satisfies WebApp)
   const contentSecurityPolicy = config.contentSecurityPolicy ?? undefined
-  ctx.plugin(FrontendStatic, {
+  ctx.use(FrontendStatic, {
     distIndex: internals.resolveDistIndex(),
     ...(contentSecurityPolicy === undefined ? {} : { contentSecurityPolicy }),
   })

@@ -9,6 +9,7 @@ import { statSync } from 'node:fs'
 import { deniedReadPaths, workspaceWritableRoots } from '@deepseek-ai/dsh-sandbox'
 import type { RunnerFailureRule, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import { homeDirectories, trustedExecutable } from '@deepseek-ai/dsh-trusted-path'
+import { temporaryRuntimeMount } from './runtime.ts'
 
 /**
  * Find the Bubblewrap executable without the `PATH` entries that the contents of an untrusted directory can fill. A
@@ -52,11 +53,21 @@ export const BWRAP_DENIAL_SIGNATURES: readonly string[] = ['read-only file syste
 export const BWRAP_RUNNER_FAILURE_RULES: readonly RunnerFailureRule[] = [{ fatalSignatures: ['bwrap: '] }]
 
 /**
+ * Locate this module for {@link temporaryRuntimeMount}. It has no file on disk inside the standalone Bun executable, whose
+ * helpers sit beside the executable instead.
+ */
+function moduleFile(): string {
+  const { Bun: bun } = globalThis as { Bun?: { isStandaloneExecutable?: boolean } }
+  return bun?.isStandaloneExecutable === true ? process.execPath : import.meta.filename
+}
+
+/**
  * Build the Bubblewrap profile arguments for one policy: a read-only host root, a fresh `/dev`, and
  * `/proc` from a private PID namespace, with the sandbox ending when its parent exits. `network: 'none'`
- * isolates the network namespace (`--unshare-net`). `workspace-write` adds an ephemeral `/tmp` and a
- * writable bind for each canonical workspace-owned root. Existing `denyReadPaths` entries are hidden
- * behind a read-only empty tmpfs (directories) or `/dev/null` (files); missing entries are skipped.
+ * isolates the network namespace (`--unshare-net`). `workspace-write` adds an ephemeral `/tmp`, a read-only
+ * bind for a packaged runtime hidden by it, and a writable bind for each canonical workspace-owned root, in
+ * that order so a workspace inside the runtime directory stays writable. Existing `denyReadPaths` entries are
+ * hidden behind a read-only empty tmpfs (directories) or `/dev/null` (files); missing entries are skipped.
  * @param policy - policy to express as Bubblewrap mounts and namespaces.
  * @returns profile arguments before the trailing `--` separator and command argv.
  * @throws {SandboxInvalidRootError} A `workspace-write` extra root cannot be
@@ -67,6 +78,7 @@ export function bwrapProfileArgs(policy: SandboxPolicy): string[] {
   if (policy.network === 'none') args.push('--unshare-net')
   if (policy.mode === 'workspace-write') {
     args.push('--tmpfs', '/tmp')
+    args.push(...temporaryRuntimeMount(process.execPath, moduleFile()))
     for (const root of workspaceWritableRoots(policy)) args.push('--bind', root, root)
   }
   for (const path of deniedReadPaths(policy)) {

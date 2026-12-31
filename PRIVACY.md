@@ -72,7 +72,7 @@ Added row:
 
 ### `packages/bundle/web-app/cordis.privacy.patch.yml`
 
-Disabled rows (9):
+Disabled rows (10):
 
 | Plugin ID | What disabling it stops |
 | --- | --- |
@@ -80,6 +80,7 @@ Disabled rows (9):
 | `product-analytics` | Product analytics event tracking |
 | `ui-settings-account` | DeepSeek login/account UI and the `trtgsjkv6r.feishu.cn` contact link (launcher falls back to the plain Settings button) |
 | `ui-account-notifications` | Account notification polling (`harness.deepseek.com`) |
+| `deepseek-account-notifications` | The Host service behind that polling, which also reports clicks on notifications (new in 0.4.1-alpha.1) |
 | `deepseek-chat-import` | DeepSeek chat import integration |
 | `ui-settings-session-log` | Session-log upload settings UI |
 | `plugin-recommendations` | Backend plugin recommendation fetching |

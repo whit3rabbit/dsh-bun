@@ -22,8 +22,8 @@ async function harness(provider: string, profile: PiAiProviderProfile): Promise<
   }
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(PiAi, { providers: { [provider]: profile } })
+  await ctx.use(LlmRuntime)
+  await ctx.use(PiAi, { providers: { [provider]: profile } })
   return ctx
 }
 

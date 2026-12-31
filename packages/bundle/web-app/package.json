@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-web-app",
   "description": "The dsh browser-surface bundle: the web patch layer over dsh-base plus the runtime glue plugin (frontend dist serving, bash runtime variables, URL line)",
-  "version": "0.4.0-rc.1",
+  "version": "0.4.1-alpha.1",
   "publishConfig": {
     "access": "public"
   },
@@ -41,11 +41,10 @@
     "cordis.patch.yml",
     "cordis.bun.patch.yml",
     "cua.patch.yml",
-    "presets/standard.patch.yml",
-    "presets/chat.patch.yml",
     "presets/ptc.patch.yml",
+    "presets/chat.patch.yml",
+    "presets/standard.patch.yml",
     "presets/minimal.patch.yml",
-    "presets/cordis.patch.yml",
     "cordis.privacy.patch.yml",
     "lib/public-url-*.js",
     "lib/types/**/*.d.ts",
@@ -59,11 +58,10 @@
       "patch": [
         "./cordis.patch.yml",
         "./cua.patch.yml",
-        "./presets/standard.patch.yml",
-        "./presets/chat.patch.yml",
         "./presets/ptc.patch.yml",
+        "./presets/chat.patch.yml",
+        "./presets/standard.patch.yml",
         "./presets/minimal.patch.yml",
-        "./presets/cordis.patch.yml",
         "./cordis.bun.patch.yml",
         "./cordis.privacy.patch.yml"
       ]
@@ -142,7 +140,6 @@
     "@deepseek-ai/dsh-client-ui-settings-endpoints": "workspace:*",
     "@deepseek-ai/dsh-client-ui-settings-general": "workspace:*",
     "@deepseek-ai/dsh-client-ui-settings-models": "workspace:*",
-    "@deepseek-ai/dsh-client-ui-settings-plugin-registry": "workspace:*",
     "@deepseek-ai/dsh-client-ui-settings-session-log": "workspace:*",
     "@deepseek-ai/dsh-client-ui-settings-shell": "workspace:*",
     "@deepseek-ai/dsh-client-ui-settings-subagent": "workspace:*",
@@ -218,6 +215,7 @@
     "@deepseek-ai/dsh-tool-present": "workspace:*",
     "@deepseek-ai/dsh-tool-pwsh": "workspace:*",
     "@deepseek-ai/dsh-tool-pwsh-persistent": "workspace:*",
+    "@deepseek-ai/dsh-tool-cua": "workspace:*",
     "@deepseek-ai/dsh-tool-schedule": "workspace:*",
     "@deepseek-ai/dsh-tool-session-control": "workspace:*",
     "@deepseek-ai/dsh-tool-skill": "workspace:*",
@@ -246,7 +244,9 @@
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
     "@deepseek-ai/dsh-client-ui-dockkit": "workspace:*",
+    "@deepseek-ai/dsh-deepseek-account-notifications": "workspace:*",
     "@deepseek-ai/dsh-deepseek-chat-import": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-settings-plugin-registry": "workspace:*",
     "@deepseek-ai/dsh-trusted-path": "workspace:*"
   },
   "optionalDependencies": {
@@ -264,6 +264,8 @@
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*",
+    "@deepseek-ai/dsh-api-gateway": "workspace:*",
+    "@deepseek-ai/dsh-api-remote-access": "workspace:*",
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-fs": "workspace:*",
     "@deepseek-ai/dsh-fs-local": "workspace:*",
@@ -278,6 +280,7 @@
     "@deepseek-ai/dsh-system-prompt": "workspace:*",
     "@deepseek-ai/dsh-tool-testkit": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
+    "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/dsh-typert-registry": "workspace:*",
     "@deepseek-ai/libreoffice-kit": "0.2.5",
     "@deepseek-ai/dsh-otel": "workspace:*"
