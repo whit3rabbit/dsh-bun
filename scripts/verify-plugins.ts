@@ -69,7 +69,7 @@ try {
   process.stdout.write('[1/12] Testing @deepseek-ai/dsh-host-webserver... ')
   const ver = readPkgVersion('packages/host/webserver')
   const ctx = new Context()
-  await ctx.plugin(webserver.default, { host: '127.0.0.1', port: 0 })
+  await ctx.use(webserver.default, { host: '127.0.0.1', port: 0 })
   const port = ctx.webServer?.port
   if (!port) throw new Error('WebServer failed to bind an ephemeral port')
   const res = await fetch(`http://127.0.0.1:${port}/`)

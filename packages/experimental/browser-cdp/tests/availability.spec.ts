@@ -10,7 +10,7 @@ it('offers the tools only while a browser can be started', async () => {
   const { ctx } = await mountTools()
   const changed = (field: string) => { ctx.emit('loader/volatile-update', [[field]]) }
   const guidance = () => ctx.systemPrompt.assemble().then(({ sections }) => sections.some(({ name }) => name === 'browser-use:browser-cdp'))
-  const provider = ctx.plugin(Provider, {})
+  const provider = ctx.use(Provider, {})
   await provider
   expect(ctx.tools.getAll()).toEqual([])
   expect(await guidance()).toBe(false)
@@ -37,6 +37,6 @@ it('offers the tools only while a browser can be started', async () => {
 it.each([{ executablePath: '/no-browser' }, { cdpEndpoint: 'http://127.0.0.1:9' }])('keeps the tools for a browser the settings name: %j', async (config) => {
   vi.mocked(findBrowser).mockRejectedValue(new Error('not usable'))
   const { ctx } = await mountTools()
-  await ctx.plugin(Provider, config)
+  await ctx.use(Provider, config)
   expect(ctx.tools.getAll()).toHaveLength(14)
 })

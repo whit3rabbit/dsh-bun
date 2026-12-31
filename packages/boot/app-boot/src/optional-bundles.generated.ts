@@ -45,8 +45,7 @@ export const EMBEDDED_OPTIONAL_BUNDLES: Record<string, {
   },
   "@deepseek-ai/dsh-experimental-session-search": {
     "bundle": {
-      "patch": "./cordis.patch.yml",
-      "listedByDefault": false
+      "patch": "./cordis.patch.yml"
     },
     "patches": [
       {
@@ -335,26 +334,26 @@ export const EMBEDDED_OPTIONAL_BUNDLES: Record<string, {
     ],
     "meta": {
       "title": {
-        "en": "Auto authorization review",
-        "de": "Automatische Autorisierungsüberprüfung",
-        "es": "Revisión de autorización automática",
-        "fr": "Examen des autorisations automatiques",
-        "ja": "自動認可レビュー",
-        "pt": "Revisão de autorização automática",
-        "ru": "Автопроверка разрешений",
-        "zh": "自动授权审查"
+        "en": "Auto permission mode",
+        "de": "Automatischer Berechtigungsmodus",
+        "es": "Modo de permisos automático",
+        "fr": "Mode d’autorisation automatique",
+        "ja": "自動権限モード",
+        "pt": "Modo de permissão automático",
+        "ru": "Автоматический режим разрешений",
+        "zh": "自动权限模式"
       },
       "description": {
-        "en": "Adds an Auto review access mode: before each tool call, a model checks it against what you asked for, runs allowed calls at once, and holds denied calls for your approval.",
-        "de": "Fügt den Zugriffsmodus „Auto review“ hinzu: Vor jedem Tool-Aufruf prüft ein Modell den Aufruf anhand Ihrer Anforderung; zugelassene Aufrufe laufen sofort, abgelehnte Aufrufe warten auf Ihre Genehmigung.",
-        "es": "Añade el modo de acceso “Auto review”: antes de cada llamada a una herramienta, un modelo comprueba la llamada frente a lo que usted pidió; las llamadas permitidas se ejecutan de inmediato y las denegadas esperan su aprobación.",
-        "fr": "Ajoute le mode d'accès « Auto review » : avant chaque appel d'outil, un modèle vérifie l'appel par rapport à ce que vous avez demandé ; les appels autorisés s'exécutent immédiatement et les appels refusés attendent votre approbation.",
-        "ja": "「自動認可レビュー」アクセスモードを追加します。各ツール呼び出しの前に、モデルがその呼び出しをあなたの依頼内容と照らし合わせて確認し、許可された呼び出しは即座に実行され、拒否された呼び出しはあなたの承認を待ちます。",
-        "pt": "Adiciona o modo de acesso “Auto review”: antes de cada chamada de ferramenta, um modelo verifica a chamada em relação ao que você pediu; as chamadas permitidas são executadas imediatamente e as negadas aguardam sua aprovação.",
-        "ru": "Добавляет режим доступа «Автопроверка»: перед каждым вызовом инструмента модель сверяет вызов с вашим запросом; разрешённые вызовы выполняются сразу, а отклонённые ждут вашего одобрения.",
-        "zh": "提供“自动审查”访问模式：每次工具调用前，由模型对照你的要求检查，获准的调用立即运行，被拒绝的调用等你审批。"
+        "en": "Adds Auto mode, which uses a model to automatically judge whether the agent’s actions are dangerous before they run.",
+        "de": "Fügt den Automatikmodus hinzu, der vor der Ausführung mithilfe eines Modells automatisch beurteilt, ob Aktionen des Agenten gefährlich sind.",
+        "es": "Añade el modo automático, que usa un modelo para evaluar automáticamente si las acciones del agente son peligrosas antes de ejecutarlas.",
+        "fr": "Ajoute le mode automatique, où un modèle évalue automatiquement si les actions de l’agent sont dangereuses avant leur exécution.",
+        "ja": "実行前にモデルがエージェントの操作の危険性を自動判定する自動モードを追加します。",
+        "pt": "Adiciona o modo automático, que usa um modelo para avaliar automaticamente se as ações do agente são perigosas antes da execução.",
+        "ru": "Добавляет автоматический режим, в котором модель перед выполнением автоматически определяет, опасны ли действия агента.",
+        "zh": "提供自动模式，在操作执行前由模型自动判断是否危险。"
       },
-      "icon": "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzYiIGhlaWdodD0iMzYiIHZpZXdCb3g9IjAgMCAzNiAzNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxLjUgMS41KSBzY2FsZSgwLjkxNjY2NjY2NjcpIj4KICAgIDxwYXRoIGQ9Ik0xOCA2TDI4LjUgOS41VjE3LjJDMjguNSAyMy4xIDI0LjA4IDI4LjQgMTggMzBDMTEuOTIgMjguNCA3LjUgMjMuMSA3LjUgMTcuMlY5LjVMMTggNloiIGZpbGw9InVybCgjYSkiIGZpbGwtb3BhY2l0eT0iMC44IiAvPgogICAgPHBhdGggZD0iTTE0LjIgMThMMTYuODQgMjAuNjNMMjIuMiAxNS4yNyIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiAvPgogIDwvZz4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYSIgeDE9IjE4IiB5MT0iNiIgeDI9IjE4IiB5Mj0iMzAiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4KICAgICAgPHN0b3Agc3RvcC1jb2xvcj0iIzdBQzJGRiIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNEE2NUU4IiAvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+Cjwvc3ZnPgo="
+      "icon": "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzYiIGhlaWdodD0iMzYiIHZpZXdCb3g9IjAgMCAzNiAzNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxLjUgMS41KSBzY2FsZSgwLjkxNjY2NjY2NjcpIj4KICAgIDxwYXRoIGQ9Ik0xOCA2TDI4LjUgOS41VjE3LjJDMjguNSAyMy4xIDI0LjA4IDI4LjQgMTggMzBDMTEuOTIgMjguNCA3LjUgMjMuMSA3LjUgMTcuMlY5LjVMMTggNloiIGZpbGw9InVybCgjYXV0bzJhKSIgZmlsbC1vcGFjaXR5PSIwLjgiIC8+CiAgICA8cGF0aCBkPSJNMTggMTEuMkMxOC41NSAxNS4zNSAxOS45IDE2LjcgMjQuMiAxNy40QzE5LjkgMTguMSAxOC41NSAxOS40NSAxOCAyMy42QzE3LjQ1IDE5LjQ1IDE2LjEgMTguMSAxMS44IDE3LjRDMTYuMSAxNi43IDE3LjQ1IDE1LjM1IDE4IDExLjJaIiBmaWxsPSIjRkZGRkZGIiAvPgogIDwvZz4KICA8ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImF1dG8yYSIgeDE9IjE4IiB5MT0iNiIgeDI9IjE4IiB5Mj0iMzAiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBzdG9wLWNvbG9yPSIjN0FDMkZGIiAvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzRBNjVFOCIgLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz4KPC9zdmc+Cg=="
     }
   },
   "@deepseek-ai/dsh-experimental-inspector-profile": {
@@ -440,7 +439,7 @@ export const EMBEDDED_OPTIONAL_BUNDLES: Record<string, {
     "patches": [
       {
         "file": "@deepseek-ai/dsh-experimental-plugin-market-bundle/cordis.patch.yml",
-        "content": "# Custom plugin indexes: the Host service that reads the index sources the\n# user configures and the Web Discover tab of the Plugins page. The\n# `plugin_market` tool row in the Creator preset registers its tool only\n# while this service is mounted.\n- insert:\n    - id: plugin-market\n      name: '@deepseek-ai/dsh-plugin-market'\n      disabled: !!js \"!ctx.get('profileContext')\"\n    - id: ui-plugin-market\n      name: '@deepseek-ai/dsh-client-ui-plugin-market'\n"
+        "content": "# Custom plugin indexes: the Host service that reads the index sources the\n# user configures and the Web Discover tab of the Plugins page. The\n# `plugin_market` tool row in Agent Mode registers its tool only\n# while this service is mounted.\n- insert:\n    - id: plugin-market\n      name: '@deepseek-ai/dsh-plugin-market'\n      disabled: !!js \"!ctx.get('profileContext')\"\n    - id: ui-plugin-market\n      name: '@deepseek-ai/dsh-client-ui-plugin-market'\n"
       }
     ],
     "meta": {

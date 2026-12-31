@@ -58,7 +58,7 @@ async function setup() {
   ctx.provide('configForms', { get: () => scope } as never)
   const register = vi.fn((_definition: { id: string; kind: string; patterns?: unknown }) => () => {})
   ctx.provide('sidebarRightTabs', { register } as never)
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'conversation.composer': { kind: 'chain', scope: 'session' },
     'conversation.session.header.actions': { kind: 'list', scope: 'session' },
@@ -67,7 +67,7 @@ async function setup() {
     'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session' },
   } } as never, () => null)
   let dispose: (() => Promise<void>) | undefined
-  await ctx.plugin({ inject: [...inject], apply: async (plugin: Context) => { dispose = await mountBrowserUi(plugin, REMOTE) } })
+  await ctx.use({ inject: [...inject], apply: async (plugin: Context) => { dispose = await mountBrowserUi(plugin, REMOTE) } })
   const entry = (slot: Parameters<typeof ctx.slots.entries>[0], component: unknown) =>
     ctx.slots.entries(slot).find(candidate => candidate.component === component)
   const face = entry('sidebar.right.pane.tab', BrowserPanel)?.inject?.(S1 as never) as never as BrowserInjected & BrowserOpenerInjected
