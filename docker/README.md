@@ -8,7 +8,7 @@ Web UI images for `linux/amd64` and `linux/arm64`, published to [`followthewhit3
 | `privacy` | `privacy` | The same, with DeepSeek telemetry off |
 | `latest-browser`, `privacy-browser` | as above | Adds headless Chromium and the Playwright MCP browser tools |
 
-Each release also has a fixed tag without the leading `v`, such as `0.4.1-alpha.1-bun1.5.0-privacy` or `0.4.1-alpha.1-bun1.5.0-privacy-browser`.
+Each release also has a fixed tag without the leading `v`, such as `0.4.1-alpha.1-bun1.5.0-r2-privacy` or `0.4.1-alpha.1-bun1.5.0-r2-privacy-browser`.
 
 ## Run
 
