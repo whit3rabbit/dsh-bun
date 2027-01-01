@@ -265,6 +265,7 @@
     "packages/api/settings-controller/src/models.ts",
     "packages/boot/plugin-manager/src/registry.ts",
     "packages/boot/plugin-market/src/index.ts",
+    "packages/client/ui-agent-preset/src/chat-use.ts",
     "packages/client/ui-chat/src/client/conversation-nodes/turn-error.ts",
     "packages/client/ui-model-selection/src/client/ModelSelect.tsx",
     "packages/client/ui-model-selection/src/client/index.ts",
