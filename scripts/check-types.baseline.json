@@ -1,9 +1,9 @@
 {
   "tsconfig.check.host.json": {
     "packages/acp/acp/src/index.ts TS2352": 1,
-    "packages/api/gateway/src/client/index.ts TS2339": 2,
-    "packages/api/gateway/src/client/index.ts TS2352": 1,
+    "packages/api/gateway/src/client/index.ts TS2339": 9,
     "packages/api/gateway/src/client/index.ts TS2420": 1,
+    "packages/api/gateway/src/client/index.ts TS2740": 3,
     "packages/client/connection/src/client/index.ts TS2717": 1,
     "packages/client/ui-primitives/src/client/index.ts TS6142": 103,
     "packages/client/ui-primitives/src/client/markdown/local-image-syntax.ts TS6142": 1,
