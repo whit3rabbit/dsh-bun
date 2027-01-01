@@ -178,6 +178,11 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: true,
     rollupOptions: {
+      onwarn(warning, warn) {
+        // Two explanatory comments in zod mention `@__PURE__`, which Rollup takes for misplaced annotations.
+        if (warning.code === 'INVALID_ANNOTATION' && npmPackageOf(warning.id ?? '') === 'zod') return
+        warn(warning)
+      },
       input: {
         index: src('./index.html'),
         ...(process.env.DSH_BUILD_PREVIEW ? { bootstrap: src('./src/preview.ts') } : {}),
@@ -234,12 +239,13 @@ export default defineConfig({
     // pipeline. Plugin packages never enter this graph; they arrive as
     // runtime bundles through the client module system. The node:module alias
     // supports Loader initialization; its filesystem resolver's other Node
-    // imports must stay default imports for Vite's browser-external stubs.
+    // imports must stay default imports, which the empty stub answers.
     // Browser boot supplies loader.internal before importing plugin entries,
     // so the filesystem resolver is never invoked in the browser.
     conditions: ['bun'],
     alias: [
       { find: /^node:module$/, replacement: src('./src/node-module-stub.ts') },
+      { find: /^node:(?:fs|fs\/promises|os|path|timers\/promises|url)$/, replacement: src('./src/node-builtin-stub.ts') },
       { find: '@deepseek-ai/dsh-client-ui-theme/brand-font.css', replacement: src('../../packages/client/ui-theme/src/styles/brand-font.css') },
       { find: '@deepseek-ai/dsh-client-web', replacement: src('../../packages/client/web/src/index.ts') },
       { find: '@deepseek-ai/dsh-client-store', replacement: src('../../packages/client/store/lib/index.js') },

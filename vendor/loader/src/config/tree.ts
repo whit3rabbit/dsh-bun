@@ -1,5 +1,8 @@
 import { composeError, Context } from '@deepseek-ai/cordis'
 import { isNonNullable, type Dict } from '@deepseek-ai/cosmokit'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import url from 'node:url'
 import { Entry, type EntryOptions } from './entry.ts'
 import { EntryGroup } from './group.ts'
@@ -269,10 +272,6 @@ export abstract class EntryTree {
             if (typeof window !== 'undefined' || typeof process === 'undefined' || typeof process.cwd !== 'function') {
               throw origErr
             }
-            const fs = await import(/* @vite-ignore */'node:fs')
-            const path = await import(/* @vite-ignore */'node:path')
-            const url = await import(/* @vite-ignore */'node:url')
-            const os = await import(/* @vite-ignore */'node:os')
             const execDir = path.dirname(process.execPath)
             const candidateRoots = new Set<string>()
 
