@@ -23,10 +23,11 @@ const shape = (nodes: readonly SessionNode[]): string => nodes
 const derive = (items: readonly SessionSummary[], options: {
   pinned?: string[]
   archived?: string[]
+  deleting?: string[]
   archivedFilter?: ArchivedFilter
 } = {}): SessionNode[] => deriveFlat(listOf(items), items.map(item => item.id), {
   pinnedSessionIds: (options.pinned ?? []).map(sid), archivedSessionIds: (options.archived ?? []).map(sid),
-  archivedFilter: options.archivedFilter ?? 'default',
+  deletingSessionIds: (options.deleting ?? []).map(sid), archivedFilter: options.archivedFilter ?? 'default',
 }, noStatus)
 const node = (id: string, overrides: Partial<SessionNode> = {}): SessionNode => ({
   id: sid(id), title: id, blank: false, running: false, runningSubagentCount: 0, completed: false, failed: false,
@@ -60,6 +61,13 @@ describe('sessionNester', () => {
     expect(shape(derive(items, { archived: ['a'] }))).toBe('f1(f2)')
     expect(shape(derive(items, { archived: ['a'], archivedFilter: 'show' }))).toBe('a f1(f2)')
     expect(shape(derive(items, { archived: ['a'], archivedFilter: 'only' }))).toBe('a')
+  })
+
+  it('hides a subagent being deleted and keeps a fork taken from it', () => {
+    const items = [session('a'), session('h', 'a', 'subagent'), session('g', 'h', 'subagent'), session('f', 'h')]
+    expect(shape(derive(items))).toBe('a(h(f g))')
+    expect(shape(derive(items, { deleting: ['h', 'g'] }))).toBe('a f')
+    expect(shape(derive(items, { deleting: ['h', 'g'], archivedFilter: 'show' }))).toBe('a f')
   })
 
   it('lists every Session once when sources form a loop', () => {

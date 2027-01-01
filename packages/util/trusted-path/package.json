@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-trusted-path",
   "description": "Find programs on PATH without the entries that the contents of an opened repository can fill",
-  "version": "0.4.1-alpha.1",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
