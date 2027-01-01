@@ -5,16 +5,16 @@
  * macOS and Windows builds prepare the host Computer Use helper and, when its toolchain is installed, the animator.
  * `--scope check` type-checks only the Host and Client aggregate programs against the package
  * declarations already on disk; the default runs both step sets as one dependency graph, so the
- * aggregate checks overlap the remaining artifact steps. `--scope typecheck` (`pnpm run typecheck`)
+ * aggregate checks overlap the remaining artifact steps. `--scope typecheck` (`bun run typecheck`)
  * generates Typert declarations before package compilation, then type-checks every package project
  * and both aggregate programs without bundling.
  *
- * `--stage-dsh-docs` (added by `pnpm run build` and `build:official`) installs the published
+ * `--stage-dsh-docs` (added by `bun run build` and `build:official`) installs the published
  * documentation subset into the `@deepseek-ai/dsh` package tree after every step passes. The
  * package has no `prepack` hook: packing it publishes the tree the latest complete build wrote,
  * and `release:pack` refuses to run while the package's own `docs/` lacks the staged tree.
  *
- * `--cross-check`, with `--scope typecheck` (`pnpm run typecheck:cross-check`), type-checks with the
+ * `--cross-check`, with `--scope typecheck` (`bun run typecheck:cross-check`), type-checks with the
  * official compiler of the other TypeScript major than the one that builds on this machine. That
  * compiler does not accept the build's incremental state, so it compiles every project, and the next
  * build compiles every project again.
@@ -32,9 +32,8 @@ import {
   resolveClientBuildEnvironment,
   writeClientBuildRecord,
 } from './client-build-environment.ts'
-import { aggregateBuildArgs, aggregateCheckArgs, contractSteps, libraryBuildSteps } from './compile-referenced-projects.ts'
+import { aggregateBuildArgs, aggregateCheckArgs, bunCommand, contractSteps, libraryBuildSteps } from './compile-referenced-projects.ts'
 import type { LibraryStep } from './compile-referenced-projects.ts'
-import { pnpmCommand } from './release/process.ts'
 import { defaultParallelism, describeDefaultParallelism } from './parallelism.ts'
 import {
   COMPILER_SELECTOR,
@@ -145,7 +144,7 @@ export function animatorBuild(
   return {
     build: false,
     warning: `build: skipping the Computer Use animator: ${stderr.trim()}. Computer Use draws no window border or pointer `
-      + `until \`pnpm --dir ${ANIMATOR_PACKAGE} run build:native\` builds it.`,
+      + `until \`bun run --cwd ${ANIMATOR_PACKAGE} build:native\` builds it.`,
   }
 }
 
@@ -182,16 +181,16 @@ export function buildGates(
   const env = { ...environment }
   const gates: Gate[] = []
   if (scope === 'complete' || scope === 'artifacts') {
-    gates.push(pnpmGate('native', 'native addon', ['run', 'build:native-system'], [], env))
+    gates.push(scriptGate('native', 'native addon', ['build:native-system'], [], env))
     if (platform === 'darwin' || platform === 'win32') {
       // An explicit skip still publishes a selection so a previous build cannot supply a stale helper.
-      gates.push(pnpmGate('cua-helper', 'Computer Use helper', ['run', 'build:native-cua'], [], env))
+      gates.push(scriptGate('cua-helper', 'Computer Use helper', ['build:native-cua'], [], env))
     }
-    if (animator) gates.push(pnpmGate('animator', 'Computer Use animator', ['--dir', ANIMATOR_PACKAGE, 'run', 'build:native'], [], env))
+    if (animator) gates.push(scriptGate('animator', 'Computer Use animator', ['--cwd', ANIMATOR_PACKAGE, 'build:native'], [], env))
     for (const step of libraryBuildSteps(root, compiler, 'all')) {
       gates.push(libraryGate(step, step.id === 'host-src' ? ['native', ...step.needs] : step.needs, env))
     }
-    gates.push(pnpmGate('web', 'Web build', ['run', 'build:web'], ['client-bundle'], env))
+    gates.push(scriptGate('web', 'Web build', ['build:web'], ['client-bundle'], env))
   }
   if (scope === 'typecheck') {
     for (const step of contractSteps(root, compiler, 'all')) gates.push(libraryGate(step, step.needs, env))
@@ -230,15 +229,14 @@ function libraryGate(step: LibraryStep, needs: readonly string[], env: Record<st
   }
 }
 
-function pnpmGate(
+function scriptGate(
   id: string,
   label: string,
   args: readonly string[],
   needs: readonly string[],
   env: Record<string, string | undefined>,
 ): Gate {
-  const [command, ...prefix] = pnpmCommand()
-  return { id, label, displayCommand: `pnpm ${args.join(' ')}`, command, args: [...prefix, ...args], needs: [...needs], env }
+  return { id, label, displayCommand: `bun run ${args.join(' ')}`, command: bunCommand(), args: ['run', ...args], needs: [...needs], env }
 }
 
 /**
@@ -275,7 +273,7 @@ function environmentOverlay(parent: NodeJS.ProcessEnv, child: NodeJS.ProcessEnv)
 }
 
 async function main(): Promise<number> {
-  // tsdown.config.ts loads only through Node type stripping (`--config-loader native`); this names the cause before tsdown fails.
+  // The compiler steps start TypeScript files with this process's runtime; on Node without type stripping, this names the cause.
   if (!process.features.typescript) {
     throw new Error('build: Node.js TypeScript type stripping is unavailable in this Node.js process; remove --no-experimental-strip-types from NODE_OPTIONS or use a Node.js build with TypeScript support')
   }

@@ -6,7 +6,7 @@
 
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { buildLibraryArtifacts, runPnpmCommand } from './compile-referenced-projects.ts'
+import { buildLibraryArtifacts, runBunCommand } from './compile-referenced-projects.ts'
 import { parseBenchPhase } from './bench-phase.ts'
 import type { BenchPhase } from './bench-phase.ts'
 import { runBenchPhase } from './run-bench-suite.ts'
@@ -20,10 +20,10 @@ import type { TypeScriptCompiler } from './typescript-compiler.ts'
  * @throws If any build fails.
  */
 export function buildCiBenchArtifacts(root: string, compiler: TypeScriptCompiler): void {
-  runPnpmCommand(root, ['run', 'build:native-system'])
+  runBunCommand(root, ['run', 'build:native-system'])
   buildLibraryArtifacts(root, compiler, false, 'benchmark-emit')
   buildBenchWorkers(root)
-  runPnpmCommand(root, ['run', 'build:web'])
+  runBunCommand(root, ['run', 'build:web'])
 }
 
 /**
@@ -32,7 +32,7 @@ export function buildCiBenchArtifacts(root: string, compiler: TypeScriptCompiler
  * @throws If the bundle fails.
  */
 export function buildBenchWorkers(root: string): void {
-  runPnpmCommand(root, ['exec', 'tsdown', '--config-loader', 'native', '--config', 'benchmarks/tsdown.config.ts'])
+  runBunCommand(root, ['run', '--bun', 'tsdown', '--config-loader', 'native', '--config', 'benchmarks/tsdown.config.ts'])
 }
 
 /**
@@ -56,7 +56,7 @@ export function runCiBenchPhase(root: string, phase: BenchPhase): void {
  */
 export function runCiBench(root: string, compiler: TypeScriptCompiler): void {
   buildCiBenchArtifacts(root, compiler)
-  runPnpmCommand(root, ['run', 'test:bench:built'])
+  runBunCommand(root, ['run', 'test:bench:built'])
 }
 
 if (import.meta.main) {

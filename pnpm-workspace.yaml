@@ -26,6 +26,10 @@ overrides:
   '@deepseek-ai/cosmokit': 'link:vendor/cosmokit'
   '@deepseek-ai/schemastery': 'link:vendor/schemastery'
 
+# Bun installs this repository. pnpm takes that installation for outdated, and without this setting `pnpm run` and
+# `pnpm exec` first install again, which replaces the dependency links and rewrites pnpm-lock.yaml.
+verifyDepsBeforeRun: false
+
 peerDependencyRules:
   allowedVersions:
     typescript: '>=5 <7'

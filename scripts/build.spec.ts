@@ -187,7 +187,7 @@ describe('repository build steps', () => {
   ] as const)('prepares the %s helper selection in %s without an animator toolchain (%j)', (platform, scope, env) => {
     expect(packageScripts('package.json')['build:native-cua']).toBe('tsx scripts/build-native-cua.ts')
     const helpers = buildGates(root, scope, compiler, env, false, false, platform).filter(gate => gate.id === 'cua-helper')
-    expect(helpers).toMatchObject([{ displayCommand: 'pnpm run build:native-cua', needs: [], env }])
+    expect(helpers).toMatchObject([{ displayCommand: 'bun run build:native-cua', needs: [], env }])
   })
 
   it.each([
@@ -200,7 +200,7 @@ describe('repository build steps', () => {
     const gates = buildGates(root, scope, compiler, {}, false, installed.build, platform)
     expect(graph(gates)).toMatchObject({ ...artifactGraph, animator: [], 'cua-helper': [] })
     expect(gates.find(gate => gate.id === 'animator')?.displayCommand)
-      .toBe('pnpm --dir packages/computer-use/cua-animations run build:native')
+      .toBe('bun run --cwd packages/computer-use/cua-animations build:native')
   })
 
   it.each(['check', 'typecheck'] as const)('omits both Computer Use steps from %s', (scope) => {
@@ -214,7 +214,7 @@ describe('repository build steps', () => {
     expect(missing).toEqual({
       build: false,
       warning: 'build: skipping the Computer Use animator: cua-animations: the .NET SDK is not installed. Computer Use draws no window '
-        + 'border or pointer until `pnpm --dir packages/computer-use/cua-animations run build:native` builds it.',
+        + 'border or pointer until `bun run --cwd packages/computer-use/cua-animations build:native` builds it.',
     })
     expect(() => animatorBuild(root, 'darwin', () => ({ status: 1, stderr: 'Unknown option\n' })))
       .toThrow('build: the Computer Use animator toolchain check failed (1): Unknown option')
