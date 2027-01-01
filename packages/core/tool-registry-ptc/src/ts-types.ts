@@ -20,7 +20,7 @@ export interface ToolSdkSchema extends Readonly<ToolSchema> {
   readonly output: JsonSchemaNode
 }
 
-/** Property names that are valid bare TS identifiers; anything else is quoted. */
+/** ASCII identifiers accepted for bare keys and SDK type names. */
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 
 /** Render an object key: bare when it is a valid identifier, quoted otherwise (every name stays reachable, no aliasing). */
@@ -57,11 +57,48 @@ function renderConstrainedScalar(node: Record<string, unknown>, type: string): s
   return broad
 }
 
+/** Factor only identical members. Every branch must retain a nonempty object of its own. */
+function unionBody(branches: readonly UnionBranch[]): string {
+  const variants = branches.map(branch => branch.fields ?? new Set<string>())
+  const shared = new Set(variants[0])
+  for (const field of shared) {
+    if (!variants.every(variant => variant.has(field))) shared.delete(field)
+  }
+  if (shared.size === 0 || variants.some(variant => variant.size === shared.size)) {
+    return branches.map(branch => flattenTypeDocument(branch.document)).join(' | ')
+  }
+  const alternatives = variants.map((variant) => {
+    const fields = [...variant].filter(field => !shared.has(field))
+    return `{${fields.join('')}\n}`
+  })
+  return `{${[...shared].join('')}\n} & (${alternatives.join(' | ')})`
+}
+
+/** A title suggests a name only. Separate definitions can use it for different results. */
+function declareUnion(aliases: Map<string, string>, title: string, branches: readonly UnionBranch[]): TypeDocument {
+  const body = unionBody(branches)
+  const base = `Sdk${title}`
+  let name = base
+  for (let suffix = 2; aliases.has(name) && aliases.get(name) !== body; suffix++) name = `${base}${suffix}`
+  aliases.set(name, body)
+  return typeDocument('inline', [name])
+}
+
+/** One variant of a titled union. */
+interface UnionBranch {
+  readonly document: TypeDocument
+  /** Complete members of an object variant, including optionality and documentation. */
+  readonly fields: ReadonlySet<string> | undefined
+}
+
 /** One explicit call frame for stack-safe schema-to-TypeScript rendering. */
 interface SchemaRenderFrame {
   readonly node: JsonSchemaNode
   phase: 'start' | 'children'
   kind?: 'oneOf' | 'array' | 'object'
+  /** Title that names this union in the SDK, which then collects the members of its object variants. */
+  unionTitle?: string
+  branchFields: (ReadonlySet<string> | undefined)[]
   children: JsonSchemaNode[]
   childIndex: number
   childDocuments: TypeDocument[]
@@ -70,18 +107,22 @@ interface SchemaRenderFrame {
 
 /** Initialize one schema-render frame with empty aggregation state. */
 function schemaRenderFrame(node: JsonSchemaNode): SchemaRenderFrame {
-  return { node, phase: 'start', children: [], childIndex: 0, childDocuments: [], entries: [] }
+  return { node, phase: 'start', branchFields: [], children: [], childIndex: 0, childDocuments: [], entries: [] }
 }
 
 /** Render an already asserted schema to a composable document. */
-function renderSupportedSchema(schema: JsonSchemaNode): TypeDocument {
+function renderSupportedSchema(schema: JsonSchemaNode, aliases?: Map<string, string>): TypeDocument {
   const frames: SchemaRenderFrame[] = [schemaRenderFrame(schema)]
   let rootDocument: TypeDocument | undefined
-  const finish = (document: TypeDocument): void => {
+  const finish = (document: TypeDocument, fields?: ReadonlySet<string>): void => {
     frames.pop()
     const parent = frames.at(-1)
-    if (parent === undefined) rootDocument = document
-    else parent.childDocuments.push(document)
+    if (parent === undefined) {
+      rootDocument = document
+      return
+    }
+    parent.childDocuments.push(document)
+    parent.branchFields.push(fields)
   }
 
   while (frames.length > 0) {
@@ -98,6 +139,12 @@ function renderSupportedSchema(schema: JsonSchemaNode): TypeDocument {
         continue
       }
       if (frame.kind === 'oneOf') {
+        if (aliases !== undefined && frame.unionTitle !== undefined) {
+          const { branchFields } = frame
+          const branches = frame.childDocuments.map((document, index) => ({ document, fields: branchFields[index] }))
+          finish(declareUnion(aliases, frame.unionTitle, branches))
+          continue
+        }
         const parts: (string | TypeDocument)[] = []
         for (let index = 0; index < frame.childDocuments.length; index++) {
           if (index > 0) parts.push(' | ')
@@ -115,22 +162,26 @@ function renderSupportedSchema(schema: JsonSchemaNode): TypeDocument {
 
       const required = new Set(frame.node.required)
       const parts: (string | TypeDocument)[] = ['{']
+      const fields = frames.at(-2)?.unionTitle === undefined ? undefined : new Set<string>()
       for (let index = 0; index < frame.entries.length; index++) {
         const entry = frame.entries[index]
         const child = frame.childDocuments[index]
         /* v8 ignore next -- object entries and child documents have the same length. */
         if (entry === undefined || child === undefined) throw new Error('missing object property type')
         const [name, prop] = entry
-        parts.push(...docLines(prop.description), `\n  ${renderKey(name)}${required.has(name) ? '' : '?'}: `, child, ';')
+        const field = [...docLines(prop.description), `\n  ${renderKey(name)}${required.has(name) ? '' : '?'}: `, child, ';']
+        parts.push(...field)
+        fields?.add(flattenTypeDocument(typeDocument('object', field)))
       }
       parts.push('\n}')
-      finish(typeDocument('object', parts, frame.entries.map(([name]) => name)))
+      finish(typeDocument('object', parts, frame.entries.map(([name]) => name)), fields)
       continue
     }
 
     const node = frame.node
     if (node.oneOf !== undefined) {
       frame.kind = 'oneOf'
+      if (aliases !== undefined && node.title !== undefined && IDENTIFIER.test(node.title)) frame.unionTitle = node.title
       frame.children = [...node.oneOf]
       frame.childIndex = 0
       frame.childDocuments = []
@@ -185,11 +236,14 @@ function renderSupportedSchema(schema: JsonSchemaNode): TypeDocument {
   return rootDocument ?? typeDocument('inline', ['unknown'])
 }
 
-/** Render any schema, with `unknown` for a malformed or unsupported one. */
-function renderSchema(schema: unknown): TypeDocument {
+/**
+ * Render any schema, with `unknown` for a malformed or unsupported one.
+ * Only SDK outputs supply an alias table. Standalone types and parameters name no titled unions.
+ */
+function renderSchema(schema: unknown, aliases?: Map<string, string>): TypeDocument {
   try {
     assertSupportedJsonSchema(schema)
-    return renderSupportedSchema(schema)
+    return renderSupportedSchema(schema, aliases)
   } catch {
     return typeDocument('inline', ['unknown'])
   }
@@ -301,9 +355,9 @@ export function projectBindingSchema(definition: ToolDefinition, detach: boolean
 
 /**
  * Render the full `tools:sdk` prompt section: the fixed usage instructions,
- * shared runtime declarations, and one per-tool section with its description
- * and `tools.<name>` signature. A type that several places repeat is declared
- * once, in the section of the first tool that uses it.
+ * shared runtime declarations, titled output unions, and one per-tool section
+ * with its description and `tools.<name>` signature. Any other type that several
+ * places repeat is declared once, in the section of the first tool that uses it.
  * Deterministic — tools are emitted in lexicographic name order, so an
  * unchanged tool set produces byte-identical text across assemblies. The sort
  * is not a total order on byte-equal names, so two schemas sharing a name
@@ -316,22 +370,23 @@ export function projectBindingSchema(definition: ToolDefinition, detach: boolean
  */
 export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat: PtcProgramFormat = 'function-body'): string {
   const sorted = [...schemas].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+  const aliases = new Map<string, string>()
   const preamble = [
     'type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }',
     'declare class Image { private constructor(); readonly attachmentId: string; readonly path: string; readonly width: number; readonly height: number; }',
     'declare function inspect(...values: unknown[]): void;',
     ['declare class ToolCallError extends Error {', '  readonly name: "ToolCallError";', '  readonly toolName: string;', '}'].join('\n'),
-  ].join('\n\n')
+  ]
   const tools = sorted.map(schema => ({
     schema,
     args: renderSchema(schema.parameters),
     // FIXME: Derive program return types from tool-declared adaptations, together with the binding adapter in ptc.ts.
-    result: schema.name === 'read_image' ? typeDocument('inline', ['Image']) : renderSchema(schema.output),
+    result: schema.name === 'read_image' ? typeDocument('inline', ['Image']) : renderSchema(schema.output, aliases),
   }))
   const { nameOf, declarations } = shareTypes(tools.flatMap(({ schema: { name: tool }, args, result }) => [
     { tool, label: 'Args', document: args },
     { tool, label: 'Result', document: result },
-  ]))
+  ]), aliases.keys())
   const toolSections = tools.map(({ schema, args, result }) => {
     const binding = IDENTIFIER.test(schema.name)
       ? `tools.${schema.name}`
@@ -347,6 +402,7 @@ export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat:
   })
   const instructions = renderSdkInstructions(programFormat)
   const programInstructions = renderSdkProgramInstructions()
-  const blocks = [`\`\`\`ts\n${preamble}\n\`\`\``, ...toolSections]
+  for (const [name, body] of aliases) preamble.push(`type ${name} = ${body}`)
+  const blocks = [`\`\`\`ts\n${preamble.join('\n\n')}\n\`\`\``, ...toolSections]
   return `${instructions}${renderBashExample(sorted)}\n\n${programInstructions}\n\n${blocks.join('\n\n')}`
 }

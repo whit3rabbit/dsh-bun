@@ -143,9 +143,10 @@ function uniqueName(name: string, taken: ReadonlySet<string>): string {
 /**
  * Choose names for the types that occur more than once, so that the SDK can declare each of them once.
  * @param roots - Types of all tools in the order the SDK lists them.
- * @returns names and declarations, which depend only on `roots`.
+ * @param declared - Names that the SDK declares elsewhere.
+ * @returns names and declarations, which depend only on the arguments.
  */
-export function shareTypes(roots: readonly TypeRoot[]): SharedTypes {
+export function shareTypes(roots: readonly TypeRoot[], declared: Iterable<string> = []): SharedTypes {
   const types = new Map<TypeDocument, DistinctType>()
   const typeOf = (document: TypeDocument): DistinctType => {
     const type = types.get(document)
@@ -171,7 +172,7 @@ export function shareTypes(roots: readonly TypeRoot[]): SharedTypes {
   for (const { first } of distinct.values()) for (const nested of nestedTypes(first.document)) nested.uses++
 
   const nameOf: TypeNames = document => typeOf(document).name
-  const taken = new Set(RESERVED_NAMES)
+  const taken = new Set([...RESERVED_NAMES, ...declared])
   const declarations = new Map<string, string[]>()
   for (const type of distinct.values()) {
     const { document, tool, label } = type.first
@@ -180,8 +181,8 @@ export function shareTypes(roots: readonly TypeRoot[]): SharedTypes {
     }
     const base = `${pascalCase(tool)}${pascalCase(label)}`
     const name = uniqueName(/^[A-Z]/.test(base) ? base : `T${base}`, taken)
-    const declared = `type ${name} = `.length + type.length
-    if (type.uses * type.length - type.uses * name.length - declared < MIN_SAVED_CHARACTERS) continue
+    const declaration = `type ${name} = `.length + type.length
+    if (type.uses * type.length - type.uses * name.length - declaration < MIN_SAVED_CHARACTERS) continue
     taken.add(name)
     type.name = name
     declarations.set(tool, [...declarations.get(tool) ?? [], `type ${name} = ${flattenTypeDocument(document, 0, nameOf)}`])

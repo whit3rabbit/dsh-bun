@@ -661,6 +661,7 @@ export const BUILTIN_MODULES = {
   '@deepseek-ai/dsh-experimental-translator/types': () => require('../../../packages/experimental/translator/src/types.ts'),
   '@deepseek-ai/dsh-experimental-worktree': () => require('../../../packages/experimental/worktree/src/index.ts'),
   '@deepseek-ai/dsh-experimental-worktree/types': () => require('../../../packages/experimental/worktree/src/types.ts'),
+  '@deepseek-ai/dsh-file-lock': () => require('../../../packages/util/file-lock/src/index.ts'),
   '@deepseek-ai/dsh-file-reference': () => require('../../../packages/context/file-reference/src/index.ts'),
   '@deepseek-ai/dsh-file-reference-local': () => require('../../../packages/context/file-reference-local/src/index.ts'),
   '@deepseek-ai/dsh-file-reference-local/search': () => require('../../../packages/context/file-reference-local/src/search.ts'),
