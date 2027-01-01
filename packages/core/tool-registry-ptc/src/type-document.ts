@@ -117,13 +117,6 @@ interface DistinctType {
   name?: string
 }
 
-/** The first property that allows one string only, such as `kind: "weekly"`, which tells the types of a union apart. */
-function discriminant(type: TypeDocument): string | undefined {
-  if (type.layout !== 'object') return undefined
-  const texts = type.parts.flatMap(part => typeof part === 'string' ? [] : part.parts)
-  return texts.find(text => typeof text === 'string' && /^"[^"\\]*"$/.test(text)) as string | undefined
-}
-
 /** List every type of every root, each before the types inside it. */
 function listOccurrences(roots: readonly TypeRoot[]): Occurrence[] {
   const occurrences: Occurrence[] = []
@@ -133,7 +126,7 @@ function listOccurrences(roots: readonly TypeRoot[]): Occurrence[] {
       const { document: { parts, keys }, tool, label } = task
       occurrences.push(task)
       const nested = parts.filter(part => typeof part !== 'string')
-        .map((document, index) => ({ document, tool, label: keys?.[index] ?? `${label} ${discriminant(document) ?? ''}` }))
+        .map((document, index) => ({ document, tool, label: keys?.[index] ?? label }))
       for (const occurrence of nested.toReversed()) tasks.push(occurrence)
     }
   }

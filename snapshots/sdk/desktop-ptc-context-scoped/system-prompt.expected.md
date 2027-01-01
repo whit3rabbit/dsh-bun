@@ -466,7 +466,80 @@ type ScheduleCreateTarget = {
     agentPreset?: string;
   };
 }
-type ScheduleCreateResultWeekly = {
+type ScheduleCreateResult = {
+  id: string;
+  title: string;
+  prompt: string;
+  scheduledAt: string;
+  scheduledAtLocal: string;
+  target: ScheduleCreateTarget;
+  status: "active" | "paused" | "ended";
+  updatedAt?: string;
+  lastDelivery?: ScheduleCreateLastDelivery;
+  kind: "rrule";
+  rrule: string;
+} | {
+  id: string;
+  title: string;
+  prompt: string;
+  scheduledAt: string;
+  scheduledAtLocal: string;
+  target: ScheduleCreateTarget;
+  status: "active" | "paused" | "ended";
+  updatedAt?: string;
+  lastDelivery?: ScheduleCreateLastDelivery;
+  kind: "cron";
+  expression: string;
+  timeZone: string;
+} | {
+  id: string;
+  title: string;
+  prompt: string;
+  scheduledAt: string;
+  scheduledAtLocal: string;
+  target: ScheduleCreateTarget;
+  status: "active" | "paused" | "ended";
+  updatedAt?: string;
+  lastDelivery?: ScheduleCreateLastDelivery;
+  kind: "every";
+  everySeconds: number;
+} | {
+  id: string;
+  title: string;
+  prompt: string;
+  scheduledAt: string;
+  scheduledAtLocal: string;
+  target: ScheduleCreateTarget;
+  status: "active" | "paused" | "ended";
+  updatedAt?: string;
+  lastDelivery?: ScheduleCreateLastDelivery;
+  kind: "after";
+  afterSeconds: number;
+} | {
+  id: string;
+  title: string;
+  prompt: string;
+  scheduledAt: string;
+  scheduledAtLocal: string;
+  target: ScheduleCreateTarget;
+  status: "active" | "paused" | "ended";
+  updatedAt?: string;
+  lastDelivery?: ScheduleCreateLastDelivery;
+  kind: "at";
+} | {
+  id: string;
+  title: string;
+  prompt: string;
+  scheduledAt: string;
+  scheduledAtLocal: string;
+  target: ScheduleCreateTarget;
+  status: "active" | "paused" | "ended";
+  updatedAt?: string;
+  lastDelivery?: ScheduleCreateLastDelivery;
+  kind: "daily";
+  time: string;
+  timeZone: string;
+} | {
   id: string;
   title: string;
   prompt: string;
@@ -481,85 +554,6 @@ type ScheduleCreateResultWeekly = {
   timeZone: string;
   weekdays: number[];
 }
-type ScheduleCreateResultDaily = {
-  id: string;
-  title: string;
-  prompt: string;
-  scheduledAt: string;
-  scheduledAtLocal: string;
-  target: ScheduleCreateTarget;
-  status: "active" | "paused" | "ended";
-  updatedAt?: string;
-  lastDelivery?: ScheduleCreateLastDelivery;
-  kind: "daily";
-  time: string;
-  timeZone: string;
-}
-type ScheduleCreateResultAt = {
-  id: string;
-  title: string;
-  prompt: string;
-  scheduledAt: string;
-  scheduledAtLocal: string;
-  target: ScheduleCreateTarget;
-  status: "active" | "paused" | "ended";
-  updatedAt?: string;
-  lastDelivery?: ScheduleCreateLastDelivery;
-  kind: "at";
-}
-type ScheduleCreateResultAfter = {
-  id: string;
-  title: string;
-  prompt: string;
-  scheduledAt: string;
-  scheduledAtLocal: string;
-  target: ScheduleCreateTarget;
-  status: "active" | "paused" | "ended";
-  updatedAt?: string;
-  lastDelivery?: ScheduleCreateLastDelivery;
-  kind: "after";
-  afterSeconds: number;
-}
-type ScheduleCreateResultEvery = {
-  id: string;
-  title: string;
-  prompt: string;
-  scheduledAt: string;
-  scheduledAtLocal: string;
-  target: ScheduleCreateTarget;
-  status: "active" | "paused" | "ended";
-  updatedAt?: string;
-  lastDelivery?: ScheduleCreateLastDelivery;
-  kind: "every";
-  everySeconds: number;
-}
-type ScheduleCreateResultCron = {
-  id: string;
-  title: string;
-  prompt: string;
-  scheduledAt: string;
-  scheduledAtLocal: string;
-  target: ScheduleCreateTarget;
-  status: "active" | "paused" | "ended";
-  updatedAt?: string;
-  lastDelivery?: ScheduleCreateLastDelivery;
-  kind: "cron";
-  expression: string;
-  timeZone: string;
-}
-type ScheduleCreateResultRrule = {
-  id: string;
-  title: string;
-  prompt: string;
-  scheduledAt: string;
-  scheduledAtLocal: string;
-  target: ScheduleCreateTarget;
-  status: "active" | "paused" | "ended";
-  updatedAt?: string;
-  lastDelivery?: ScheduleCreateLastDelivery;
-  kind: "rrule";
-  rrule: string;
-}
 tools.schedule_create: (args: {
   /** Task name of at most 120 characters in the user's language: action plus object. Omit timing, status, ids, and bracketed suffixes. */
   title: string;
@@ -569,7 +563,7 @@ tools.schedule_create: (args: {
   rrule: string;
   /** this_session delivers to this session; new_once delivers to the same new session every time, opened at the first delivery; new opens a different new session for every delivery. New sessions use this session's working directory and preset. With this_session or new_once, a delivery waits until the previous one finishes, and only the latest occurrence that passed meanwhile is delivered. Use this_session for reminders and for follow-ups to this conversation; use new_once or new for independent work, such as a recurring report, and whenever the user asks for a new conversation. */
   target: "this_session" | "new_once" | "new";
-}) => Promise<ScheduleCreateResultRrule | ScheduleCreateResultCron | ScheduleCreateResultEvery | ScheduleCreateResultAfter | ScheduleCreateResultAt | ScheduleCreateResultDaily | ScheduleCreateResultWeekly | {
+}) => Promise<ScheduleCreateResult | {
   code: "invalid_prompt" | "invalid_rule" | "invalid_time_zone" | "not_future" | "frequency_too_high" | "subagent_session" | "internal_error";
   message: string;
 }>
@@ -596,7 +590,7 @@ tools.schedule_edit: (args: {
   active?: boolean;
   /** updatedAt from the latest result that returned this task; if the task changed after that result, the result is schedule_conflict and nothing changes. */
   expectedUpdatedAt?: string;
-}) => Promise<ScheduleCreateResultRrule | ScheduleCreateResultCron | ScheduleCreateResultEvery | ScheduleCreateResultAfter | ScheduleCreateResultAt | ScheduleCreateResultDaily | ScheduleCreateResultWeekly | {
+}) => Promise<ScheduleCreateResult | {
   id: string;
   deleted: true;
 } | {
@@ -623,7 +617,7 @@ tools.schedule_list: (args: {
   /** Number of tasks to skip; defaults to 0. */
   offset?: number;
 }) => Promise<{
-  items: (ScheduleCreateResultRrule | ScheduleCreateResultCron | ScheduleCreateResultEvery | ScheduleCreateResultAfter | ScheduleCreateResultAt | ScheduleCreateResultDaily | ScheduleCreateResultWeekly)[];
+  items: ScheduleCreateResult[];
   shown: number;
   total: number;
   limit: number;
@@ -641,7 +635,7 @@ View one scheduled task by id.
 tools.schedule_view: (args: {
   /** Task id. */
   id: string;
-}) => Promise<ScheduleCreateResultRrule | ScheduleCreateResultCron | ScheduleCreateResultEvery | ScheduleCreateResultAfter | ScheduleCreateResultAt | ScheduleCreateResultDaily | ScheduleCreateResultWeekly | {
+}) => Promise<ScheduleCreateResult | {
   id: string;
   code: "schedule_not_found";
 } | {

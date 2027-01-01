@@ -350,15 +350,16 @@ describe('renderToolsSdk shared types', () => {
     expect(count(text, 'Identifier that later calls use')).toBe(1)
   })
 
-  it('names the types of a union after the literal that tells them apart', () => {
+  it('shares a union that other unions contain as a whole', () => {
     const arm = (kind: string): JsonSchemaNode => ({ ...row, properties: { ...row.properties, kind: { type: 'string', const: kind } } })
-    const union: JsonSchemaNode = { oneOf: [arm('weekly'), arm('on_demand'), { type: 'null' }] }
+    const union: JsonSchemaNode = { oneOf: [arm('weekly'), arm('daily')] }
     const text = renderToolsSdk([
-      tool('a', { oneOf: [...union.oneOf ?? [], { type: 'string' }] }),
-      tool('b', holding('row', { oneOf: [...union.oneOf ?? [], { type: 'number' }] })),
+      tool('a', { oneOf: [union, { type: 'string' }] }),
+      tool('b', holding('rows', { type: 'array', items: union })),
     ])
-    expect(text).toContain('tools.a: (args: Record<string, JsonValue>) => Promise<AResultWeekly | AResultOnDemand | null | string>')
-    expect(text).toContain('row: AResultWeekly | AResultOnDemand | null | number;')
+    expect(text).toContain('tools.a: (args: Record<string, JsonValue>) => Promise<AResult | string>')
+    expect(text).toContain('rows: AResult[];')
+    expect(text).toMatch(/^type AResult = \{[^]*?kind\?: "weekly";\n\} \| \{[^]*?kind\?: "daily";\n\}$/m)
   })
 
   it('makes a valid and unique name from any tool and property name', () => {
