@@ -680,6 +680,7 @@ describe('toPiContext', () => {
     ['non-string namespace', { ...validReplay, blocks: [{ type: 'tool-call', namespace: 1 }] }, 'namespace must be a string'],
     ['non-string signature', { ...validReplay, blocks: [{ type: 'text', textSignature: 1 }] }, 'textSignature must be a string'],
     ['non-boolean redaction', { ...validReplay, blocks: [{ type: 'reasoning', redacted: 'yes' }] }, 'redacted must be boolean'],
+    ['single inline tag', { ...validReplay, blocks: [{ type: 'reasoning', inlineTags: ['<think>'] }] }, 'inlineTags must be two strings'],
   ])('degrades malformed replay state: %s', (_name, replayState, message) => {
     expectDegraded(replayState, message)
   })
