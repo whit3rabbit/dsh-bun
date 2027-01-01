@@ -87,6 +87,8 @@ Custom host integrations that mount their own root through `mountRoot()` retain 
 - [`src/index.ts`](src/index.ts) — `PtcToolRegistry` and its `mountRoot()`, the root plugin, step-pinned bindings, and host environment reset.
 - [`src/ptc.ts`](src/ptc.ts) — The program entry: schema text, runtime checks, nested bindings, and result projection.
 - [`src/ptc-calls.ts`](src/ptc-calls.ts) — Call admission and cancellation; reset waits for runtime release and nested-tool cleanup before admitting new calls.
+- [`src/ts-types.ts`](src/ts-types.ts) — The SDK text: types from tool schemas, instructions, and one section per tool.
+- [`src/type-document.ts`](src/type-document.ts) — Types as trees, and the choice of repeated types that the SDK declares once.
 
 </details>
 
@@ -138,7 +140,7 @@ Error: code run failed (abort): run_code exceeded its limit of 2048 tool calls (
 
 #### Token effect
 
-Fixed per-request cost proportional to the visible definitions. PTC mode trades end-tool schemas for generated SDK text plus one transport schema rather than promising a universal reduction. The allowance adds no SDK or schema text; its diagnostic contributes tokens through the failed run's result.
+Fixed per-request cost proportional to the visible definitions. PTC mode trades end-tool schemas for generated SDK text plus one transport schema rather than promising a universal reduction. A type that tools repeat, such as a row that several of them return, is declared once in the section of the first tool that uses it, as a `type` named after that tool and property, when this saves at least 200 characters. The allowance adds no SDK or schema text; its diagnostic contributes tokens through the failed run's result.
 
 #### KV Cache effect
 
