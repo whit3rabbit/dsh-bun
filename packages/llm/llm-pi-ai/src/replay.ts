@@ -11,12 +11,13 @@
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { AssistantMessage as HarnessAssistantMessage, ModelMessageSource, ReplayEnvelope } from '@deepseek-ai/dsh-llm'
 import type { Api, AssistantMessage, ToolCall, Usage as PiUsage } from '@earendil-works/pi-ai'
+import type { InlineThinkingContent, InlineThinkingTags } from './inline-thinking.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
 
 /** Per-block half of the pi-ai replay envelope, one entry per content block. */
 export type PiAiReplayBlock =
   | { type: 'text'; textSignature?: string }
-  | { type: 'reasoning'; thinkingSignature?: string; redacted?: boolean }
+  | { type: 'reasoning'; thinkingSignature?: string; redacted?: boolean; inlineTags?: InlineThinkingTags }
   | { type: 'tool-call'; thoughtSignature?: string; namespace?: string }
 
 /** Versioned response-level half of the pi-ai replay envelope. */
@@ -104,6 +105,7 @@ export function toPiReplayState(message: AssistantMessage, requestedModel = mess
           type: 'reasoning',
           ...block.thinkingSignature === undefined ? {} : { thinkingSignature: block.thinkingSignature },
           ...block.redacted === undefined ? {} : { redacted: block.redacted },
+          ...'inlineTags' in block ? { inlineTags: (block as InlineThinkingContent).inlineTags } : {},
         }
         case 'toolCall': return {
           type: 'tool-call',
@@ -148,6 +150,10 @@ function readReplayState(value: unknown): PiAiReplayState {
       if (block[signature] !== undefined && typeof block[signature] !== 'string') return invalidReplay(`block ${index} ${signature} must be a string`)
     }
     if (block['redacted'] !== undefined && typeof block['redacted'] !== 'boolean') return invalidReplay(`block ${index} redacted must be boolean`)
+    const tags = block['inlineTags']
+    if (tags !== undefined && !(Array.isArray(tags) && tags.length === 2 && tags.every(tag => typeof tag === 'string'))) {
+      return invalidReplay(`block ${index} inlineTags must be two strings`)
+    }
   }
   return {
     response: response as unknown as PiAiReplayResponse,
@@ -190,12 +196,16 @@ function foreignAssistant(message: HarnessAssistantMessage): AssistantMessage {
   }
 }
 
+/** The route a request goes to, which can differ from the one that wrote a historical message. */
+export type ReplayTarget = Pick<ModelMessageSource, 'provider' | 'model'>
+
 /** Recombine durable Harness content with validated pi-ai replay metadata. */
 function replayedAssistant(
   message: HarnessAssistantMessage,
   source: ModelMessageSource,
   rawState: unknown,
   prefixDigests?: PrefixDigests,
+  target?: ReplayTarget,
 ): AssistantMessage {
   const state = readReplayState(rawState)
   if (state.response.provider !== source.provider) return invalidReplay('provider does not match assistant source')
@@ -210,12 +220,18 @@ function replayedAssistant(
         text: block.text,
         ...replay.type === 'text' && replay.textSignature !== undefined ? { textSignature: replay.textSignature } : {},
       }
-      case 'reasoning': return {
-        type: 'thinking',
-        thinking: block.text,
-        ...replay.type === 'reasoning' && replay.thinkingSignature !== undefined ? { thinkingSignature: replay.thinkingSignature } : {},
-        ...replay.type === 'reasoning' && replay.redacted !== undefined ? { redacted: replay.redacted } : {},
-      }
+      case 'reasoning':
+        // The model wrote this thinking into its answer, so it gets it back there. Another model gets none: pi-ai drops it.
+        if (replay.type === 'reasoning' && replay.inlineTags !== undefined
+          && target?.provider === source.provider && target.model === source.model) {
+          return { type: 'text', text: replay.inlineTags[0] + block.text + replay.inlineTags[1] }
+        }
+        return {
+          type: 'thinking',
+          thinking: block.text,
+          ...replay.type === 'reasoning' && replay.thinkingSignature !== undefined ? { thinkingSignature: replay.thinkingSignature } : {},
+          ...replay.type === 'reasoning' && replay.redacted !== undefined ? { redacted: replay.redacted } : {},
+        }
       case 'tool-call': return {
         type: 'toolCall',
         id: block.id,
@@ -257,17 +273,19 @@ function replayedAssistant(
  * @param onDegrade - called with the diagnostic reason when an unusable replay
  *   state falls back to provider-neutral conversion.
  * @param prefixDigests - receives the recorded request-prefix digest of the returned message, when replay state has one.
+ * @param target - route of the request; only the model that wrote inline thinking gets it back.
  * @returns a native pi-ai assistant message reconstructed from durable content.
  */
 export function toPiAssistant(
   message: HarnessAssistantMessage,
   onDegrade?: (reason: string) => void,
   prefixDigests?: PrefixDigests,
+  target?: ReplayTarget,
 ): AssistantMessage {
   const source = message.source
   if (source.replayState === undefined) return foreignAssistant(message)
   try {
-    return replayedAssistant(message, source, source.replayState, prefixDigests)
+    return replayedAssistant(message, source, source.replayState, prefixDigests, target)
   } catch (error: unknown) {
     /* v8 ignore next -- replayedAssistant throws only INVALID_REPLAY_STATE LlmErrors; the
        guard keeps a future non-replay failure loud instead of silently degrading it */

@@ -199,6 +199,23 @@ function terminalFinish(finish: FinishReason): SessionTitleLlmFinish {
 }
 
 /**
+ * Remove thinking that a model wrote into its text, which would otherwise be read as the title. Adapters separate
+ * thinking where they can recognize it. This also covers a chat template that puts `<think>` in the prompt, after
+ * which only the closing tag, on a line end, is in the output.
+ * @param text - assembled title output.
+ * @returns the text after the thinking; empty when the thinking never ended.
+ */
+export function withoutInlineThinking(text: string): string {
+  const close = '</think>'
+  if (text.trimStart().startsWith('<think>')) {
+    const end = text.indexOf(close)
+    return end === -1 ? '' : text.slice(end + close.length)
+  }
+  const end = /<\/think>[ \t]*\r?\n/u.exec(text)
+  return end === null ? text : text.slice(end.index + close.length)
+}
+
+/**
  * Execute one prepared auxiliary title request.
  *
  * The provider owns the system prompt, user input and output interpretation.

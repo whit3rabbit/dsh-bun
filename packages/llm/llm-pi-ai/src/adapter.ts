@@ -49,6 +49,7 @@ import { requestImageTarget, toPiContext } from './context.ts'
 import { resolveImageRequestBudget } from './image-policy.ts'
 import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
 import { toStreamChunks } from './stream.ts'
+import { splitInlineThinking } from './inline-thinking.ts'
 import { withOutputRoom } from './output-room.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
 import { keyHeaderOf } from './provider.ts'
@@ -545,7 +546,7 @@ export class PiAiAdapter extends LlmAdapter {
         signal: watchdog.signal,
         headers: profile.keyless === true ? withoutKeyHeader(headers, model.api) : headers,
       })
-      const chunks = toStreamChunks(events, model.contextWindow, options.signal, model.id, digest, () => lastResponse)
+      const chunks = toStreamChunks(model.api === 'openai-completions' ? splitInlineThinking(events) : events, model.contextWindow, options.signal, model.id, digest, () => lastResponse)
       const iterator = chunks[Symbol.asyncIterator]()
       let exhausted = false
       try {

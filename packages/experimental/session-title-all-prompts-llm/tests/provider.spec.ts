@@ -267,6 +267,10 @@ describe('all-messages LLM title provider', () => {
     [['**a** and **b**\nnote'], '**a** and **b**'],
     [['Fix *args* handling'], 'Fix *args* handling'],
     [['*args'], '*args'],
+    [['<think>The user wants a title.\nShort.</think>\n\n', 'Mutex basics'], 'Mutex basics'],
+    [['The user wants a title.\n</think>\n\nMutex basics'], 'Mutex basics'],
+    [['Hide <think> tags in titles'], 'Hide <think> tags in titles'],
+    [['Handle a missing </think>'], 'Handle a missing </think>'],
   ])('takes the title from the first non-empty output line %j', async (deltas, title) => {
     const { ctx } = await harness(false, [
       { type: 'block-start', index: 0, blockType: 'text' },
@@ -310,6 +314,14 @@ describe('all-messages LLM title provider', () => {
     const toolSession = await createLiveSession(tool.ctx, { id: brandString<SessionId>('all-tool') })
     appendHumanPrompt(toolSession, 'first prompt')
     await expect(tool.ctx.sessionTitle.refresh(toolSession)).rejects.toThrow(/output must contain text only/)
+
+    const unclosed = await harness(false, [
+      { type: 'text-delta', index: 0, text: '<think>We need output title only.' },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ])
+    const unclosedSession = await createLiveSession(unclosed.ctx, { id: brandString<SessionId>('all-unclosed-thinking') })
+    appendHumanPrompt(unclosedSession, 'first prompt')
+    await expect(unclosed.ctx.sessionTitle.refresh(unclosedSession)).rejects.toThrow(/produced no text/)
 
     const reasoning = await harness(false, [
       { type: 'block-start', index: 0, blockType: 'reasoning' },
