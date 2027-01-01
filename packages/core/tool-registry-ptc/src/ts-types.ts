@@ -12,6 +12,8 @@ import type { PtcProgramFormat } from '@deepseek-ai/dsh-ptc-runtime'
 import { assertSupportedJsonSchema, projectToolSchema } from '@deepseek-ai/dsh-tools'
 import type { JsonSchemaNode, JsonSchemaScalar, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
+import { flattenTypeDocument, shareTypes, typeDocument, type TypeDocument } from './type-document.ts'
+
 /** Internal PTC mode projection: the model-facing schema plus the canonical output schema. */
 export interface ToolSdkSchema extends Readonly<ToolSchema> {
   /** Validated canonical value returned by the tool binding. */
@@ -26,23 +28,18 @@ function renderKey(name: string): string {
   return IDENTIFIER.test(name) ? name : JSON.stringify(name)
 }
 
-/** One `indent`-deep line prefix (two spaces per level). */
-function pad(indent: number): string {
-  return '  '.repeat(indent)
-}
-
 /** Collapse whitespace runs into single spaces and trim outer whitespace. */
 function collapseProse(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }
 
 /** A one-line JSDoc block for a schema `description`, or no lines when there is none. */
-function docLines(description: unknown, indent: number): string[] {
+function docLines(description: unknown): string[] {
   if (typeof description !== 'string' || description.length === 0) return []
   // Collapse prose to stable one-line docs and escape comment closers so a
   // schema description cannot terminate generated JSDoc.
   const collapsed = collapseProse(description)
-  return [`${pad(indent)}/** ${collapsed.replaceAll('*/', String.raw`*\/`)} */`]
+  return [`\n  /** ${collapsed.replaceAll('*/', String.raw`*\/`)} */`]
 }
 
 /** Render one scalar already validated by the unified schema boundary. */
@@ -60,65 +57,25 @@ function renderConstrainedScalar(node: Record<string, unknown>, type: string): s
   return broad
 }
 
-/** A composable type document that can be flattened without recursive string concatenation. */
-interface TypeDocument {
-  readonly parts: readonly (string | TypeDocument)[]
-  readonly containsUnionOrIntersection: boolean
-}
-
-/** Build one document from captured parts while retaining the legacy array-parenthesization test. */
-function typeDocumentFrom(parts: readonly (string | TypeDocument)[]): TypeDocument {
-  return {
-    parts,
-    containsUnionOrIntersection: parts.some(part => typeof part === 'string'
-      ? part.includes('|') || part.includes('&')
-      : part.containsUnionOrIntersection),
-  }
-}
-
-/** Build a small document without an intermediate array at each call site. */
-function typeDocument(...parts: (string | TypeDocument)[]): TypeDocument {
-  return typeDocumentFrom(parts)
-}
-
-/** Flatten a nested document with an explicit work stack. */
-function flattenTypeDocument(document: TypeDocument): string {
-  const chunks: string[] = []
-  const tasks: (string | TypeDocument)[] = [document]
-  for (let task = tasks.pop(); task !== undefined; task = tasks.pop()) {
-    if (typeof task === 'string') {
-      chunks.push(task)
-      continue
-    }
-    for (let index = task.parts.length - 1; index >= 0; index--) {
-      const part = task.parts[index]
-      /* v8 ignore next -- the loop is bounded by the captured part count. */
-      if (part !== undefined) tasks.push(part)
-    }
-  }
-  return chunks.join('')
-}
-
 /** One explicit call frame for stack-safe schema-to-TypeScript rendering. */
 interface SchemaRenderFrame {
   readonly node: JsonSchemaNode
-  readonly indent: number
   phase: 'start' | 'children'
   kind?: 'oneOf' | 'array' | 'object'
-  children: { node: JsonSchemaNode; indent: number }[]
+  children: JsonSchemaNode[]
   childIndex: number
   childDocuments: TypeDocument[]
   entries: [string, JsonSchemaNode][]
 }
 
 /** Initialize one schema-render frame with empty aggregation state. */
-function schemaRenderFrame(node: JsonSchemaNode, indent: number): SchemaRenderFrame {
-  return { node, indent, phase: 'start', children: [], childIndex: 0, childDocuments: [], entries: [] }
+function schemaRenderFrame(node: JsonSchemaNode): SchemaRenderFrame {
+  return { node, phase: 'start', children: [], childIndex: 0, childDocuments: [], entries: [] }
 }
 
 /** Render an already asserted schema to a composable document. */
-function renderSupportedSchema(schema: JsonSchemaNode, indent: number): TypeDocument {
-  const frames: SchemaRenderFrame[] = [schemaRenderFrame(schema, indent)]
+function renderSupportedSchema(schema: JsonSchemaNode): TypeDocument {
+  const frames: SchemaRenderFrame[] = [schemaRenderFrame(schema)]
   let rootDocument: TypeDocument | undefined
   const finish = (document: TypeDocument): void => {
     frames.pop()
@@ -137,7 +94,7 @@ function renderSupportedSchema(schema: JsonSchemaNode, indent: number): TypeDocu
         /* v8 ignore next -- childIndex is bounded by children.length. */
         if (child === undefined) throw new Error('missing schema render child')
         frame.childIndex++
-        frames.push(schemaRenderFrame(child.node, child.indent))
+        frames.push(schemaRenderFrame(child))
         continue
       }
       if (frame.kind === 'oneOf') {
@@ -148,16 +105,11 @@ function renderSupportedSchema(schema: JsonSchemaNode, indent: number): TypeDocu
           /* v8 ignore next -- child documents correspond one-to-one with children. */
           if (child !== undefined) parts.push(child)
         }
-        finish(typeDocumentFrom(parts))
+        finish(typeDocument('inline', parts))
         continue
       }
       if (frame.kind === 'array') {
-        const child = frame.childDocuments[0]
-        /* v8 ignore next -- array frames always schedule exactly one child. */
-        if (child === undefined) throw new Error('missing array item type')
-        finish(child.containsUnionOrIntersection
-          ? typeDocument('(', child, ')[]')
-          : typeDocument(child, '[]'))
+        finish(typeDocument('array', frame.childDocuments))
         continue
       }
 
@@ -169,25 +121,24 @@ function renderSupportedSchema(schema: JsonSchemaNode, indent: number): TypeDocu
         /* v8 ignore next -- object entries and child documents have the same length. */
         if (entry === undefined || child === undefined) throw new Error('missing object property type')
         const [name, prop] = entry
-        for (const line of docLines(prop.description, frame.indent + 1)) parts.push('\n', line)
-        parts.push('\n', `${pad(frame.indent + 1)}${renderKey(name)}${required.has(name) ? '' : '?'}: `, child, ';')
+        parts.push(...docLines(prop.description), `\n  ${renderKey(name)}${required.has(name) ? '' : '?'}: `, child, ';')
       }
-      parts.push('\n', `${pad(frame.indent)}}`)
-      finish(typeDocumentFrom(parts))
+      parts.push('\n}')
+      finish(typeDocument('object', parts, frame.entries.map(([name]) => name)))
       continue
     }
 
     const node = frame.node
     if (node.oneOf !== undefined) {
       frame.kind = 'oneOf'
-      frame.children = Array.from(node.oneOf, child => ({ node: child, indent: frame.indent }))
+      frame.children = [...node.oneOf]
       frame.childIndex = 0
       frame.childDocuments = []
       frame.phase = 'children'
       continue
     }
     if (node.type === undefined) {
-      finish(typeDocument('JsonValue'))
+      finish(typeDocument('inline', ['JsonValue']))
       continue
     }
     switch (node.type) {
@@ -196,14 +147,14 @@ function renderSupportedSchema(schema: JsonSchemaNode, indent: number): TypeDocu
       case 'integer':
       case 'boolean':
       case 'null':
-        finish(typeDocument(renderConstrainedScalar(node as Record<string, unknown>, node.type)))
+        finish(typeDocument('inline', [renderConstrainedScalar(node as Record<string, unknown>, node.type)]))
         break
       case 'array':
         if (node.items === undefined) {
-          finish(typeDocument('JsonValue[]'))
+          finish(typeDocument('inline', ['JsonValue[]']))
         } else {
           frame.kind = 'array'
-          frame.children = [{ node: node.items, indent: frame.indent }]
+          frame.children = [node.items]
           frame.childIndex = 0
           frame.childDocuments = []
           frame.phase = 'children'
@@ -213,11 +164,11 @@ function renderSupportedSchema(schema: JsonSchemaNode, indent: number): TypeDocu
         const open = node.additionalProperties !== false
         const entries = Object.entries(node.properties ?? {})
         if (entries.length === 0) {
-          finish(typeDocument(open ? 'Record<string, JsonValue>' : 'Record<string, never>'))
+          finish(typeDocument('inline', [open ? 'Record<string, JsonValue>' : 'Record<string, never>']))
         } else {
           frame.kind = 'object'
           frame.entries = entries
-          frame.children = entries.map(([, child]) => ({ node: child, indent: frame.indent + 1 }))
+          frame.children = entries.map(([, child]) => child)
           frame.childIndex = 0
           frame.childDocuments = []
           frame.phase = 'children'
@@ -226,12 +177,22 @@ function renderSupportedSchema(schema: JsonSchemaNode, indent: number): TypeDocu
       }
       /* v8 ignore next -- assertSupportedJsonSchema narrowed this closed type union. */
       default:
-        finish(typeDocument('unknown'))
+        finish(typeDocument('inline', ['unknown']))
     }
   }
 
   /* v8 ignore next -- every root frame produces one document. */
-  return rootDocument ?? typeDocument('unknown')
+  return rootDocument ?? typeDocument('inline', ['unknown'])
+}
+
+/** Render any schema, with `unknown` for a malformed or unsupported one. */
+function renderSchema(schema: unknown): TypeDocument {
+  try {
+    assertSupportedJsonSchema(schema)
+    return renderSupportedSchema(schema)
+  } catch {
+    return typeDocument('inline', ['unknown'])
+  }
 }
 
 /**
@@ -243,12 +204,7 @@ function renderSupportedSchema(schema: JsonSchemaNode, indent: number): TypeDocu
  * @returns the TS type text (multi-line for objects with properties).
  */
 export function jsonSchemaToTs(schema: unknown, indent = 0): string {
-  try {
-    assertSupportedJsonSchema(schema)
-    return flattenTypeDocument(renderSupportedSchema(schema, indent))
-  } catch {
-    return 'unknown'
-  }
+  return flattenTypeDocument(renderSchema(schema), indent)
 }
 
 /** Render the argument and call instructions for the selected execution syntax. */
@@ -346,7 +302,8 @@ export function projectBindingSchema(definition: ToolDefinition, detach: boolean
 /**
  * Render the full `tools:sdk` prompt section: the fixed usage instructions,
  * shared runtime declarations, and one per-tool section with its description
- * and `tools.<name>` signature.
+ * and `tools.<name>` signature. A type that several places repeat is declared
+ * once, in the section of the first tool that uses it.
  * Deterministic — tools are emitted in lexicographic name order, so an
  * unchanged tool set produces byte-identical text across assemblies. The sort
  * is not a total order on byte-equal names, so two schemas sharing a name
@@ -365,15 +322,23 @@ export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat:
     'declare function inspect(...values: unknown[]): void;',
     ['declare class ToolCallError extends Error {', '  readonly name: "ToolCallError";', '  readonly toolName: string;', '}'].join('\n'),
   ].join('\n\n')
-  const toolSections = sorted.map((schema) => {
+  const tools = sorted.map(schema => ({
+    schema,
+    args: renderSchema(schema.parameters),
+    // FIXME: Derive program return types from tool-declared adaptations, together with the binding adapter in ptc.ts.
+    result: schema.name === 'read_image' ? typeDocument('inline', ['Image']) : renderSchema(schema.output),
+  }))
+  const { nameOf, declarations } = shareTypes(tools.flatMap(({ schema: { name: tool }, args, result }) => [
+    { tool, label: 'Args', document: args },
+    { tool, label: 'Result', document: result },
+  ]))
+  const toolSections = tools.map(({ schema, args, result }) => {
     const binding = IDENTIFIER.test(schema.name)
       ? `tools.${schema.name}`
       : `tools[${JSON.stringify(schema.name)}]`
-    const params = jsonSchemaToTs(schema.parameters, 0)
-    // FIXME: Derive program return types from tool-declared adaptations, together with the binding adapter in ptc.ts.
-    const output = schema.name === 'read_image' ? 'Image'
-      : `${schema.name === 'cua' ? 'Image | ' : ''}${jsonSchemaToTs(schema.output, 0)}`
-    const signature = `\`\`\`ts\n${binding}: (args: ${params}) => Promise<${output}>\n\`\`\``
+    const params = nameOf(args) ?? flattenTypeDocument(args, 0, nameOf)
+    const output = `${schema.name === 'cua' ? 'Image | ' : ''}${nameOf(result) ?? flattenTypeDocument(result, 0, nameOf)}`
+    const signature = ['```ts', ...declarations.get(schema.name) ?? [], `${binding}: (args: ${params}) => Promise<${output}>`, '```'].join('\n')
     const heading = `Available \`run_code\` tool \`${collapseProse(schema.name).replaceAll('`', '\\`')}\`:`
     const description = collapseProse(schema.description).replace(/^(?:#|```)/, '\\$&')
     return description.length > 0
