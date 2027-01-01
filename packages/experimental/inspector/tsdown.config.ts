@@ -20,7 +20,7 @@ const worker: UserConfig = {
   fixedExtension: false,
   dts: false,
   clean: false,
-  outputOptions: { inlineDynamicImports: true },
+  codeSplitting: false,
   deps: { neverBundle: specifier => (
     specifier === 'ws' || specifier === '@deepseek-ai/dsh-app-boot/worker/profile-resolution-bootstrap'
   ) },

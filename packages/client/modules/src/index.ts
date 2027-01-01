@@ -21,7 +21,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Entry } from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
-import manifest from '../package.json' with { type: 'json' }
+import manifest from '@deepseek-ai/dsh-client-modules/package.json' with { type: 'json' }
 import { PACKAGE_ASSET_SEGMENT, packageAssetMediaType } from './assets.ts'
 import { bootInjections, orderByModuleGraph } from './boot-graph.ts'
 import { CLIENT_CHUNK_FILE } from './chunks.ts'

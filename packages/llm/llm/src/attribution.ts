@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-llm/attribution
  */
 
-import manifest from '../package.json' with { type: 'json' }
+import manifest from '@deepseek-ai/dsh-llm/package.json' with { type: 'json' }
 
 // The package's own manifest is the single source of the version, so the User-Agent cannot drift from what is
 // published. A static import also reaches the standalone executable, which has no manifest file to read.

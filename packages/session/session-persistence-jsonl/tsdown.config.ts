@@ -4,6 +4,8 @@ import { defineConfig } from 'tsdown'
 export default defineConfig(({ env }) => env?.DSH_BUILD_FACE === 'client' ? [] : [
   {
     entry: ['lib/types/index.js'],
+    // Imported only on Bun; rolldown knows Node's built-in modules alone.
+    deps: { neverBundle: ['bun:ffi'] },
     outDir: 'lib',
     format: ['esm'],
     platform: 'node',
