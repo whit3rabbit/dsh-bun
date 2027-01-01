@@ -7,6 +7,7 @@ import type { ImageAttachmentRef, RequestImageAttachment } from '@deepseek-ai/ds
 import { createAssistantMessage, createToolResultMessage, LlmError, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { DeepSeekFileId } from '../src/file-id.ts'
 import { DeepSeekFileStore } from '../src/file-store.ts'
+import type { DeepSeekFetch } from '../src/files-api.ts'
 import { resolveAdapterOptions } from '../src/config.ts'
 import type { Options as Config } from '../src/config.ts'
 import { DeepSeekAdapter } from '../src/adapter.ts'
@@ -50,7 +51,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 describe('Messages Files requests', () => {
   it.each([undefined, 1] as const)('bounds concurrent uploads and preserves wire order with concurrency %s', async (limit) => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => success())
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => success())
     vi.stubGlobal('fetch', fetchImpl)
     const h = harness(limit === undefined ? {} : { fileUploadConcurrency: limit })
     const images = ['a', 'b', 'c', 'd'].map(digit => ({ ...ref, attachmentId: brandString<AttachmentId>(`sha256:${digit.repeat(64)}`) }))
@@ -80,7 +81,7 @@ describe('Messages Files requests', () => {
   })
 
   it('cancels sibling uploads and leaves queued images for inline fallback', async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => success())
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => success())
     vi.stubGlobal('fetch', fetchImpl)
     const h = harness()
     const images = ['a', 'b', 'c', 'd'].map(digit => ({ ...ref, attachmentId: brandString<AttachmentId>(`sha256:${digit.repeat(64)}`) }))
@@ -104,7 +105,7 @@ describe('Messages Files requests', () => {
   })
 
   it('keeps nested tool-result images in order and sends only Files ids with the beta header', async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => success())
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => success())
     vi.stubGlobal('fetch', fetchImpl)
     const h = harness()
     const callId = brandString<ToolCallId>('image-tool')
@@ -128,7 +129,7 @@ describe('Messages Files requests', () => {
   })
 
   it('invalidates the named stale id once and prepares extensions for each HTTP attempt', async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(rejected('file-a expired')).mockImplementation(async () => success())
+    const fetchImpl = vi.fn<DeepSeekFetch>().mockResolvedValueOnce(rejected('file-a expired')).mockImplementation(async () => success())
     vi.stubGlobal('fetch', fetchImpl)
     const h = harness()
     await chunks(h.adapter.stream(request([ref, second])))
@@ -142,7 +143,7 @@ describe('Messages Files requests', () => {
     const stale = new Response(JSON.stringify({ error: { type: 'invalid_request_error', message: 'file-a expired' } }), {
       status: 400, headers: { 'x-ds-request-id': 'request-stale', 'x-ds-trace-id': 'trace-stale' },
     })
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(stale).mockRejectedValueOnce(new TypeError('network down'))
+    const fetchImpl = vi.fn<DeepSeekFetch>().mockResolvedValueOnce(stale).mockRejectedValueOnce(new TypeError('network down'))
     vi.stubGlobal('fetch', fetchImpl)
     const h = harness()
     await expect(chunks(h.adapter.stream(request()))).rejects.toHaveProperty('failure', { message: 'DeepSeek Messages transport failed', code: 'TRANSPORT' })
@@ -150,7 +151,7 @@ describe('Messages Files requests', () => {
   })
 
   it('invalidates all referenced mappings when the provider identifies no particular stale id, then fails after one retry', async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => rejected('file id not found'))
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => rejected('file id not found'))
     vi.stubGlobal('fetch', fetchImpl)
     const h = harness()
     await expect(chunks(h.adapter.stream(request([ref, second])))).rejects.toMatchObject({ code: 'INVALID_REQUEST' })
@@ -160,7 +161,7 @@ describe('Messages Files requests', () => {
   })
 
   it('attributes normalized-image rejection without retrying its bytes as inline', async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => rejected('invalid image file-a'))
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => rejected('invalid image file-a'))
     vi.stubGlobal('fetch', fetchImpl)
     const h = harness()
     await expect(chunks(h.adapter.stream(request()))).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('message 1, image 1') as string })
@@ -169,7 +170,7 @@ describe('Messages Files requests', () => {
   })
 
   it('switches every retained image to inline after a partial upload failure', async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => success())
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => success())
     vi.stubGlobal('fetch', fetchImpl)
     const h = harness()
     h.ensureUploaded
@@ -184,7 +185,7 @@ describe('Messages Files requests', () => {
   })
 
   it('applies the tighter inline byte budget only after Files resolution fails', async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => success())
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => success())
     vi.stubGlobal('fetch', fetchImpl)
     const h = harness({
       maxInlineRequestImageBytes: 4, inlineImageOffloadByteQuantum: 1, maxImagesPerRequest: 2, imageOffloadCountQuantum: 1,
@@ -219,7 +220,7 @@ describe('Messages Files requests', () => {
     { maxRequestFilesBytes: 5, imageOffloadByteQuantum: 1, maxImagesPerRequest: 2, imageOffloadCountQuantum: 1 },
     { maxRequestFilesBytes: 100, imageOffloadByteQuantum: 1, maxImagesPerRequest: 1, imageOffloadCountQuantum: 1 },
   ])('requires durable offload of repeated occurrences before upload for %j', async (config) => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => success())
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => success())
     vi.stubGlobal('fetch', fetchImpl)
     const h = harness(config)
     const original = request([ref, ref])
@@ -253,7 +254,7 @@ describe('Messages Files requests', () => {
   })
 
   it('falls back when the Files deadline expires but never converts caller cancellation into another request', async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => success())
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => success())
     vi.stubGlobal('fetch', fetchImpl)
     const h = harness({ filesApiTimeoutMs: 20 })
     let entered!: () => void
@@ -278,7 +279,7 @@ describe('Messages Files requests', () => {
   })
 
   it('ends a pending upload with its withdrawn credential and sends no request', async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => success())
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => success())
     vi.stubGlobal('fetch', fetchImpl)
     const withdrawn = new AbortController()
     const h = harness({}, withdrawn.signal)

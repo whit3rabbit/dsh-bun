@@ -293,7 +293,7 @@ it('passes the 60-second abort signal to the HTTP transport', async () => {
   const controller = new AbortController()
   const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal)
   onTestFinished(() => { timeout.mockRestore() })
-  const request: typeof fetch = async (_url, options) => {
+  const request: (...args: Parameters<typeof fetch>) => Promise<Response> = async (_url, options) => {
     expect(options?.signal).toBe(controller.signal)
     controller.abort(new DOMException('fixture timeout', 'TimeoutError'))
     options?.signal?.throwIfAborted()

@@ -34,6 +34,15 @@ const typedLoopbackFixtureModule = loopbackFixtureModule as unknown as {
 const { applyLoopbackServerEffect } = typedLoopbackFixtureModule
 const nativeFetch = globalThis.fetch
 
+/**
+ * Replace the global `fetch`, keeping extras of the real one such as Bun's `preconnect`.
+ * @param replacement - Mock that answers the requests.
+ * @returns the installed function, which is the mock itself.
+ */
+function installFetch<T extends (...args: Parameters<typeof fetch>) => Promise<Response>>(replacement: T): T & typeof fetch {
+  return globalThis.fetch = Object.assign(replacement, nativeFetch)
+}
+
 class FixtureServer extends EventEmitter {
   readonly started = Promise.withResolvers<undefined>()
   listening = false
@@ -142,8 +151,7 @@ describe('snapshot HTTP fixture lifecycle', () => {
 
   it('maps every fetch input form and rejects another path on the recorded authority', async () => {
     const server = nextServer()
-    const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => new Response('{}'))
-    globalThis.fetch = fetchMock
+    const fetchMock = installFetch(vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => new Response('{}')))
     const ctx = new Context()
     const fiber = ctx.use(searchFixture)
     await server.started.promise
@@ -182,8 +190,7 @@ describe('snapshot HTTP fixture lifecycle', () => {
 
   it('preserves a later fetch wrapper while still closing the listener and reporting the ownership error', async () => {
     const server = nextServer()
-    const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => new Response('{}'))
-    globalThis.fetch = fetchMock
+    installFetch(vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => new Response('{}')))
     const ctx = new Context()
     const errors = captureErrors(ctx)
     const fiber = ctx.use(searchFixture)
@@ -192,8 +199,7 @@ describe('snapshot HTTP fixture lifecycle', () => {
     await fiber
 
     const fixtureFetch = globalThis.fetch
-    const laterFetch = vi.fn((input: string | URL | Request, init?: RequestInit) => fixtureFetch(input, init))
-    globalThis.fetch = laterFetch
+    const laterFetch = installFetch(vi.fn((input: string | URL | Request, init?: RequestInit) => fixtureFetch(input, init)))
     await fiber.dispose()
 
     expect(globalThis.fetch).toBe(laterFetch)

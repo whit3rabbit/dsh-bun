@@ -32,6 +32,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import { DeepSeekAdapter } from '../src/adapter.ts'
 import { object } from '../src/replay.ts'
 import { DeepSeekFileStore } from '../src/file-store.ts'
+import type { DeepSeekFetch } from '../src/files-api.ts'
 import { resolveAdapterOptions } from '../src/config.ts'
 import * as Messages from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import * as AccountProvider from '@deepseek-ai/dsh-llm-deepseek-account'
@@ -185,7 +186,7 @@ describe('direct Messages HTTP', () => {
     ['https://provider.example/anthropic', 'https://provider.example/anthropic/v1/messages'],
     ['https://v1.provider.example', 'https://v1.provider.example/v1/messages'],
   ])('resolves the Messages endpoint from %s', async (baseURL, expected) => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(sse(textEvents), {
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => new Response(sse(textEvents), {
       headers: { 'content-type': 'text/event-stream' },
     }))
     vi.stubGlobal('fetch', fetchImpl)
@@ -827,7 +828,7 @@ it.each([
   await ctx.use(expected === 'account-token' ? AccountProvider : Messages, { baseURL })
   const parent = await createLiveSession(ctx, { id: brandString<SessionId>('credential-endpoint-parent') })
   const child = await createLiveSession(ctx, { id: brandString<SessionId>('credential-endpoint-subagent'), meta: { origin: 'subagent', parentSession: parent.id } })
-  const request = vi.fn<typeof fetch>((_input, init) => {
+  const request = vi.fn<DeepSeekFetch>((_input, init) => {
     const headers = new Headers(init?.headers)
     expect(headers.has('authorization')).toBe(false)
     expect(headers.get('x-api-key')).toBe(expected === 'account-token' ? null : expected)
