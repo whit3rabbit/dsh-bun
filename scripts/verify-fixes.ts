@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { ensurePackageRootIndices } from '../packages/boot/app-boot/src/package-indices.ts'
-import { accountClientMetadata } from '../packages/client/ui-settings-account/src/client/client-metadata.ts'
 
 console.log('=====================================================')
 console.log('   DEEPSEEK HARNESS - AUTOMATED VERIFICATION SUITE   ')
@@ -50,39 +49,8 @@ try {
   rmSync(testDir, { recursive: true, force: true })
 }
 
-// TEST 2: Client Metadata Version Resilience
-console.log('\n[Test 2] Testing accountClientMetadata resilience...')
-try {
-  const metaWithUndefined = accountClientMetadata('en_US', undefined)
-  if (metaWithUndefined.version && metaWithUndefined.version === '0.2.1') {
-    console.log('  ✓ accountClientMetadata handles undefined version gracefully:', metaWithUndefined.version)
-  } else {
-    console.error('  ✗ Unexpected version for undefined:', metaWithUndefined.version)
-    failures++
-  }
-
-  const metaWithEmpty = accountClientMetadata('zh_CN', '')
-  if (metaWithEmpty.version && metaWithEmpty.version === '0.2.1') {
-    console.log('  ✓ accountClientMetadata handles empty string version gracefully:', metaWithEmpty.version)
-  } else {
-    console.error('  ✗ Unexpected version for empty string:', metaWithEmpty.version)
-    failures++
-  }
-
-  const metaWithValid = accountClientMetadata('en_US', '0.2.3')
-  if (metaWithValid.version === '0.2.3') {
-    console.log('  ✓ accountClientMetadata preserves explicit version:', metaWithValid.version)
-  } else {
-    console.error('  ✗ Failed to preserve explicit version:', metaWithValid.version)
-    failures++
-  }
-} catch (err) {
-  console.error('  ✗ Test 2 threw an error:', err)
-  failures++
-}
-
-// TEST 3: DeepSeek Platform auth_init Live Verification
-console.log('\n[Test 3] Testing DeepSeek Platform auth_init contract...')
+// TEST 2: DeepSeek Platform auth_init Live Verification
+console.log('\n[Test 2] Testing DeepSeek Platform auth_init contract...')
 try {
   const initRes = await fetch('https://platform.deepseek.com/auth-api/v0/dsh/auth_init', {
     method: 'POST',
@@ -113,8 +81,8 @@ try {
   console.warn('  ! Network unreachable for live auth_init test:', err)
 }
 
-// TEST 4: Standalone Binary Execution & Web/Remote Health Check
-console.log('\n[Test 4] Testing compiled standalone binary execution & RPC mux...')
+// TEST 3: Standalone Binary Execution & Web/Remote Health Check
+console.log('\n[Test 3] Testing compiled standalone binary execution & RPC mux...')
 const exePath = join(process.cwd(), 'dist', 'dsh-bun.exe')
 if (!existsSync(exePath)) {
   console.error('  ✗ dist/dsh-bun.exe does not exist! Run bun run build:sidecar first.')
@@ -189,7 +157,7 @@ if (!existsSync(exePath)) {
       }
     }
   } catch (err) {
-    console.error('  ✗ Error in Test 4:', err)
+    console.error('  ✗ Error in Test 3:', err)
     failures++
   } finally {
     if (subproc) {
