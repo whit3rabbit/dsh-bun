@@ -16,6 +16,7 @@ import {
   executeSessionTitleLlm,
   resolveSessionTitleLlmConfig,
   SessionTitleLlmConfigFields,
+  withoutInlineThinking,
   type ResolvedSessionTitleLlmConfig,
   type SessionTitleLlmConfig,
   type SessionTitleLlmResponse,
@@ -133,7 +134,7 @@ function titleFromResponse(response: SessionTitleLlmResponse): string {
     throw new Error('session-title-llm: title output must contain text only')
   }
   const text = extractTextContent(response.blocks, { separator: ' ' })
-  const title = normalizeSessionTitle(titleFromOutput(text), Number.MAX_SAFE_INTEGER)
+  const title = normalizeSessionTitle(titleFromOutput(withoutInlineThinking(text)), Number.MAX_SAFE_INTEGER)
   if (title.length === 0) throw new Error('session-title-llm: title model produced no text')
   return title
 }
