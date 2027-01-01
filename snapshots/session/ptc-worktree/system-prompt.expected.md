@@ -149,12 +149,7 @@ Available `run_code` tool `create_goal`:
 
 Create a persisted goal that keeps this session working across automatic continuation rounds. Use it when the direct human request is a long-running objective, even if the user did not say "goal"; not for single-turn work.
 ```ts
-tools.create_goal: (args: {
-  /** The concrete completion objective inferred from the direct human request. */
-  objective: string;
-  /** Optional positive safe-integer limit on automatic continuation rounds. */
-  max_goal_rounds?: number;
-}) => Promise<{
+type CreateGoalResult = {
   goal: null;
 } | {
   goal: {
@@ -170,7 +165,13 @@ tools.create_goal: (args: {
     };
   };
   activation: "armed" | "disarmed";
-}>
+}
+tools.create_goal: (args: {
+  /** The concrete completion objective inferred from the direct human request. */
+  objective: string;
+  /** Optional positive safe-integer limit on automatic continuation rounds. */
+  max_goal_rounds?: number;
+}) => Promise<CreateGoalResult>
 ```
 
 Available `run_code` tool `edit`:
@@ -228,23 +229,7 @@ Available `run_code` tool `get_goal`:
 
 Read the current session goal, including the id and revision that update_goal requires.
 ```ts
-tools.get_goal: (args: Record<string, JsonValue>) => Promise<{
-  goal: null;
-} | {
-  goal: {
-    id: string;
-    revision: number;
-    objective: string;
-    phase: "active" | "paused" | "blocked" | "complete";
-    roundsStarted: number;
-    maxGoalRounds: number;
-    blockedReason?: {
-      code: string;
-      message: string;
-    };
-  };
-  activation: "armed" | "disarmed";
-}>
+tools.get_goal: (args: Record<string, JsonValue>) => Promise<CreateGoalResult>
 ```
 
 Available `run_code` tool `glob`:
@@ -290,30 +275,7 @@ Available `run_code` tool `job_kill`:
 
 Request cancellation of a running background job.
 ```ts
-tools.job_kill: (args: {
-  /** Job id returned by the tool that started the background work. */
-  job_id: string;
-  /** Optional short reason, recorded in the log and forwarded to the job. */
-  reason?: string;
-}) => Promise<{
-  outcome: "cancellation-requested" | "already-finished";
-  job: {
-    id: string;
-    kind: string;
-    label: string;
-    status: "running" | "stopping" | "completed" | "killed" | "failed";
-    detail?: string;
-    startedAt: number;
-    finishedAt?: number;
-  };
-}>
-```
-
-Available `run_code` tool `job_list`:
-
-List your background jobs (running and finished) with their ids, kinds, and statuses.
-```ts
-tools.job_list: (args: Record<string, JsonValue>) => Promise<({
+type JobKillJob = {
   id: string;
   kind: string;
   label: string;
@@ -321,7 +283,23 @@ tools.job_list: (args: Record<string, JsonValue>) => Promise<({
   detail?: string;
   startedAt: number;
   finishedAt?: number;
-})[]>
+}
+tools.job_kill: (args: {
+  /** Job id returned by the tool that started the background work. */
+  job_id: string;
+  /** Optional short reason, recorded in the log and forwarded to the job. */
+  reason?: string;
+}) => Promise<{
+  outcome: "cancellation-requested" | "already-finished";
+  job: JobKillJob;
+}>
+```
+
+Available `run_code` tool `job_list`:
+
+List your background jobs (running and finished) with their ids, kinds, and statuses.
+```ts
+tools.job_list: (args: Record<string, JsonValue>) => Promise<JobKillJob[]>
 ```
 
 Available `run_code` tool `job_output`:
@@ -337,15 +315,7 @@ tools.job_output: (args: {
   timeout_ms?: number;
 }) => Promise<{
   text: string;
-  job: {
-    id: string;
-    kind: string;
-    label: string;
-    status: "running" | "stopping" | "completed" | "killed" | "failed";
-    detail?: string;
-    startedAt: number;
-    finishedAt?: number;
-  };
+  job: JobKillJob;
 }>
 ```
 
@@ -521,23 +491,7 @@ tools.update_goal: (args: {
   max_goal_rounds?: number;
   /** Required only with action blocked: the concrete condition that persisted across rounds and blocks progress. */
   blocked_reason?: string;
-}) => Promise<{
-  goal: null;
-} | {
-  goal: {
-    id: string;
-    revision: number;
-    objective: string;
-    phase: "active" | "paused" | "blocked" | "complete";
-    roundsStarted: number;
-    maxGoalRounds: number;
-    blockedReason?: {
-      code: string;
-      message: string;
-    };
-  };
-  activation: "armed" | "disarmed";
-}>
+}) => Promise<CreateGoalResult>
 ```
 
 Available `run_code` tool `wait_agent`:

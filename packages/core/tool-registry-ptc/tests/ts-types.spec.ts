@@ -273,6 +273,126 @@ describe('renderToolsSdk', () => {
   })
 })
 
+describe('renderToolsSdk shared types', () => {
+  const row: JsonSchemaNode = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      id: { type: 'string', description: 'Identifier that later calls use to name this row again, unchanged between calls.' },
+      state: { type: 'string', enum: ['waiting', 'running', 'finished', 'failed', 'cancelled'] },
+      detail: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { note: { type: 'string', description: 'What happened last, in one sentence that a user can read.' } },
+      },
+    },
+    required: ['id', 'state'],
+  }
+  const tool = (name: string, output: JsonSchemaNode, parameters: JsonSchemaNode = { type: 'object', properties: {} }): ToolSdkSchema => ({
+    name, description: `Call ${name}.`, parameters: parameters as Record<string, unknown>, output,
+  })
+  const holding = (key: string, value: JsonSchemaNode): JsonSchemaNode => ({
+    type: 'object', additionalProperties: false, properties: { [key]: value }, required: [key],
+  })
+  const list = tool('row_list', holding('rows', { type: 'array', items: row }))
+  const view = tool('row_view', holding('row', structuredClone(row)))
+  const count = (text: string, part: string): number => text.split(part).length - 1
+
+  it('declares a type that several tools return once, before the first tool that uses it', () => {
+    const text = renderToolsSdk([view, list])
+    expect(text).toContain([
+      'Call row_list.',
+      '```ts',
+      'type RowListRows = {',
+      '  /** Identifier that later calls use to name this row again, unchanged between calls. */',
+      '  id: string;',
+      '  state: "waiting" | "running" | "finished" | "failed" | "cancelled";',
+      '  detail?: {',
+      '    /** What happened last, in one sentence that a user can read. */',
+      '    note?: string;',
+      '  };',
+      '}',
+      'tools.row_list: (args: Record<string, JsonValue>) => Promise<{',
+      '  rows: RowListRows[];',
+      '}>',
+      '```',
+    ].join('\n'))
+    expect(text).toContain('tools.row_view: (args: Record<string, JsonValue>) => Promise<{\n  row: RowListRows;\n}>')
+    expect(count(text, 'Identifier that later calls use')).toBe(1)
+  })
+
+  it('leaves a type alone that is used once, is short, or differs in a description', () => {
+    expect(renderToolsSdk([list])).not.toContain('type RowList')
+    const short = holding('ok', { type: 'boolean' })
+    expect(renderToolsSdk([tool('a', holding('x', short)), tool('b', holding('y', short))])).not.toMatch(/^type [AB]/m)
+    const other = structuredClone(row) as { properties: Record<string, JsonSchemaNode> }
+    other.properties.id = { type: 'string', description: 'Another meaning of the identifier, which a reader must be told about.' }
+    const text = renderToolsSdk([list, tool('row_view', holding('row', other))])
+    expect(text).not.toMatch(/^type Row/m)
+    expect(text).toContain('Another meaning of the identifier')
+  })
+
+  it('shares a type between arguments and results, and when a whole result repeats', () => {
+    const save = tool('row_save', structuredClone(row), holding('row', row))
+    const text = renderToolsSdk([save])
+    expect(text).toContain('tools.row_save: (args: {\n  row: RowSaveRow;\n}) => Promise<RowSaveRow>')
+    expect(renderToolsSdk([tool('a', row), tool('b', row)])).toContain('tools.b: (args: Record<string, JsonValue>) => Promise<AResult>')
+  })
+
+  it('names a shared type inside another shared type', () => {
+    const pair: JsonSchemaNode = {
+      type: 'object', additionalProperties: false, properties: { before: row, after: row, why: { type: 'string', description: 'The reason that was given for the change.'.repeat(8) } },
+    }
+    const text = renderToolsSdk([tool('a', holding('change', pair)), tool('b', holding('last', pair))])
+    expect(text.indexOf('type ABefore = {')).toBeGreaterThan(0)
+    expect(text.indexOf('type ABefore = {')).toBeLessThan(text.indexOf('type AChange = {'))
+    expect(text).toContain('type AChange = {\n  before?: ABefore;\n  after?: ABefore;')
+    expect(count(text, 'Identifier that later calls use')).toBe(1)
+  })
+
+  it('shares a union that other unions contain as a whole', () => {
+    const arm = (kind: string): JsonSchemaNode => ({ ...row, properties: { ...row.properties, kind: { type: 'string', const: kind } } })
+    const union: JsonSchemaNode = { oneOf: [arm('weekly'), arm('daily')] }
+    const text = renderToolsSdk([
+      tool('a', { oneOf: [union, { type: 'string' }] }),
+      tool('b', holding('rows', { type: 'array', items: union })),
+    ])
+    expect(text).toContain('tools.a: (args: Record<string, JsonValue>) => Promise<AResult | string>')
+    expect(text).toContain('rows: AResult[];')
+    expect(text).toMatch(/^type AResult = \{[^]*?kind\?: "weekly";\n\} \| \{[^]*?kind\?: "daily";\n\}$/m)
+  })
+
+  it('makes a valid and unique name from any tool and property name', () => {
+    const second = structuredClone(row) as { properties: Record<string, JsonSchemaNode> }
+    second.properties.id = { type: 'string', description: 'A second row type with its own wording, so that both need a name.' }
+    const both = holding('x', { oneOf: [row, second] })
+    const text = renderToolsSdk([
+      tool('3d.tool`*/', { type: 'object', properties: { '}; evil()\n': both, again: row, more: second } }),
+    ])
+    const names = [...text.matchAll(/^type (.+?) = /gm)].map(match => match[1])
+    expect(names).toEqual(['JsonValue', 'T3dToolX', 'T3dToolX2'])
+  })
+
+  it('does not count a result that the program receives as an Image', () => {
+    const image = { ...tool('read_image', row) }
+    expect(renderToolsSdk([image, tool('row_view', row)])).not.toMatch(/^type R/m)
+  })
+
+  it('renders an unsupported schema as unknown beside shared types', () => {
+    const broken: ToolSdkSchema = { ...view, name: 'broken', parameters: { $ref: 'x' } }
+    expect(renderToolsSdk([broken, list, view])).toContain('tools.broken: (args: unknown) => Promise<{\n  row: BrokenRow;\n}>')
+  })
+
+  it('is deterministic and handles deep nesting without using the JavaScript call stack', () => {
+    expect(renderToolsSdk([list, view])).toBe(renderToolsSdk([view, list]))
+    let deep: JsonSchemaNode = row
+    for (let index = 0; index < 2_000; index++) deep = { oneOf: [deep, { type: 'null' }] }
+    const text = renderToolsSdk([tool('a', deep), tool('b', deep)])
+    expect(text).toContain('tools.b: (args: Record<string, JsonValue>) => Promise<AResult>')
+    expect(count(text, 'Identifier that later calls use')).toBe(1)
+  })
+})
+
 describe('omitSandboxParameters', () => {
   it('strips canonical sandbox_permissions and justification from object properties and required', () => {
     const input = {

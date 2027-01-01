@@ -87,6 +87,8 @@ TypeScript 中的 `read_image` 与 CUA 截图操作返回 `Image`，其中包含
 - [`src/index.ts`](src/index.ts) — `PtcToolRegistry` 及其 `mountRoot()`、根注册表插件、按步骤固定的绑定与宿主环境重置。
 - [`src/ptc.ts`](src/ptc.ts) — 程序入口：schema 文本、运行时检查、嵌套绑定与结果投影。
 - [`src/ptc-calls.ts`](src/ptc-calls.ts) — 调用准入和取消；重置等待运行时释放及嵌套工具清理后，才接纳新调用。
+- [`src/ts-types.ts`](src/ts-types.ts) — SDK 文本：由工具 schema 生成的类型、使用说明，以及每个工具一节。
+- [`src/type-document.ts`](src/type-document.ts) — 以树表示的类型，以及选择哪些重复类型在 SDK 中只声明一次。
 
 </details>
 
@@ -138,7 +140,7 @@ Error: code run failed (abort): run_code exceeded its limit of 2048 tool calls (
 
 #### Token 影响
 
-每次请求的固定成本与可见定义成正比。PTC mode 使用生成的 SDK 文本加一个传输 schema 取代最终工具 schema，但不承诺普遍减少成本。调用额度不增加 SDK 或 schema 文本；超限诊断通过该次运行的失败结果消耗 token。
+每次请求的固定成本与可见定义成正比。PTC mode 使用生成的 SDK 文本加一个传输 schema 取代最终工具 schema，但不承诺普遍减少成本。多个工具重复的类型（例如几个工具都返回的行）如果只声明一次至少能节省 200 个字符，就在首个使用它的工具一节中声明一次，`type` 名取自该工具名和属性名。调用额度不增加 SDK 或 schema 文本；超限诊断通过该次运行的失败结果消耗 token。
 
 #### KV Cache 影响
 
