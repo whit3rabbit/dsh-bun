@@ -25,6 +25,12 @@ const root = resolve(import.meta.dir, '..')
 const binary = join(root, 'dist', process.platform === 'win32' ? 'dsh-bun.exe' : 'dsh-bun')
 /** Time each profile stays up, so work scheduled shortly after boot is included. */
 const OBSERVE_MS = 12_000
+/**
+ * Limit for `web` and `desktop` to print their address. Their observation starts then, because a busy CI runner
+ * can need more than `OBSERVE_MS` to boot.
+ */
+const STARTUP_MS = 60_000
+const ADDRESS = /dsh web: (http:\/\/\S+)/u
 const source = [process.execPath, join(root, 'apps/cli/src/bin.ts')]
 /**
  * Launch command of each profile that serves until stopped. The binary embeds only the `web` and `headless`
@@ -60,7 +66,7 @@ async function recordingProxy(): Promise<{ url: string; requests: string[]; clos
  * @returns why the page is not acceptable, or undefined.
  */
 async function pagePolicyFailure(output: string): Promise<string | undefined> {
-  const url = /dsh web: (http:\/\/\S+)/u.exec(output)?.[1]
+  const url = ADDRESS.exec(output)?.[1]
   if (url === undefined) return 'printed no address'
   const login = await fetch(url, { redirect: 'manual' })
   const page = await fetch(new URL('/', url), { headers: { cookie: login.headers.get('set-cookie')?.split(';')[0] ?? '' } })
@@ -109,24 +115,28 @@ async function observeMessage(): Promise<{ requests: string[]; failure?: string 
 /** Boot one profile and return the requests it attempted, or why it did not stay up. */
 async function observe(name: string, command: string[]): Promise<{ requests: string[]; failure?: string }> {
   const desktop = name === 'desktop'
+  const printsAddress = desktop || name === 'web'
   const home = mkdtempSync(join(tmpdir(), 'dsh-no-callouts-'))
   const proxy = await recordingProxy()
   // A pipe that stays open keeps the stdio profiles serving.
   const child = Bun.spawn(command, {
     // Bun reads bunfig.toml, which turns off package auto-install, from the working directory.
-    cwd: desktop ? home : root, stdin: 'pipe', stdout: desktop ? 'pipe' : 'ignore', stderr: 'pipe',
+    cwd: desktop ? home : root, stdin: 'pipe', stdout: printsAddress ? 'pipe' : 'ignore', stderr: 'pipe',
     env: { ...freshEnv(home, proxy.url), ...(desktop ? SIDECAR_ENV : {}) },
   })
   const stderr = new Response(child.stderr).text()
   let output = ''
-  if (desktop) {
+  if (printsAddress) {
     void (async () => {
       const decoder = new TextDecoder()
       for await (const chunk of child.stdout as ReadableStream<Uint8Array>) output += decoder.decode(chunk, { stream: true })
     })()
   }
   try {
-    const exited = await Promise.race([child.exited, Bun.sleep(OBSERVE_MS)])
+    const deadline = Date.now() + STARTUP_MS
+    while (printsAddress && !ADDRESS.test(output) && child.exitCode === null && Date.now() < deadline) await Bun.sleep(100)
+    const started = !printsAddress || ADDRESS.test(output)
+    const exited = await Promise.race([child.exited, Bun.sleep(started ? OBSERVE_MS : 0)])
     const policyFailure = desktop && exited === undefined ? await pagePolicyFailure(output) : undefined
     const requests = [...proxy.requests]
     child.kill()
@@ -134,6 +144,7 @@ async function observe(name: string, command: string[]): Promise<{ requests: str
     // A profile whose bundle did not load can stay up without exercising any of its rows.
     if (exited !== undefined) return { requests, failure: `exited with ${String(exited)} during boot:\n${log.slice(-2000)}` }
     if (log.includes('skipping profile bundle')) return { requests, failure: `did not load its bundle:\n${log.slice(-2000)}` }
+    if (!started) return { requests, failure: `printed no address within ${String(STARTUP_MS / 1000)} seconds:\n${log.slice(-2000)}` }
     if (policyFailure !== undefined) return { requests, failure: policyFailure }
     return { requests }
   } finally {
