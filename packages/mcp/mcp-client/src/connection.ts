@@ -13,7 +13,8 @@ import type { ServerContext } from './server-context.ts'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { withDeadline } from './deadline.ts'
 import {
-  eventStreamRefused, McpAuthorizationRequired, McpLocalError, mcpRequestError, McpToolError, oauthFailure, sessionRejected,
+  eventStreamRefused, McpAuthorizationRequired, McpLocalError, mcpRequestError, McpToolError, oauthFailure, sessionExpiredAnswer,
+  sessionRejected,
 } from './diagnostic.ts'
 import type { McpOAuthCredentials, McpOAuthGrant } from './oauth-credentials.ts'
 import type { McpStatusCell } from './status.ts'
@@ -245,6 +246,7 @@ export function startConnection(
           toolCallTimeoutMs: config.toolCallTimeoutMs,
           signal,
           recovery: { refusal: error => refusal(record, error), publish: (next) => { sends = next } },
+          ...policy.enabled ? { unreachableRetryMs: policy.initialDelayMs } : {},
           ...binding.redacting ? { redact: (text: string) => binding.redact(text) } : {},
           ...loader === undefined ? {} : { loader },
           registrar: status,
@@ -334,7 +336,25 @@ export function startConnection(
    * @returns the failure to report when the server refused that request for its session; undefined otherwise.
    */
   function refusal(record: Generation, error: unknown): McpSessionRefused | undefined {
-    return record.expired !== undefined && sessionRejected(error) ? new McpSessionRefused(record.expired) : undefined
+    // A JSON-RPC error reaches only its own request. HTTP rejections also reach `client.onerror`, which ran before.
+    if (record.wire.client.transport?.sessionId !== undefined && sessionExpiredAnswer(error)) expire(record)
+    else if (!sessionRejected(error)) return undefined
+    return record.expired === undefined ? undefined : new McpSessionRefused(record.expired)
+  }
+
+  /** Schedule the reconnect that replaces a generation whose session the server no longer knows. */
+  function expire(record: Generation): void {
+    if (!isCurrent(record) || record.expired !== undefined) return
+    record.expired = replacement()
+    // The generation stays open for the reconnect delay: each request the server refuses receives its own
+    // rejection, and a request the server accepted can still return its result.
+    scheduleReconnect('server session expired', record.connectedAt)
+    // No reconnect follows: the timer only closes the generation, after the refused request has rejected
+    // with its own error instead of the closure reason.
+    reconnectTimer ??= setTimeout(() => {
+      reconnectTimer = undefined
+      settling = release(record)
+    })
   }
 
   function isStopped(): boolean { return disposed || closureFailure !== undefined }
@@ -405,17 +425,7 @@ export function startConnection(
       // Before startup completes, and on a connection without a session id, these statuses are ordinary answers.
       if (record.connectedAt !== undefined && client.transport?.sessionId !== undefined) {
         if (sessionRejected(error)) {
-          if (!isCurrent(record) || record.expired !== undefined) return
-          record.expired = replacement()
-          // The generation stays open for the reconnect delay: each request the server refuses receives its own
-          // rejection, and a request the server accepted can still return its result.
-          scheduleReconnect('server session expired', record.connectedAt)
-          // No reconnect follows: the timer only closes the generation, after the refused request has rejected
-          // with its own error instead of the closure reason.
-          reconnectTimer ??= setTimeout(() => {
-            reconnectTimer = undefined
-            settling = release(record)
-          })
+          expire(record)
           return
         }
         if (eventStreamRefused(error)) {

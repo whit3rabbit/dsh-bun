@@ -19,6 +19,7 @@ import type { PostToolDecision } from '@deepseek-ai/dsh-tools'
 import { McpToolRegistrationError, publicToolName, syncTools, type ToolBridgeOptions } from '@deepseek-ai/dsh-mcp-client/src/tools.ts'
 import { McpStatusCell } from '@deepseek-ai/dsh-mcp-client/src/status.ts'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv'
+import { McpStdioTransport } from '@deepseek-ai/dsh-mcp-client/src/stdio-transport.ts'
 import { createTransport } from '@deepseek-ai/dsh-mcp-client/src/transport.ts'
 import { Config } from '@deepseek-ai/dsh-mcp-client'
 
@@ -1149,7 +1150,7 @@ describe('tool execution', () => {
 })
 
 describe('createTransport', () => {
-  it('creates StdioClientTransport for stdio config', () => {
+  it('creates McpStdioTransport for stdio config', () => {
     const config = Config({
       transport: 'stdio',
       serverName: 'srv',
@@ -1162,7 +1163,7 @@ describe('createTransport', () => {
       failOnStartupError: false,
     })
     const transport = createTransport(config)
-    expect(transport).toBeDefined()
+    expect(transport).toBeInstanceOf(McpStdioTransport)
     expect(transport).toHaveProperty('start')
     expect(transport).toHaveProperty('close')
   })
