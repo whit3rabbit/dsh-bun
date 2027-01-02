@@ -26,6 +26,9 @@
 /deepseek-ai-dsh-browser-cdp/use-this-package/clicks-and-waiting:
   en: 20023defa3c5876e
   zh: 901eb5ad017674c9
+/deepseek-ai-dsh-browser-cdp/use-this-package/dialogs-of-a-page:
+  en: 2819d18d83553830
+  zh: 62c7015deed82eef
 /deepseek-ai-dsh-browser-cdp/use-this-package/forms-and-dragging:
   en: eb3fff9ab376387c
   zh: 7ccfbe25ca17799c
@@ -39,8 +42,8 @@
   en: 45bc0a4f44bbb384
   zh: 0aff1ff8b529af04
 /deepseek-ai-dsh-browser-cdp/understand-the-implementation:
-  en: 78bf840a7ed628c3
-  zh: f87d888acb1fec49
+  en: 20f224bd07a61ba6
+  zh: 39c6a9e066bbb77a
 /deepseek-ai-dsh-browser-cdp/further-exploration:
   en: c75c76e4f2b582cb
   zh: 09e6d86b70967e72
@@ -66,8 +69,8 @@
   en: 49187ad229f7a952
   zh: 4da6fd8796177c94
 /deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/what-the-model-sees:
-  en: 67b2a1b3ad4a136d
-  zh: cbae36e4e759fca1
+  en: b9f30f585a4d7f5f
+  zh: b2ef7372c604eceb
 /deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/token-effect:
   en: 0291b81082585ef1
   zh: af515ce17b3cc55b

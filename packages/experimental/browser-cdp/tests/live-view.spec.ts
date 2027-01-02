@@ -6,7 +6,9 @@ import type { BrowserViewerMessage } from '../src/types.ts'
 function setup() {
   let emit: ((method: string, params: Record<string, unknown>) => void) | undefined
   const sent: [string, Record<string, unknown>][] = []
+  const allowDialogQuestions = vi.fn()
   const tabs = {
+    allowDialogQuestions,
     onEvent: (_tab: Tab, listener: typeof emit) => { emit = listener; return () => { emit = undefined } },
     send: vi.fn(async (_tab: Tab, method: string, params: Record<string, unknown> = {}) => { sent.push([method, params]); return {} }),
   } as Partial<BrowserTabs> as BrowserTabs
@@ -14,7 +16,7 @@ function setup() {
   const frame = (text: string, sessionId: number) => emit?.('Page.screencastFrame', { data: Buffer.from(text).toString('base64'), sessionId })
   const acks = () => sent.filter(([method]) => method === 'Page.screencastFrameAck').map(([, params]) => params.sessionId)
   const navigated = (frame: Record<string, unknown>) => emit?.('Page.frameNavigated', { frame })
-  return { tabs, tab, sent, frame, navigated, acks, observed: () => emit !== undefined }
+  return { tabs, tab, allowDialogQuestions, sent, frame, navigated, acks, observed: () => emit !== undefined }
 }
 
 describe('Screencast', () => {
@@ -119,5 +121,19 @@ describe('viewer messages', () => {
       ['Input.dispatchKeyEvent', { type: 'keyUp' }],
       ['Input.insertText', { text: 'é' }],
     ])
+  })
+
+  it('start nothing while a dialog blocks the page, but let go of what is held', () => {
+    const { tabs, tab, sent, allowDialogQuestions } = setup()
+    const mouse = { type: 'mouse', button: 'left', buttons: 1, clicks: 1, modifiers: 0, deltaX: 0, deltaY: 0, x: 1, y: 1 } as const
+    sendInput(tabs, tab, { ...mouse, event: 'down' })
+    expect(allowDialogQuestions).toHaveBeenCalledOnce()
+    tab.openDialog = { settled: Promise.resolve(), end: () => {} }
+    sendInput(tabs, tab, { ...mouse, event: 'up' })
+    sendInput(tabs, tab, { ...mouse, event: 'down' })
+    sendInput(tabs, tab, { type: 'text', text: 'x' })
+    sendInput(tabs, tab, { type: 'key', event: 'down', key: 'a', code: 'KeyA', keyCode: 65, modifiers: 0, text: 'a' })
+    expect(sent.map(([, params]) => params.type)).toEqual(['mousePressed', 'mouseReleased'])
+    expect(allowDialogQuestions).toHaveBeenCalledOnce()
   })
 })

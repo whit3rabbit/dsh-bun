@@ -65,6 +65,12 @@ kind: "package-reference"
 
 `browser_wait_for` 等待文本或元素变为可见或消失，最长 30 秒。超时即失败，批次也会随之结束。等待期间页面可以跳转。
 
+### 页面的对话框
+
+页面可以打开对话框并等待回答。`confirm` 和 `prompt` 会显示给用户，并附上网站和页面给出的文本；用户在侧边栏中操作时引发的对话框也是如此。在此期间，页面和正在运行的调用都会等待，它们的期限不会流逝。用户为 `prompt` 输入的文本会交给页面，不会写入结果，但智能体可以看到页面对它的任何处理。
+
+在无人可以回答、用户未及时回答、调用被取消或标签页关闭时，对话框会被关闭，视为拒绝。在一次调用期间，同一标签页提出三个问题后，其余对话框不经询问即被关闭。`alert` 会自动关闭；页面询问是否离开时，会直接离开。
+
 ### 表单和拖动
 
 `browser_form_input` 会在请求提交前检查复选框和单选按钮的实际状态。如果表单验证阻止了提交事件，工具会报告失败。提交事件只能确认浏览器已请求提交，页面仍可取消提交。
@@ -123,6 +129,7 @@ bunx vitest run --config vitest.e2e.config.ts packages/experimental/browser-cdp
 | [`src/address-proxy.ts`](src/address-proxy.ts) | 所有浏览器连接都要经过的本机代理 |
 | [`src/tabs.ts`](src/tabs.ts)、[`src/page.ts`](src/page.ts) | 标签页、导航、读取和输入 |
 | [`src/access.ts`](src/access.ts) | 向用户提出的问题和保存的回答 |
+| [`src/dialogs.ts`](src/dialogs.ts) | 关于页面对话框的问题 |
 | [`src/uploads.ts`](src/uploads.ts)、[`src/written-pages.ts`](src/written-pages.ts) | 上传文件的私有副本，以及已写入页面的通知 |
 | [`src/tools.ts`](src/tools.ts) | 工具 schema 和结果 |
 
@@ -176,7 +183,7 @@ The browser_* tools control a built-in browser that starts empty, with no sign-i
 
 #### 模型看到什么
 
-[`browser_` 工具](../../../docs/tool-catalog.zh.md#deepseek-aidsh-browser-cdp)及其结果。由页面控制的文本之前会有一条说明，指出它是不可信数据；文本位于两个 id 相同的标记之间。该 id 是这段文本的摘要，因此页面无法自行写出结束标记。截图是图像附件，需要接受图像的模型。结果还会报告浏览器自动关闭的对话框，以及被拒绝的跨网站跳转。
+[`browser_` 工具](../../../docs/tool-catalog.zh.md#deepseek-aidsh-browser-cdp)及其结果。由页面控制的文本之前会有一条说明，指出它是不可信数据；文本位于两个 id 相同的标记之间。该 id 是这段文本的摘要，因此页面无法自行写出结束标记。截图是图像附件，需要接受图像的模型。结果还会报告页面的对话框及其由谁回答或关闭，以及被拒绝的跨网站跳转。
 
 #### Token 影响
 

@@ -2,7 +2,7 @@
 /** A site request keeps the Host's text and answer labels. */
 
 import { cleanup, render } from '@testing-library/react'
-import { SITE_ACCESS_QUESTION } from '@deepseek-ai/dsh-browser-cdp/types'
+import { PAGE_DIALOG_QUESTION, SITE_ACCESS_QUESTION } from '@deepseek-ai/dsh-browser-cdp/types'
 import type { ApprovalCardInput } from '@deepseek-ai/dsh-client-ui-approval/client'
 import { keyedObservableHook } from '@deepseek-ai/dsh-client-ui-renderer/src/client/bindings.tsx'
 import { createWaterfallRequest, PendingQuestion } from '@deepseek-ai/dsh-client-ui-user-questions/src/client/contract/slots.ts'
@@ -59,6 +59,21 @@ it.each([
   await expect(request.result).resolves.toEqual({ answers: [{ id: SITE_ACCESS_QUESTION, selected: [label] }] })
   pending.close()
   expect(card.canAnswer()).toBe(false)
+})
+
+it('shows a dialog of a page, with its own word for yes', async () => {
+  const pending = pendingOf({
+    id: PAGE_DIALOG_QUESTION, question: 'Answer?', detail: 'Says',
+    intent: { kind: 'approval', approve: 'OK', reject: 'Cancel', display: { question: { en: 'Answer?' }, approve: { en: 'OK', zh: '确定' } } },
+  })
+  const request = createWaterfallRequest(undefined, undefined, () => {})
+  pending.attachWaterfall(request.channel)
+  const card = show(pending)
+  expect(card).toMatchObject({ title: 'Answer?', description: 'Says', allowLabel: '确定' })
+  await card.onAllow()
+  await expect(request.result).resolves.toEqual({ answers: [{ id: PAGE_DIALOG_QUESTION, selected: ['OK'] }] })
+  // A prompt needs the form with a text field.
+  expect(selectSiteApproval(pendingOf({ id: PAGE_DIALOG_QUESTION, question: 'Text?' }))).toBeNull()
 })
 
 it('offers no lasting answer when the Host cannot save one', () => {

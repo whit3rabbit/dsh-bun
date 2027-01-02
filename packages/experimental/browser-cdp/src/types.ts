@@ -3,6 +3,9 @@
 /** Question id of a site request, which the approval card recognizes. */
 export const SITE_ACCESS_QUESTION = 'browser-site-access'
 
+/** Question id of a page's own `confirm` or `prompt` dialog. The approval card shows the first kind. */
+export const PAGE_DIALOG_QUESTION = 'browser-page-dialog'
+
 /** Path of the socket that carries one tab's picture and the viewer's input; `session` and `tab` select the tab. */
 export const BROWSER_VIEW_PATH = '/api/browser.view'
 

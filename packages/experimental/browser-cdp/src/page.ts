@@ -94,6 +94,9 @@ const MAX_HIT_POINTS = 25
 
 const WAIT_INTERVAL_MS = 200
 
+/** A page that does not answer for this long is running a script. */
+const BUSY_AFTER_MS = 250
+
 /** Scripts of the page cannot change what ours find in this world. */
 const WORLD = 'dsh-browser'
 
@@ -446,8 +449,10 @@ export class PageActions {
       const thrown = exception?.description ?? (exception?.value === undefined ? text : JSON.stringify(exception.value))
       throw pageTextError('The script threw an exception.', 'JS_EVAL_FAILED', thrown)
     }
-    // `timeout` ends a busy loop inside the page; the command deadline ends the wait for a promise.
-    const last = await answer('Runtime.evaluate', { expression: code, replMode: true, awaitPromise: true, timeout: timeoutMs })
+    // This ends a busy loop inside the page; the command deadline ends the wait for a promise. Chromium's own `timeout`
+    // would go on while a dialog of the script waits for the user.
+    const stopTimer = this.tabs.timer(tab, timeoutMs, () => { void this.endBusyScript(tab) })
+    const last = await answer('Runtime.evaluate', { expression: code, replMode: true, awaitPromise: true }).finally(stopTimer)
     let result = last
     if (last.objectId !== undefined) {
       try {
@@ -463,6 +468,12 @@ export class PageActions {
     return result.type === 'undefined' ? 'null' : JSON.stringify(result.description ?? result.type)
   }
 
+  /** End a script that keeps the page busy. Without one, Chromium would end the next script instead. */
+  private async endBusyScript(tab: Tab): Promise<void> {
+    const idle = await this.tabs.send(tab, 'Runtime.evaluate', { expression: '0' }, undefined, BUSY_AFTER_MS).then(() => true, () => false)
+    if (!idle) await this.tabs.send(tab, 'Runtime.terminateExecution').catch(() => {})
+  }
+
   /**
    * Wait until text or an element is visible, or no longer is. It also waits through navigations.
    * @param tab - open tab.
@@ -471,13 +482,19 @@ export class PageActions {
    * @throws {BrowserError} `WAIT_TIMED_OUT`, or `CDP_FAILED` for an invalid selector.
    */
   async waitFor(tab: Tab, { query, by, state, timeoutMs }: WaitOptions, signal?: AbortSignal): Promise<void> {
-    const deadline = Date.now() + timeoutMs
-    for (;;) {
-      if (await this.isVisible(tab, query, by, signal) === (state === 'visible')) return
-      if (Date.now() >= deadline) {
-        throw new BrowserError(`${by === 'text' ? 'The text' : 'An element for the selector'} ${JSON.stringify(query)} was ${state === 'visible' ? 'not visible' : 'still visible'} after ${timeoutMs} ms.`, 'WAIT_TIMED_OUT')
+    let over = false
+    const isOver = (): boolean => over
+    const timedOut = () => new BrowserError(
+      `${by === 'text' ? 'The text' : 'An element for the selector'} ${JSON.stringify(query)} was ${state === 'visible' ? 'not visible' : 'still visible'} after ${timeoutMs} ms.`, 'WAIT_TIMED_OUT')
+    const stopTimer = this.tabs.timer(tab, timeoutMs, () => { over = true })
+    try {
+      for (;;) {
+        if (await this.isVisible(tab, query, by, signal) === (state === 'visible')) return
+        if (isOver()) throw timedOut()
+        await sleep(WAIT_INTERVAL_MS, undefined, { signal })
       }
-      await sleep(WAIT_INTERVAL_MS, undefined, { signal })
+    } finally {
+      stopTimer()
     }
   }
 
@@ -506,6 +523,12 @@ export class PageActions {
   private async settle(tab: Tab, signal?: AbortSignal): Promise<void> {
     const { generation } = tab
     await sleep(100, undefined, { signal })
+    // The dialog ends with the call, so this wait needs no signal of its own.
+    while (tab.openDialog !== undefined) {
+      await tab.openDialog.settled
+      await sleep(100, undefined, { signal })
+    }
+    signal?.throwIfAborted()
     if (!this.tabs.has(tab)) return
     if (tab.loading || tab.generation !== generation) {
       for (let waited = 0; waited < 3_000 && this.tabs.has(tab) && !(tab.milestones.has('DOMContentLoaded') && !tab.loading); waited += 50) await sleep(50, undefined, { signal })

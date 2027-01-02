@@ -65,6 +65,12 @@ Before `browser_computer` presses on an element named by its ref, it checks that
 
 `browser_wait_for` waits until text or an element is visible, or is gone, for at most 30 seconds. It fails when the time is over, which also ends a batch. It waits through navigations.
 
+### Dialogs of a page
+
+A page can open a dialog and wait for the answer. A `confirm` or `prompt` is shown to the user, with the site and the page's text. This includes dialogs that the user causes in the sidebar. The page and the running call wait, and their deadlines do not pass. Text the user types for a `prompt` goes to the page and is not added to the result, but the agent can see whatever the page does with it.
+
+A dialog is dismissed when nobody can answer, when the user does not answer in time, when the call is canceled, or when the tab closes. After three questions from one tab during a call, further dialogs are dismissed without a question. An `alert` closes by itself, and a page that asks whether to leave it is left.
+
 ### Forms and dragging
 
 `browser_form_input` checks the resulting state of checkboxes and radio buttons before requesting submission. If form validation blocks the submit event, the tool reports a failure. A submit event confirms only that the browser requested submission. The page can still cancel it.
@@ -123,6 +129,7 @@ The second command needs an installed browser and skips its tests without one.
 | [`src/address-proxy.ts`](src/address-proxy.ts) | Loopback proxy that all browser connections pass through |
 | [`src/tabs.ts`](src/tabs.ts), [`src/page.ts`](src/page.ts) | Tabs, navigation, reading, and input |
 | [`src/access.ts`](src/access.ts) | The question to the user and saved answers |
+| [`src/dialogs.ts`](src/dialogs.ts) | The question about a page's dialog |
 | [`src/uploads.ts`](src/uploads.ts), [`src/written-pages.ts`](src/written-pages.ts) | Private copies of uploaded files, and notices of written pages |
 | [`src/tools.ts`](src/tools.ts) | Tool schemas and results |
 
@@ -176,7 +183,7 @@ Prefix-stable while the provider stays mounted; mounting or removing it changes 
 
 #### What the model sees
 
-The [`browser_` tools](../../../docs/tool-catalog.md#deepseek-aidsh-browser-cdp) and their results. Text a page controls follows a notice that it is untrusted data, and stands between two markers with the same id. The id is a digest of that text, so a page cannot write the closing marker itself. Screenshots are image attachments and need a model that accepts images. A result also reports dialogs the browser dismissed and moves to another site that were refused.
+The [`browser_` tools](../../../docs/tool-catalog.md#deepseek-aidsh-browser-cdp) and their results. Text a page controls follows a notice that it is untrusted data, and stands between two markers with the same id. The id is a digest of that text, so a page cannot write the closing marker itself. Screenshots are image attachments and need a model that accepts images. A result also reports dialogs of the page, with who answered or dismissed them, and moves to another site that were refused.
 
 #### Token effect
 

@@ -39,7 +39,7 @@ export interface ResolvedConfig {
   operationTimeoutMs: number
   /** Time a closing browser gets before it is killed. */
   shutdownGraceMs: number
-  /** How long a site request waits for the user. */
+  /** How long a site request or a dialog of a page waits for the user. */
   approvalTimeoutMs: number
   /** Console messages kept per tab. */
   maxConsoleEntries: number
