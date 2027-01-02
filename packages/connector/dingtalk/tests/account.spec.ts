@@ -37,7 +37,7 @@ let account: DingtalkPage['source']
 /** Replies per command; a list gives one reply per run and repeats its last. */
 let script: Record<string, Script | CliReply[]>
 /** The release download; it reaches no source unless a case answers it. */
-let download: Mock<typeof fetch>
+let download: Mock<(...args: Parameters<typeof fetch>) => Promise<Response>>
 
 beforeEach(async () => {
   host = await createHost()
@@ -49,7 +49,7 @@ beforeEach(async () => {
     else if (Array.isArray(handler)) process.reply(handler.length > 1 ? handler.shift()! : handler[0]!)
     else handler(process)
   }
-  download = vi.fn<typeof fetch>(() => Promise.reject(new Error('no release source answers in this spec')))
+  download = vi.fn<(...args: Parameters<typeof fetch>) => Promise<Response>>(() => Promise.reject(new Error('no release source answers in this spec')))
   vi.stubGlobal('fetch', download)
 })
 

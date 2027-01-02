@@ -16,7 +16,7 @@ import { type AccountApiResponse, type AccountBizApiAuthorization, type AccountB
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
-import manifest from '../package.json' with { type: 'json' }
+import manifest from '@deepseek-ai/dsh-deepseek-account/package.json' with { type: 'json' }
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
 import { ACCOUNT_TOKEN_HEADER, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin } from './protocol.ts'
 

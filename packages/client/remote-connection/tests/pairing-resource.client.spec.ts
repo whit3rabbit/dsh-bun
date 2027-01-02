@@ -135,7 +135,7 @@ it('publishes confirmed removals from a live list and waits for a successful rea
 it('acknowledges immediately while the initial list is unresolved and replaces the old read', async () => {
   const first = Promise.withResolvers<RemoteResult<PairingRequestsValue>>()
   const fresh = Promise.withResolvers<RemoteResult<PairingRequestsValue>>()
-  const requests = vi.fn<(signal: AbortSignal) => Promise<RemoteResult<PairingRequestsValue>>>()
+  const requests = vi.fn<(signal?: AbortSignal) => Promise<RemoteResult<PairingRequestsValue>>>()
     .mockReturnValueOnce(first.promise).mockReturnValueOnce(fresh.promise)
   const owner = requestsResource({ pairingRequests: requests })
   const controller = new AbortController()
@@ -143,7 +143,7 @@ it('acknowledges immediately while the initial list is unresolved and replaces t
   try {
     const initial = stream.next()
     await owner.confirmed(firstId)
-    expect(requests.mock.calls[0]?.[0].aborted).toBe(true)
+    expect(requests.mock.calls[0]?.[0]?.aborted).toBe(true)
     expect(requests).toHaveBeenCalledTimes(2)
     first.resolve({ ok: true, value: listed })
     fresh.resolve({ ok: true, value: remaining })
@@ -181,7 +181,7 @@ it.each(['response', 'rejection'] as const)('discards a late %s from the read st
   vi.useFakeTimers()
   const stale = Promise.withResolvers<RemoteResult<PairingRequestsValue>>()
   const fresh = Promise.withResolvers<RemoteResult<PairingRequestsValue>>()
-  const requests = vi.fn<(signal: AbortSignal) => Promise<RemoteResult<PairingRequestsValue>>>()
+  const requests = vi.fn<(signal?: AbortSignal) => Promise<RemoteResult<PairingRequestsValue>>>()
     .mockResolvedValueOnce({ ok: true, value: listed }).mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise)
   const owner = requestsResource({ pairingRequests: requests })
   const controller = new AbortController()
@@ -192,7 +192,7 @@ it.each(['response', 'rejection'] as const)('discards a late %s from the read st
     await vi.advanceTimersByTimeAsync(1000)
     expect(requests).toHaveBeenCalledTimes(2)
     const confirmed = owner.confirmed(firstId)
-    expect(requests.mock.calls[1]?.[0].aborted).toBe(true)
+    expect(requests.mock.calls[1]?.[0]?.aborted).toBe(true)
     expect(await waiting).toEqual({ done: false, value: { ok: true, value: remaining } })
     const refreshed = stream.next()
     await confirmed
@@ -237,7 +237,7 @@ it('acknowledges confirmation on a failed list and aborts the fresh read when cl
   vi.useFakeTimers()
   const error = new RemoteError('pairing/read-failed', 'Could not read pairing requests.', {})
   const fresh = Promise.withResolvers<RemoteResult<PairingRequestsValue>>()
-  const requests = vi.fn<(signal: AbortSignal) => Promise<RemoteResult<PairingRequestsValue>>>()
+  const requests = vi.fn<(signal?: AbortSignal) => Promise<RemoteResult<PairingRequestsValue>>>()
     .mockResolvedValueOnce({ ok: true, value: listed })
     .mockResolvedValueOnce({ ok: false, error })
     .mockReturnValueOnce(fresh.promise)
@@ -253,7 +253,7 @@ it('acknowledges confirmation on a failed list and aborts the fresh read when cl
     await owner.confirmed(firstId)
     expect(requests).toHaveBeenCalledTimes(3)
     controller.abort()
-    expect(requests.mock.calls[2]?.[0].aborted).toBe(true)
+    expect(requests.mock.calls[2]?.[0]?.aborted).toBe(true)
     expect(await latest).toEqual({ done: true, value: undefined })
     expect(vi.getTimerCount()).toBe(0)
   } finally { controller.abort(); await stream.return?.() }
@@ -261,7 +261,7 @@ it('acknowledges confirmation on a failed list and aborts the fresh read when cl
 
 it('releases a waiting confirmation and abandons an unresolved fresh read when the last subscriber leaves', async () => {
   const pending = Promise.withResolvers<RemoteResult<PairingRequestsValue>>()
-  const requests = vi.fn<(signal: AbortSignal) => Promise<RemoteResult<PairingRequestsValue>>>()
+  const requests = vi.fn<(signal?: AbortSignal) => Promise<RemoteResult<PairingRequestsValue>>>()
     .mockResolvedValueOnce({ ok: true, value: listed }).mockReturnValueOnce(pending.promise)
   const ctx = new Context()
   const resources = new ResourceRegistry(ctx)
@@ -279,7 +279,7 @@ it('releases a waiting confirmation and abandons an unresolved fresh read when t
     const confirmed = owner.confirmed(secondId)
     unsubscribe()
     await confirmed
-    expect(requests.mock.calls[1]?.[0].aborted).toBe(true)
+    expect(requests.mock.calls[1]?.[0]?.aborted).toBe(true)
     expect(source.getSnapshot()).toMatchObject({ status: 'loading', value: undefined })
     pending.resolve({ ok: true, value: listed })
     await owner.confirmed(firstId)

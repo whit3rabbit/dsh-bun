@@ -23,7 +23,7 @@ import { globSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { load as loadYaml } from 'js-yaml'
-import { referencedProjectsArgs, runPnpmCommand } from './compile-referenced-projects.ts'
+import { referencedProjectsArgs, runBunCommand } from './compile-referenced-projects.ts'
 import { IMPLEMENTATIONS, compilerManifest, implementationArgs, isCompiler } from './typescript-compiler.ts'
 import type { TypeScriptCompiler } from './typescript-compiler.ts'
 
@@ -208,9 +208,9 @@ function main(): void {
   const [left, right] = selection.compilers.map(compiler => `${compiler} ${compilerManifest(compiler).version}`)
   console.log(`verify-compiler-parity: comparing ${String(left)} with ${String(right)}; this removes build output.`)
   const items = compareCompilers(root, selection, () => {
-    runPnpmCommand(root, ['run', 'clean'])
+    runBunCommand(root, ['run', 'clean'])
     // Package compilation reads the Typert declarations generated from source.
-    runPnpmCommand(root, ['exec', 'tsx', 'scripts/generate-typert.ts'])
+    runBunCommand(root, ['scripts/generate-typert.ts'])
   })
   for (const { item, same, different, required } of items) {
     console.log(`verify-compiler-parity: ${item}: ${String(same)} same, ${String(different.length)} different${required ? '' : ' (counted, not required)'}`)

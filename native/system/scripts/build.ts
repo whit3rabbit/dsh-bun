@@ -1,10 +1,12 @@
 /**
  * Build this host's declared system binaries. Landlock is a static musl
  * executable; flock uses stable Node-API with separate Linux libc builds.
- * Node headers come from the Node installation running this script.
+ * Node headers come from the Node installation running this script. Bun ships none, so a build that runs on Bun takes
+ * Node's published Node-API headers.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
@@ -32,7 +34,10 @@ const host = `${process.platform}-${process.arch}`
 const libc = process.platform === 'linux'
   ? ((process.report.getReport() as { header: { glibcVersionRuntime?: string } }).header.glibcVersionRuntime ? 'glibc' : 'musl')
   : undefined
-const headers = resolve(dirname(process.execPath), '../include/node')
+// Desktop's native packages already pin `node-api-headers`, so its manifest resolves the package here as well.
+const headers = process.versions.bun === undefined
+  ? resolve(dirname(process.execPath), '../include/node')
+  : join(dirname(createRequire(resolve(root, '../../apps/desktop/package.json')).resolve('node-api-headers/package.json')), 'include')
 let built = 0
 
 for (const name of readdirSync(join(root, 'packages')).sort()) {

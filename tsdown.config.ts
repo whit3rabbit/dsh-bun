@@ -31,6 +31,8 @@ export default defineConfig(({ env }) => {
     fixedExtension: false,
     dts: false,
     clean: false,
+    // This check warns about build time, so it depends on how busy the machine is and not on the output.
+    checks: { bundlerTimings: false },
     plugins: client ? [] : [decoratorPlugin()],
   }
 })

@@ -23,6 +23,6 @@ it('samples the offset when it is called instead of caching the first reading', 
   expect(accountClientMetadata('en', '1.2.3').timezoneOffsetSeconds).toBe(3_600)
 })
 
-it.each([undefined, ''])('refuses an empty client build version instead of reporting it', (version) => {
-  expect(() => accountClientMetadata('en', version)).toThrow(/DSH_CLIENT_VERSION/)
+it.each([undefined, '', '  '])('reports a fallback version when the build carries %j', (version) => {
+  expect(accountClientMetadata('en_US', version).version).toBe('0.2.1')
 })

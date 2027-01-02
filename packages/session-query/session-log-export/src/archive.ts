@@ -685,8 +685,5 @@ export function streamSessionLogZip(
       )
       terminateZip()
     },
-  }, {
-    highWaterMark: RESPONSE_HIGH_WATER_MARK_BYTES,
-    size: chunk => chunk.byteLength,
-  })
+  }, new ByteLengthQueuingStrategy({ highWaterMark: RESPONSE_HIGH_WATER_MARK_BYTES }))
 }

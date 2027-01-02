@@ -11,7 +11,9 @@
     "packages/client/ui-skill/src/index.ts",
     "packages/client/ui-subagent/src/index.ts",
     "packages/client/ui-tool/src/index.ts",
-    "packages/extensions/ui-cordis/src/index.ts"
+    "packages/extensions/ui-cordis/src/index.ts",
+    // Declarations that only the package's own program lists.
+    "packages/web/tool-web/src/turndown-plugin-gfm.d.ts"
   ],
   "compilerOptions": {
     // Package exports list their sources under the "bun" condition, so results do not depend on built output.
