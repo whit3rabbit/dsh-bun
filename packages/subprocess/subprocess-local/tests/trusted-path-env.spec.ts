@@ -28,7 +28,8 @@ it('trustedPathEnv distrusts the directory the host started in and the given one
   vi.spyOn(process, 'cwd').mockReturnValue(repo)
   vi.stubEnv('PATH', entries(join(repo, 'bin'), join(other, 'bin'), join(root, 'tools')))
   const ctx = new Context()
-  const fiber = await ctx.use(LocalSubprocessRuntime)
+  const fiber = ctx.use(LocalSubprocessRuntime)
+  await fiber
   try {
     expect(await ctx.subprocess.trustedPathEnv([])).toEqual({ PATH: entries(join(other, 'bin'), join(root, 'tools')) })
     expect(await ctx.subprocess.trustedPathEnv([other])).toEqual({ PATH: join(root, 'tools') })
@@ -45,7 +46,8 @@ it.skipIf(process.platform === 'win32')('trustedExecutable skips a trusted entry
   vi.stubEnv('PATH', entries(join(repo, 'bin'), linked, tools))
   vi.spyOn(process, 'cwd').mockReturnValue(join(root, 'start'))
   const ctx = new Context()
-  const fiber = await ctx.use(LocalSubprocessRuntime)
+  const fiber = ctx.use(LocalSubprocessRuntime)
+  await fiber
   try {
     // The entry stays, because it holds other programs too.
     expect(await ctx.subprocess.trustedPathEnv([repo])).toEqual({ PATH: entries(linked, tools) })
@@ -95,7 +97,8 @@ it.runIf(process.platform === 'linux').each(['.', 'bin'])('starts no systemd-run
   }
   vi.stubEnv('PATH', entries(entry === '.' ? entry : join(repo, entry), process.env.PATH ?? ''))
   const ctx = new Context()
-  const fiber = await ctx.use(LocalSubprocessRuntime)
+  const fiber = ctx.use(LocalSubprocessRuntime)
+  await fiber
   const start = process.cwd()
   process.chdir(entry === '.' ? repo : root)
   try {

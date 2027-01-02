@@ -55,7 +55,7 @@ function subagentsByCreator(list: SessionListState): ReadonlyMap<SessionId, read
 /**
  * Nest the ordered members of one section.
  * @param list - Session list that holds the subagents, which are no section members themselves.
- * @param rowState - pin and archive sets plus the archived filter.
+ * @param rowState - pin, archive and deletion sets plus the archived filter.
  * @param project - builds one row without its nested rows.
  * @returns a function that turns the ordered visible members of one section into its top-level rows.
  *   A member whose source is not shown in the same section, and a pinned member, stays at the top level.
@@ -67,6 +67,7 @@ export function sessionNester(
 ): (members: readonly SessionSummary[]) => SessionNode[] {
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
+  const deleting = new Set(rowState.deletingSessionIds)
   const replacements = rewindReplacements(list)
   const subagents = subagentsByCreator(list)
 
@@ -103,7 +104,8 @@ export function sessionNester(
       const children: SessionNode[] = []
       const helpers = archived.has(session.id)
         ? []
-        : (subagents.get(session.id) ?? []).filter(child => rowState.archivedFilter === 'show' || !archived.has(child.id))
+        : (subagents.get(session.id) ?? []).filter(child =>
+          !deleting.has(child.id) && (rowState.archivedFilter === 'show' || !archived.has(child.id)))
       for (const child of [...forks.get(session.id) ?? [], ...helpers]) {
         if (!placed.has(child.id)) children.push(build(child))
       }

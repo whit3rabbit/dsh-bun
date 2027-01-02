@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-root",
-  "version": "0.4.1-alpha.1",
+  "version": "0.4.1-alpha.2",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -278,7 +278,8 @@
     "session:upgrades": "node --import tsx/esm apps/cli/tests/session-upgrades/run.ts",
     "verify-fiber-state": "node --max-old-space-size=8192 scripts/verify-fiber-state.ts",
     "release:oidc": "tsx scripts/release/oidc.ts",
-    "release:dist-tag": "node scripts/release/dist-tag.ts"
+    "release:dist-tag": "node scripts/release/dist-tag.ts",
+    "verify-cordis-internal-events": "tsx scripts/verify-cordis-internal-events.ts"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-hooks-claude-code": "workspace:*",
@@ -404,7 +405,7 @@
     "@yao-pkg/pkg@6.21.0": "patches/@yao-pkg__pkg@6.21.0.patch",
     "app-builder-lib@26.17.0": "patches/app-builder-lib@26.17.0.patch",
     "exceljs@4.4.0": "patches/exceljs@4.4.0.patch",
-    "lexical@0.49.0": "patches/lexical@0.49.0.patch",
+    "lexical@0.54.0": "patches/lexical@0.54.0.patch",
     "mdast-util-gfm-autolink-literal@2.0.1": "patches/mdast-util-gfm-autolink-literal@2.0.1.patch",
     "micromark-extension-gfm-autolink-literal@2.1.0": "patches/micromark-extension-gfm-autolink-literal@2.1.0.patch",
     "node-pty@1.2.0-beta.15": "patches/node-pty@1.2.0-beta.15.patch"
