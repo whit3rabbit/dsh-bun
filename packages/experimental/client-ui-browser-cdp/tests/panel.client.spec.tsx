@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { BrowserPanel, type BrowserPanelProps } from '../src/client/BrowserPanel.tsx'
 import type { BrowserFailure, BrowserInjected } from '../src/client/face.ts'
 import { en, type BrowserPanelKey } from '../src/client/locales.ts'
-import type { BrowserTabView, BrowserView } from '../src/types.ts'
+import type { BrowserElementView, BrowserTabView, BrowserView } from '../src/types.ts'
 import { FakeSocket } from './fixtures.client.ts'
 
 const t = (key: BrowserPanelKey, values: Record<string, string> = {}): string => en[key].replace(/\{(\w+)\}/gu, (_all, name: string) => values[name] ?? '')
@@ -29,11 +29,15 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); drawImage.mockClear() })
 function setup(first: BrowserView | null) {
   const operation = () => vi.fn(async (..._args: unknown[]): Promise<BrowserFailure | undefined> => undefined)
   const calls = { open: operation(), go: operation(), history: operation(), close: operation(), resize: operation(), stop: operation() }
+  const describe = vi.fn(async (_id: string, _at: { x: number; y: number } | null): Promise<BrowserElementView | undefined> => undefined)
+  const quote = vi.fn((_element: BrowserElementView, _tab: { id: string; url: string }) => true)
   const openSettings = vi.fn()
   const redetect = vi.fn(async () => ({ available: true, mode: 'auto' as const, target: '/opt/chrome' }))
   let refresh: (() => void) | undefined
   const props = (view: BrowserView | null) => ({
     ...calls as Partial<BrowserInjected>,
+    describe,
+    quote,
     openSettings,
     redetect,
     pageAddress: (id: string) => `ws://host/${id}`,
@@ -44,7 +48,7 @@ function setup(first: BrowserView | null) {
   const seat = { actions: { bindCommands: (commands: { refresh: () => void }) => { refresh = commands.refresh; return () => {} } } }
   const result = render(<BrowserPanel {...props(first)} />)
   const show = (view: BrowserView | null): void => { result.rerender(<BrowserPanel {...props(view)} />) }
-  return { ...calls, openSettings, redetect, show, refresh: () => refresh?.() }
+  return { ...calls, describe, quote, openSettings, redetect, show, refresh: () => refresh?.() }
 }
 
 const address = () => screen.getByLabelText<HTMLInputElement>(en.address)
@@ -154,7 +158,85 @@ it('draws pictures and sends the mouse, keys, and composed text', async () => {
     { type: 'key', text: 'a' }, { type: 'text', text: 'に' },
   ])
   act(() => { socket.close(1006) })
-  expect(screen.getByRole('status').textContent).toBe(en.lost)
+  expect(screen.getByText(en.lost).getAttribute('role')).toBe('status')
+})
+
+const PAY: BrowserElementView = { ref: 'e3', role: 'button', name: 'Pay', tag: 'button', selector: '#pay', box: { x: 100, y: 60, width: 80, height: 20 } }
+
+async function startPicking() {
+  const started = setup({ running: true, current: 't1', tabs: [tab('t1')] })
+  const socket = FakeSocket.last
+  act(() => { socket.open() })
+  // Input counts only after the first picture.
+  await act(async () => { socket.receive('picture') })
+  const toggle = screen.getByRole('button', { name: en.pick })
+  const status = screen.getAllByRole('status')[0] as HTMLElement
+  expect(status.textContent).toBe('')
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-pressed')).toBe('true')
+  expect(status.textContent).toBe(en['pick.hint'])
+  socket.sent.length = 0
+  const keyboard = screen.getByLabelText<HTMLTextAreaElement>('Web page: Page t1')
+  expect(document.activeElement).toBe(keyboard)
+  return { ...started, socket, toggle, status, keyboard, canvas: document.querySelector('canvas') as HTMLCanvasElement }
+}
+
+it('adds the clicked element to the message, and the page gets no click', async () => {
+  const { describe, quote, socket, toggle, status, canvas } = await startPicking()
+  describe.mockResolvedValue(PAY)
+  fireEvent.mouseMove(canvas, { clientX: 60, clientY: 35 })
+  await vi.waitFor(() => { expect(screen.getByText('Pay')).toBeTruthy() })
+  expect(describe).toHaveBeenCalledWith('t1', { x: 120, y: 70 })
+  fireEvent.wheel(canvas, { deltaY: 10 })
+  expect(screen.queryByText('Pay')).toBeNull()
+  fireEvent.mouseDown(canvas, { clientX: 60, clientY: 35, button: 2, detail: 1 })
+  expect(quote).not.toHaveBeenCalled()
+  await act(async () => { fireEvent.mouseDown(canvas, { clientX: 60, clientY: 35, button: 0, detail: 1 }) })
+  fireEvent.mouseUp(canvas, { clientX: 60, clientY: 35, button: 0, detail: 1 })
+  expect(quote).toHaveBeenCalledExactlyOnceWith(PAY, { id: 't1', url: 'http://localhost/t1' })
+  expect(toggle.getAttribute('aria-pressed')).toBe('false')
+  expect(status.textContent).toBe('Added to your message: Pay')
+  expect(socket.sent).toMatchObject([{ type: 'mouse', event: 'wheel' }])
+  // The page gets the mouse again.
+  fireEvent.mouseDown(canvas, { clientX: 60, clientY: 35, button: 0, detail: 1 })
+  fireEvent.mouseUp(canvas, { clientX: 60, clientY: 35, button: 0, detail: 1 })
+  expect(socket.sent.slice(1)).toMatchObject([{ event: 'down' }, { event: 'up' }])
+})
+
+it('picks with the keyboard, which only moves through the page', async () => {
+  const { describe, quote, socket, toggle, status, keyboard } = await startPicking()
+  describe.mockResolvedValue(PAY)
+  fireEvent.keyDown(keyboard, { key: 'Tab', code: 'Tab' })
+  await act(async () => { fireEvent.keyUp(keyboard, { key: 'Tab', code: 'Tab' }) })
+  expect(describe).toHaveBeenCalledWith('t1', null)
+  expect(screen.getByText('Pay')).toBeTruthy()
+  fireEvent.keyDown(keyboard, { key: 'x', code: 'KeyX' })
+  keyboard.value = 'pasted'
+  fireEvent.input(keyboard)
+  quote.mockReturnValueOnce(false)
+  // The Enter that pressed the button ends here, and a held one picks only when it is released.
+  await act(async () => {
+    fireEvent.keyDown(keyboard, { key: 'Enter', code: 'Enter', repeat: true })
+    fireEvent.keyUp(keyboard, { key: 'Enter', code: 'Enter' })
+    fireEvent.keyDown(keyboard, { key: 'Enter', code: 'Enter' })
+  })
+  expect(quote).not.toHaveBeenCalled()
+  await act(async () => { fireEvent.keyUp(keyboard, { key: 'Enter', code: 'Enter' }) })
+  expect(quote).toHaveBeenCalledOnce()
+  expect(status.textContent).toBe('The message box takes nothing right now, so Pay was not added.')
+  expect(socket.sent).toMatchObject([{ type: 'key', key: 'Tab', event: 'down' }, { type: 'key', key: 'Tab', event: 'up' }])
+  expect(document.activeElement).toBe(toggle)
+  fireEvent.click(toggle)
+  fireEvent.keyDown(keyboard, { key: 'Escape', code: 'Escape' })
+  expect(toggle.getAttribute('aria-pressed')).toBe('false')
+  expect(status.textContent).toBe('')
+  expect(quote).toHaveBeenCalledOnce()
+})
+
+it('ends picking when another tab is shown', async () => {
+  const { show, toggle } = await startPicking()
+  show({ running: true, current: 't2', tabs: [tab('t1'), tab('t2')] })
+  expect(toggle.getAttribute('aria-pressed')).toBe('false')
 })
 
 it('shows unavailable details, locked message, stop control, and missing-browser actions', async () => {

@@ -155,8 +155,9 @@ async function show() { for (const input of document.querySelectorAll('[type=fil
     const batch = (...steps: [string, unknown][]) => call(first, 'batch', { steps: steps.map(([tool, args]) => ({ tool: `browser_${tool}`, arguments: args })) })
     const done = await batch(['navigate', { url }], ['javascript', { tabId: 't1', code: '6 * 7' }], ['javascript', { tabId: 't1', code: '"y".repeat(500)' }])
     expect(done.code).toBeUndefined()
-    expect(done.text).toMatch(/^Step 1, browser_navigate: The page is open\..*Step 2, browser_javascript: Result:.*42Step 3/su)
-    expect(done.text.length).toBeLessThan(900)
+    expect(done.text).toMatch(/^Step 1, browser_navigate: The page is open\..*\nStep 2, browser_javascript: Result:/su)
+    expect(done.text).toMatch(/\n42\n<[^\n]*>\nStep 3/u)
+    expect(done.text.length).toBeLessThan(1_100)
 
     const stopped = await batch(
       ['javascript', { tabId: 't1', code: 'window.ran = 1' }], ['navigate', { url: 'https://example.com/' }], ['javascript', { tabId: 't1', code: 'window.ran = 2' }],

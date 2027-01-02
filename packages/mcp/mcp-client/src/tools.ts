@@ -88,7 +88,7 @@ export interface McpCallRecovery {
    * @returns the failure to report when the server refused that request for its session; undefined for any other
    *   rejection.
    */
-  refusal(error: unknown): McpSessionRefused | undefined
+  refusal(error: unknown): Promise<McpSessionRefused | undefined>
   /**
    * Receive a generation's attempts once its tools are registered.
    * @param sends - one attempt function per raw tool name.
@@ -246,7 +246,7 @@ export async function syncTools(
         // and generation closure are reported as their own reasons instead.
         execution.signal.throwIfAborted()
         opts.signal.throwIfAborted()
-        const refused = opts.recovery?.refusal(error)
+        const refused = await opts.recovery?.refusal(error)
         if (refused !== undefined) throw refused
         const failure = mcpRequestError(error, `tool "${tool.name}"`, opts.redact)
         throw serverUnreachable(error) ? new McpServerUnreachable(failure) : failure
@@ -269,7 +269,7 @@ export async function syncTools(
       taskRequired: tool.execution?.taskSupport === 'required',
       call: async (args, execution) => {
         try {
-          return await sendReaching(send, args, execution, opts.unreachableRetryMs)
+          return await sendReaching(send, args, execution, opts)
         } catch (error) {
           if (!(error instanceof McpSessionRefused)) throw error
           return await sendAgain(tool.name, error, args, execution, opts.toolCallTimeoutMs)
@@ -311,17 +311,19 @@ export async function syncTools(
  * @param send - the tool's attempt function.
  * @param args - the call's arguments.
  * @param execution - the call's ToolRuntime invocation; its cancellation ends the wait.
- * @param retryMs - the wait, or undefined for one attempt only.
+ * @param opts - the wait, or none for one attempt only; the connection's cancellation ends it too, and a call timeout bounds it.
  * @returns the raw MCP result. Rejects with the last attempt's failure.
  */
 async function sendReaching(
-  send: McpToolSend, args: Record<string, unknown>, execution: ToolExecution, retryMs: number | undefined,
+  send: McpToolSend, args: Record<string, unknown>, execution: ToolExecution,
+  { unreachableRetryMs: retryMs, signal, toolCallTimeoutMs }: Pick<ToolBridgeOptions, 'unreachableRetryMs' | 'signal' | 'toolCallTimeoutMs'>,
 ): Promise<unknown> {
   try {
     return await send(args, execution)
   } catch (error) {
     if (retryMs === undefined || !(error instanceof McpServerUnreachable)) throw error
-    await delay(retryMs, undefined, { signal: execution.signal }).catch(() => { execution.signal.throwIfAborted() })
+    await delay(Math.min(retryMs, toolCallTimeoutMs), undefined, { signal: AbortSignal.any([execution.signal, signal]) })
+      .catch(() => { execution.signal.throwIfAborted() })
     return await send(args, execution)
   }
 }

@@ -56,6 +56,16 @@ it.each([
   expect(states).toEqual(['reconnecting', 'connecting', 'connected'])
 })
 
+it('reports a tool that says its own session expired, without running it again or reconnecting', async () => {
+  const fixture = await startHttpMcpFixture({ sessions: true, toolError: 'Session expired. Please log in again.' })
+  onTestFinished(fixture.close)
+  const { ping, states } = await connected(fixture.url)
+  const results = await Promise.all([ping('one'), ping('two')])
+  for (const result of results) expect(JSON.stringify(result)).toContain('log in again')
+  expect(fixture.calls).toEqual(['ping', 'ping'])
+  expect(states).toEqual([])
+})
+
 it.each([
   ['without sessions', false, []],
   // The restarted server does not know the session, so the second attempt meets the recovery above.

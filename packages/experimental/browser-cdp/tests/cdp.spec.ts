@@ -57,6 +57,30 @@ describe('CDP connection', () => {
     await expect(connection.send('A.late', {}, { signal: controller.signal })).rejects.toBe(reason)
   })
 
+  it('lets no deadline of a held session pass', async () => {
+    const { connection, reply } = connected(60)
+    const order: string[] = []
+    const slow = connection.send('A.slow', {}, { sessionId: 's' }).finally(() => { order.push('slow') })
+    const failing = expect(slow).rejects.toMatchObject({ code: 'CDP_TIMEOUT' })
+    const first = connection.hold('s')
+    const second = connection.hold('s')
+    const late = connection.send('A.late', {}, { sessionId: 's' })
+    const expired = vi.fn()
+    connection.timer('s', 10, expired)
+    connection.timer('s', 10, expired)()
+    await expect(connection.send('A.other', {}, { sessionId: 'x' })).rejects.toMatchObject({ code: 'CDP_TIMEOUT' })
+    await new Promise((resolve) => { setTimeout(resolve, 80) })
+    first()
+    first()
+    expect(order).toEqual([])
+    expect(expired).not.toHaveBeenCalled()
+    reply({ id: 2, result: { ok: 1 } })
+    await expect(late).resolves.toEqual({ ok: 1 })
+    second()
+    await failing
+    expect(expired).toHaveBeenCalledOnce()
+  })
+
   it('fails waiting and later commands when the browser goes away', async () => {
     const { connection, fromBrowser } = connected()
     const waiting = connection.send('A.one')

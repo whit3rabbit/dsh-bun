@@ -9,7 +9,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { BrowserError, BrowserSessionError } from '@deepseek-ai/dsh-browser-cdp'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import type { BrowserStatus, BrowserView, EndpointTestResult } from './types.ts'
+import type { BrowserElementView, BrowserStatus, BrowserView, EndpointTestResult } from './types.ts'
 
 export type * from './types.ts'
 
@@ -174,6 +174,22 @@ export class BrowserUiController extends TypertRemoteService {
   @Remote
   async resize(sessionId: SessionId, tabId: string, width: number, height: number, signal: AbortSignal): Promise<void> {
     await calling(() => this.home.browserCdp.resize(sessionId, tabId, { width, height }, signal))
+  }
+
+  /**
+   * Describe the element the user points at, without changing the page.
+   * @param sessionId - Session that owns the browser.
+   * @param tabId - open tab.
+   * @param at - position in CSS pixels of the page area, or null for the focused element.
+   * @param signal - request cancellation.
+   * @returns the element, or null when there is none.
+   * @throws `browserUi/failed` when the tab is not open.
+   */
+  @Remote
+  async describeElement(
+    sessionId: SessionId, tabId: string, at: { x: number; y: number } | null, signal: AbortSignal,
+  ): Promise<BrowserElementView | null> {
+    return await calling(() => this.home.browserCdp.describeElement(sessionId, tabId, at, signal))
   }
 }
 

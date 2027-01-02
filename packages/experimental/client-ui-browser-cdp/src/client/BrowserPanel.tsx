@@ -1,18 +1,20 @@
 /** Sidebar panel of a Session's built-in browser: its tabs, an address field, and the page itself. */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import {
-  Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, IconFullscreenOutlineRegular,
+  Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, IconCursorOutlineRegular,
+  IconFullscreenOutlineRegular,
   IconPlusOutlineRegular, IconRefreshOutlineRegular, IconStopFillRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { BrowserView } from '../types.ts'
 import css from './BrowserPanel.module.css'
+import { elementLabel } from './element-quote.ts'
 import type { BrowserFailure, BrowserInjected } from './face.ts'
 import { completeAddress } from './input.ts'
 import { FAILURES } from './locales.ts'
-import { PageView } from './PageView.tsx'
+import { PageView, type ElementPicking } from './PageView.tsx'
 
 /** Panel props assembled by the sidebar. */
 export type BrowserPanelProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLocale<'browserPanel'> & InjectFace<BrowserInjected>
@@ -31,7 +33,7 @@ function siteOf(url: string | undefined): string {
  * @returns the panel.
  */
 export function BrowserPanel(props: BrowserPanelProps): ReactNode {
-  const { useBrowser, useTabInfo, open, go, history, close, resize, stop, openSettings, redetect, pageAddress, t } = props
+  const { useBrowser, useTabInfo, open, go, history, close, resize, stop, openSettings, redetect, describe, quote, pageAddress, t } = props
   const { tab: seat } = useTabInfo()
   const view = useBrowser(state => state.view) ?? STOPPED
   const [picked, setPicked] = useState<{ readonly id: string; readonly instead: string | undefined }>()
@@ -53,6 +55,20 @@ export function BrowserPanel(props: BrowserPanelProps): ReactNode {
     setToolbar(starting ? { ...toolbar, tabId: shownId } : { tabId: shownId })
   }
   const area = useRef<HTMLDivElement>(null)
+  const pickButton = useRef<HTMLButtonElement>(null)
+  const [pickingIn, setPickingIn] = useState<string>()
+  const [pickResult, setPickResult] = useState('')
+  const shownUrl = shown?.url ?? ''
+  const picking = useMemo((): ElementPicking | undefined => shownId === undefined || pickingIn !== shownId ? undefined : {
+    describe: at => describe(shownId, at),
+    onEnd: (element) => {
+      setPickingIn(undefined)
+      const added = element !== undefined && quote(element, { id: shownId, url: shownUrl })
+      setPickResult(element === undefined ? '' : t(added ? 'pick.added' : 'pick.failed', { name: elementLabel(element) }))
+      // The message box has the focus after it took the element.
+      if (!added) pickButton.current?.focus()
+    },
+  }, [shownId, pickingIn, shownUrl, describe, quote, t])
   const run = useCallback(async (operation: Promise<BrowserFailure | undefined>, visiting = false): Promise<void> => {
     setToolbar(previous => ({ ...previous, pending: operation, failure: undefined }))
     const failed = await operation
@@ -125,6 +141,11 @@ export function BrowserPanel(props: BrowserPanelProps): ReactNode {
         <input className={css.address} value={draft ?? address} aria-label={t('address')} placeholder={t('address')} spellCheck={false}
           onChange={(event) => { setDraft(event.currentTarget.value) }}
           onKeyDown={(event) => { if (event.key === 'Escape') setDraft(undefined) }} />
+        <Tooltip label={t('pick')} side="bottom" delayMs={500}>
+          <button ref={pickButton} type="button" className={css.tool} aria-label={t('pick')} aria-pressed={picking !== undefined}
+            disabled={shownId === undefined || address === ''}
+            onClick={() => { setPickResult(''); setPickingIn(picking === undefined ? shownId : undefined) }}><IconCursorOutlineRegular size={14} /></button>
+        </Tooltip>
         <button type="button" className={css.tool} aria-label={t('fit')} title={t('fit')} disabled={shownId === undefined || busy}
           onClick={fit}><IconFullscreenOutlineRegular size={14} /></button>
         {view.running && view.tabs.length === 0 && <button type="button" className={css.tool} aria-label={t('stop')} title={t('stop')} disabled={busy}
@@ -135,6 +156,7 @@ export function BrowserPanel(props: BrowserPanelProps): ReactNode {
         {refused?.code === 'NEEDS_REQUEST_ACCESS' && <Button size="sm" variant="outline" disabled={busy} className={css.ask} onClick={askRefused}>{t('ask')}</Button>}
         {showSettingsButton && <Button size="sm" variant="outline" className={css.ask} onClick={openSettings}>{t('openSettings')}</Button>}
       </div>}
+      <div className={css.status} role="status">{picking === undefined ? pickResult : t('pick.hint')}</div>
       <div ref={area} className={css.content} aria-busy={loading}>
         {loading && <div className={css.progress} role="progressbar" aria-label={t('loading')} />}
         {shown === undefined && <div className={css.start}>
@@ -147,7 +169,7 @@ export function BrowserPanel(props: BrowserPanelProps): ReactNode {
           </div> : <p>{t('shared')}</p>}
         </div>}
         {shown !== undefined && (
-          <PageView key={pageAddress(shown.id)} tab={shown} address={pageAddress(shown.id)} onReload={reload} t={t} />
+          <PageView key={pageAddress(shown.id)} tab={shown} address={pageAddress(shown.id)} onReload={reload} picking={picking} t={t} />
         )}
       </div>
     </div>

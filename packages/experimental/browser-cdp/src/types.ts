@@ -3,6 +3,9 @@
 /** Question id of a site request, which the approval card recognizes. */
 export const SITE_ACCESS_QUESTION = 'browser-site-access'
 
+/** Question id of a page's own `confirm` or `prompt` dialog. The approval card shows the first kind. */
+export const PAGE_DIALOG_QUESTION = 'browser-page-dialog'
+
 /** Path of the socket that carries one tab's picture and the viewer's input; `session` and `tab` select the tab. */
 export const BROWSER_VIEW_PATH = '/api/browser.view'
 
@@ -51,6 +54,21 @@ export interface BrowserView {
   readonly tabs: readonly BrowserTabView[]
   /** The page or document the agent wrote last, when the user wants to see those; `id` differs for each write. */
   readonly written?: { readonly id: number; readonly path: string }
+}
+
+/** An element the user points at. The page controls every text in it. */
+export interface BrowserElementView {
+  /** Handle the browser tools take. */
+  readonly ref: string
+  readonly role: string
+  readonly name: string
+  readonly tag: string
+  /** Selector that matches only this element in its document, or empty when none is short enough. */
+  readonly selector: string
+  /** Address of the embedded document it is in. */
+  readonly frame?: string
+  /** Its visible part in CSS pixels of the page area. */
+  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 }
 
 /** What a viewer sends over the socket. Positions are CSS pixels of the page area. */

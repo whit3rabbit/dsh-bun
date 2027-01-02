@@ -9,8 +9,8 @@
   en: 829914f597d5adcf
   zh: 4efa34f141315e7b
 /deepseek-ai-dsh-browser-cdp/summary:
-  en: b330e82d2705401a
-  zh: 708a35416f87797e
+  en: 86c22898480007d4
+  zh: a6b1af2df9e7cc0f
 /deepseek-ai-dsh-browser-cdp/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -23,6 +23,15 @@
 /deepseek-ai-dsh-browser-cdp/use-this-package/use-a-running-browser:
   en: 0a500abf34857d1c
   zh: beb9dc6d38e9842b
+/deepseek-ai-dsh-browser-cdp/use-this-package/clicks-and-waiting:
+  en: 20023defa3c5876e
+  zh: 901eb5ad017674c9
+/deepseek-ai-dsh-browser-cdp/use-this-package/embedded-frames:
+  en: 77f43d9c51f82a1f
+  zh: 630b84454cfa12ec
+/deepseek-ai-dsh-browser-cdp/use-this-package/dialogs-of-a-page:
+  en: 2819d18d83553830
+  zh: 62c7015deed82eef
 /deepseek-ai-dsh-browser-cdp/use-this-package/forms-and-dragging:
   en: eb3fff9ab376387c
   zh: 7ccfbe25ca17799c
@@ -36,8 +45,8 @@
   en: 45bc0a4f44bbb384
   zh: 0aff1ff8b529af04
 /deepseek-ai-dsh-browser-cdp/understand-the-implementation:
-  en: 78bf840a7ed628c3
-  zh: f87d888acb1fec49
+  en: 2d2dfced0b2aff20
+  zh: 98dec56b62a4ed4c
 /deepseek-ai-dsh-browser-cdp/further-exploration:
   en: c75c76e4f2b582cb
   zh: 09e6d86b70967e72
@@ -63,17 +72,17 @@
   en: 49187ad229f7a952
   zh: 4da6fd8796177c94
 /deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/what-the-model-sees:
-  en: ae6471fc72915b0f
-  zh: e76affb285523ced
+  en: b9f30f585a4d7f5f
+  zh: b2ef7372c604eceb
 /deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/token-effect:
-  en: 57a19e995e4bc0b6
-  zh: c96b2cf607f50317
+  en: 0291b81082585ef1
+  zh: af515ce17b3cc55b
 /deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/kv-cache-effect:
   en: 1b5b1c57439c3188
   zh: 319b8e5ee2cbf1b2
 /deepseek-ai-dsh-browser-cdp/known-limitations-and-deferred-work:
-  en: 27c899a2222156fe
-  zh: 225b8133091ae31b
+  en: d56bd980065a9be6
+  zh: 474e8448ed511872
 /deepseek-ai-dsh-browser-cdp/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

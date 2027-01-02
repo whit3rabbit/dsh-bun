@@ -701,7 +701,7 @@ describe('reconnect supervisor', () => {
       // A server without an event stream refuses the GET while the session is alive.
       client.onerror?.(eventStreamRefused(404))
       await vi.waitFor(() => { expect(mockPing).toHaveBeenCalledTimes(1) })
-      expect(mockPing).toHaveBeenLastCalledWith({ signal: expect.any(AbortSignal) as AbortSignal, timeout: 60_000 })
+      expect(mockPing).toHaveBeenLastCalledWith({ signal: expect.any(AbortSignal) as AbortSignal, timeout: 5_000 })
 
       // A ping that fails for another reason says nothing about the session.
       mockPing.mockRejectedValueOnce(new TypeError('fetch failed'))

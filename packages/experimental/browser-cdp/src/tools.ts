@@ -12,7 +12,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool, ToolArgsError, ToolContextUnavailableError, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type { ResolvedConfig } from './config.ts'
-import { BrowserError, PAGE_NOTICE } from './error.ts'
+import { BrowserError, markPageText } from './error.ts'
 import type { PageElement, PageTarget } from './page.ts'
 import { parseSiteUrl } from './policy.ts'
 import type { AgentBrowser, BrowserSessions, ShownImage } from './sessions.ts'
@@ -54,7 +54,7 @@ interface ToolValue {
 }
 
 function render(value: ToolValue): ContentBlock[] {
-  const text = value.page === undefined ? value.summary : `${value.summary}\n${PAGE_NOTICE}\n\n${value.page}`
+  const text = value.page === undefined ? value.summary : `${value.summary}\n${markPageText(value.page)}`
   const { image } = value
   return [
     { type: 'text', text },
@@ -105,7 +105,14 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
     return exec.agent
   }
   const use = <T>(exec: ToolRunContext, operation: (browser: AgentBrowser, signal: AbortSignal) => Promise<T>): Promise<T> =>
-    sessions.run(caller(exec), exec.signal, operation)
+    sessions.run(caller(exec), exec.signal, async (browser, signal) => {
+      const end = browser.tabs.begin(signal)
+      try {
+        return await operation(browser, signal)
+      } finally {
+        end()
+      }
+    })
   const onTab = <T>(exec: ToolRunContext, tabId: string, operation: (browser: AgentBrowser, tab: Tab, signal: AbortSignal) => Promise<T>) =>
     use(exec, (browser, signal) => {
       const tab = browser.tabs.get(tabId)
@@ -123,7 +130,7 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
   }
   /** What an action led to: dialogs, a refused move, and the result, or where the page is now when there is none. */
   const after = (tabs: BrowserTabs, tab: Tab, did: string, result?: string): ToolValue => {
-    const dialogs = tab.dialogs.splice(0).map(text => `Dialog, dismissed automatically: ${text}`)
+    const dialogs = tab.dialogs.splice(0)
     const refused = tabs.takeRefused(tab)
     const blocked = refused === undefined ? '' : ` The page then tried to open another site, which was refused (${refused.code}): ${refused.message}`
     return {
@@ -214,7 +221,7 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
   register(defineTool({
     name: 'browser_read_page',
     description: 'Read a page as a list of elements with refs such as [e12] for other browser tools. '
-      + 'Refs stay valid until the tab opens another page. Embedded frames are not included.',
+      + 'Refs stay valid until the page or the embedded frame they are in opens another document.',
     parameters: {
       tabId: TAB_ID,
       filter: { type: 'string', enum: ['interactive', 'all'], description: 'Only controls and links, or also text and structure. Default interactive.' },
@@ -249,7 +256,7 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
       return await onTab(exec, args.tabId, async ({ page }, tab, signal) => {
         const elements = await page.find(tab, { query: args.query, by: args.by ?? 'text', limit }, signal)
         if (elements.length === 0) return { summary: 'No element matches.' }
-        return { summary: `Matches: ${elements.length}${elements.length === limit ? ' (limit reached)' : ''}.`, page: cap(elements.map(entry => elementLine({ ...entry, depth: 0 })).join('\n')) }
+        return { summary: `Matches: ${elements.length}${elements.length === limit ? ' (limit reached)' : ''}.`, page: cap(elements.map(foundLine).join('\n')) }
       })
     },
   }))
@@ -362,6 +369,30 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
   }))
 
   register(defineTool({
+    name: 'browser_wait_for',
+    description: 'Wait until text or an element is visible on a page, or is gone. Prefer it over a wait of fixed length. It fails when the time is over.',
+    parameters: {
+      tabId: TAB_ID,
+      text: { type: 'string', description: 'Visible text, in any case. Give this or css.' },
+      css: { type: 'string', description: 'CSS selector. Give this or text.' },
+      state: { type: 'string', enum: ['visible', 'gone'], description: 'Default visible.' },
+      timeoutMs: { type: 'integer', description: 'Default 10000, at most 30000.' },
+    },
+    output: OUTPUT,
+    presentCall: args => ({ card: 'generic', title: `Wait for ${args.text ?? args.css ?? 'browser page'}`.slice(0, 200) }),
+    async execute(args, exec): Promise<ToolValue> {
+      const { text = '', css = '', state = 'visible' } = args
+      if ((text.trim() === '') === (css.trim() === '')) throw new ToolArgsError(['give either text or css'])
+      const timeoutMs = limited(args.timeoutMs, 10_000, 30_000, 'timeoutMs')
+      return await onTab(exec, args.tabId, async ({ page, tabs }, tab, signal) => {
+        await page.waitFor(tab, { ...css.trim() === '' ? { query: text, by: 'text' } : { query: css, by: 'css' }, state, timeoutMs }, signal)
+        await tabs.refreshTitles()
+        return after(tabs, tab, state === 'visible' ? 'It is visible.' : 'It is gone.')
+      })
+    },
+  }))
+
+  register(defineTool({
     name: 'browser_resize',
     description: 'Change the page area of a tab, for example to test a phone layout.',
     parameters: { tabId: TAB_ID, width: { type: 'integer', required: true }, height: { type: 'integer', required: true } },
@@ -378,7 +409,7 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
 
   register(defineTool({
     name: 'browser_javascript',
-    description: 'Run JavaScript in a page and get the value of the last expression as JSON. `await` works at the top level.',
+    description: 'Run JavaScript in a page and get the value of the last expression as JSON. `await` works at the top level. It runs in the page itself, not in its embedded frames.',
     parameters: { tabId: TAB_ID, code: { type: 'string', required: true }, timeoutMs: { type: 'integer', description: 'Default 10000, at most 30000.' } },
     output: OUTPUT,
     presentCall: args => ({ card: 'generic', title: 'Run JavaScript in browser page', kind: 'execute', rawInput: args.code }),
@@ -498,10 +529,10 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
         },
       },
       render: (args, value) => [
-        ...value.steps.flatMap(({ tool, ...step }, index) => render({ ...step, summary: `Step ${index + 1}, ${tool}: ${step.summary}` })),
+        ...value.steps.flatMap(({ tool, ...step }, index) => render({ ...step, summary: `${index === 0 ? '' : '\n'}Step ${index + 1}, ${tool}: ${step.summary}` })),
         ...value.failed === undefined ? [] : [{
           type: 'text' as const,
-          text: `Step ${value.steps.length + 1} of ${args.steps.length}, ${value.failed.tool}, failed and ended the batch: [${value.failed.code}] ${value.failed.message}`,
+          text: `\nStep ${value.steps.length + 1} of ${args.steps.length}, ${value.failed.tool}, failed and ended the batch: [${value.failed.code}] ${value.failed.message}`,
         }],
       ],
     },
@@ -547,6 +578,11 @@ function tabLine(tab: TabInfo): string {
 
 function elementLine({ ref, role, name, state, depth }: PageElement): string {
   return `${'  '.repeat(Math.min(depth, 20))}${[role, ...name === '' ? [] : [JSON.stringify(name)], ...ref === undefined ? [] : [`[${ref}]`], ...state].join(' ')}`
+}
+
+/** A match stands alone, so it names the frame it is in. */
+function foundLine(entry: PageElement): string {
+  return elementLine({ ...entry, depth: 0, state: entry.frame === undefined ? entry.state : [...entry.state, `in frame ${entry.frame}`] })
 }
 
 /** Read files of the Session's working directory. Links are followed first, so one that leads out of it is refused. */
