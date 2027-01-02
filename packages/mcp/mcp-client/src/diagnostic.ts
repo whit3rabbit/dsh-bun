@@ -171,10 +171,7 @@ export function sessionRejected(error: unknown): boolean {
 /** JSON-RPC codes of a server's own errors; -32600 is an invalid request. */
 const isServerErrorCode = (code: number): boolean => code === -32_600 || code <= -32_000 && code >= -32_099
 
-/**
- * A whole message about the session itself. A tool that names one of its own sessions, as in `Session 42 not found`,
- * does not match: sending its call again could run it twice.
- */
+/** A whole message about the session itself, which a tool can also say about a session of its own, such as a login. */
 const SESSION_EXPIRY = new RegExp('^(?:bad request: |not found: )?(?:'
   + '(?:the |your )?(?:mcp[ -])?session(?:[ -]id)? (?:has |is |was )?(?:not found|expired|invalid|unknown|terminated|no longer valid)(?: or (?:not found|expired|invalid|unknown|terminated))?'
   + '|(?:invalid|unknown|expired|no valid)(?: or (?:invalid|unknown|expired))? (?:mcp[ -])?session(?:[ -]id)?(?: provided)?'
@@ -182,9 +179,10 @@ const SESSION_EXPIRY = new RegExp('^(?:bad request: |not found: )?(?:'
 
 /**
  * Whether the server answered a request with a JSON-RPC error that says the Streamable HTTP session is gone. Some
- * servers send it with HTTP 200 instead of the specified 404.
+ * servers send it with HTTP 200 instead of the specified 404. A tool can report a session of its own in the same words
+ * after it ran, so only a request that runs nothing, such as a ping, proves it.
  * @param error - the request's rejection, from a connection that holds a session id.
- * @returns true when later requests can succeed only after a new `initialize`.
+ * @returns true when the session may be gone.
  */
 export function sessionExpiredAnswer(error: unknown): boolean {
   return ProtocolError.isInstance(error) && isServerErrorCode(error.code) && SESSION_EXPIRY.test(error.message.trim())

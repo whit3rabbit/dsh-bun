@@ -43,6 +43,13 @@ export interface WindowsProcessInspectorInternals {
   taskkill(pid: number, force: boolean): void
 }
 
+/** Whether one `high:low` creation time is earlier than another; false when either is unknown. */
+function createdBefore(left: string | undefined, right: string | undefined): boolean {
+  const [leftHigh = NaN, leftLow = NaN] = (left ?? '').split(':').map(Number)
+  const [rightHigh = NaN, rightLow = NaN] = (right ?? '').split(':').map(Number)
+  return leftHigh < rightHigh || leftHigh === rightHigh && leftLow < rightLow
+}
+
 /**
  * Walk a process table from one root in children-first order, retaining only
  * members whose start identity is readable (unreadable members are detector
@@ -74,8 +81,11 @@ export function windowsProcessTree(
   const visit = (entry: ProcessEntry): void => {
     if (visited.has(entry.pid)) return
     visited.add(entry.pid)
-    for (const child of byParent.get(entry.pid) ?? []) visit(child)
     const identity = started(entry.pid)
+    for (const child of byParent.get(entry.pid) ?? []) {
+      // Windows keeps the parent PID of a process whose parent exited, and a later process can get that PID.
+      if (!createdBefore(started(child.pid), identity)) visit(child)
+    }
     if (identity !== undefined) result.push({ pid: entry.pid, started: identity })
   }
   visit(root)

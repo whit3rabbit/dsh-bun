@@ -25,10 +25,18 @@ function sessionError(status: number, message: string): Response {
  * Start a stateless MCP endpoint whose ping tool can echo request credentials in tool errors or authorization failures.
  * With `sessions`, `initialize` issues an `Mcp-Session-Id`, and any other request is rejected with 400 when it
  * carries no id and with 404 when the fixture no longer knows its id. `expiryAnswer` replaces that 404 with HTTP 200
- * and a JSON-RPC error of this text. `port` lets a second fixture take the place of a closed one.
+ * and a JSON-RPC error of this text. With `toolError`, the tool runs and then answers with such an error itself.
+ * `port` lets a second fixture take the place of a closed one.
  */
 export async function startHttpMcpFixture(
-  options: { rejectToolCalls?: boolean; authorizationFailure?: boolean; sessions?: boolean; expiryAnswer?: string; port?: number } = {},
+  options: {
+    rejectToolCalls?: boolean
+    authorizationFailure?: boolean
+    sessions?: boolean
+    expiryAnswer?: string
+    toolError?: string
+    port?: number
+  } = {},
 ): Promise<HttpMcpFixture> {
   const calls: string[] = []
   const authorization: Array<string | undefined> = []
@@ -58,6 +66,10 @@ export async function startHttpMcpFixture(
           status: 403,
           headers: { 'www-authenticate': 'Bearer error="insufficient_scope", scope="admin"' },
         })
+      }
+      if (options.toolError !== undefined && method === 'tools/call') {
+        calls.push('ping')
+        return Response.json({ jsonrpc: '2.0', error: { code: -32_000, message: options.toolError }, id: (body as { id: unknown }).id })
       }
       if (options.sessions && method === 'initialize') {
         const response = await handler.fetch(request, context)
