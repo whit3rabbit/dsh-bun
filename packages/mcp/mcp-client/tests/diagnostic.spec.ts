@@ -135,6 +135,8 @@ describe('sessionExpiredAnswer', () => {
   it.each([
     // The call may have run: a tool names one of its own sessions, or the code belongs to another failure.
     [-32_001, 'Session 42 not found'],
+    [-32_001, 'Session not found: 42'],
+    [-32_001, 'Invalid session: abc'],
     [-32_001, 'Browser session expired'],
     [-32_001, 'Request timed out'],
     [-32_603, 'Session expired'],
