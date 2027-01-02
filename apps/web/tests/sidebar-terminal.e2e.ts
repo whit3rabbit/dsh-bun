@@ -661,7 +661,7 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
       entered.resolve(undefined)
       await release.promise
       await write(data)
-      delivered += data
+      delivered += typeof data === 'string' ? data : new TextDecoder().decode(data)
     })
     try {
       await page.locator('.xterm-helper-textarea:visible').click()

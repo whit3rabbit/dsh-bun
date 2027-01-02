@@ -22,16 +22,16 @@ const describing = (served: string[], revision: number) => ({
 it('follows the plugin manager namespace, in the active language, and leaves nothing behind', async () => {
   expect(hostApply).not.toThrow()
   const ctx = new Context()
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
   const describeSettings = vi.fn(() => Promise.resolve(describing(['shell'], 0)))
   const remote = new TestRemote(ctx, { settings: { describe: describeSettings } })
-  await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply })
   const slots = ctx.get('slots') as SlotRegistry
   slots.register({ name: 'root', children: { 'plugins.item': { kind: 'list', scope: 'root' } } } as never, () => null)
   const fiber = ctx.use({ inject: [...inject], apply })
-  await fiber.await()
+  await fiber
   await vi.waitFor(() => { expect(describeSettings).toHaveBeenCalled() })
   expect(slots.entries('plugins.item')).toHaveLength(0)
 

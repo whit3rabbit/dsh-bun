@@ -197,7 +197,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
     const attachments = ctx.attachments as E2eAttachmentStore
     let uploadedFile: Protocol.DeepSeekFileIdType | undefined
     const nativeFetch = globalThis.fetch
-    const observedFetch: typeof fetch = async (input, init) => {
+    const observedFetch: (...args: Parameters<typeof fetch>) => Promise<Response> = async (input, init) => {
       const response = await nativeFetch(input, init)
       const url = new URL(input instanceof Request ? input.url : input)
       const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
@@ -392,7 +392,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
       const history = [system(initial), ...ask('ping')]
       const wireRequests: WireRequest[] = []
       const nativeFetch = globalThis.fetch
-      const observedFetch: typeof fetch = async (input, init) => {
+      const observedFetch: (...args: Parameters<typeof fetch>) => Promise<Response> = async (input, init) => {
         if (init?.method !== 'POST' || typeof init.body !== 'string') return nativeFetch(input, init)
         const body = JSON.parse(init.body) as WireRequest
         if (body.model === model) {

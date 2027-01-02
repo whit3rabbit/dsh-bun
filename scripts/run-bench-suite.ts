@@ -2,7 +2,7 @@
 import { resolve } from 'node:path'
 import { PLATFORM_SELECTION, type Platform } from '../benchmarks/transcript-restyle-browser/baseline.ts'
 import { BENCH_PHASES, type BenchPhase, type BenchReportPhase } from './bench-phase.ts'
-import { runPnpmCommand } from './compile-referenced-projects.ts'
+import { runBunCommand } from './compile-referenced-projects.ts'
 
 /** Takes about two thirds of the serial time when it checks every layout, so the phases divide its layouts. */
 export const RESTYLE_BENCH_FILE = 'benchmarks/transcript-restyle-browser/transcript-restyle.bench.ts'
@@ -71,7 +71,7 @@ export const BENCH_PHASE_SELECTIONS: Readonly<Record<BenchPhase, BenchPhaseSelec
 export function runBenchPhase(root: string, phase: BenchPhase, reportPhase: BenchReportPhase = phase): void {
   const { args, restylePlatforms } = BENCH_PHASE_SELECTIONS[phase]
   const env = { ...process.env, DSH_BENCH_REPORT_PHASE: reportPhase, [PLATFORM_SELECTION]: restylePlatforms.join(',') }
-  runPhaseWithRetries(phase, () => { runPnpmCommand(root, ['exec', 'vitest', 'run', ...args], env) })
+  runPhaseWithRetries(phase, () => { runBunCommand(root, ['run', 'vitest', 'run', ...args], env) })
 }
 
 /**

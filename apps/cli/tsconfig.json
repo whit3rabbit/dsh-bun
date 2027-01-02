@@ -79,6 +79,15 @@
     },
     {
       "path": "../../packages/util/atomic-write"
+    },
+    {
+      "path": "../../packages/ptc-runtime/ptc-runtime-node"
+    },
+    {
+      "path": "../../packages/sandbox/sandbox-windows-acl"
+    },
+    {
+      "path": "../../packages/subprocess/subprocess-local"
     }
   ]
 }

@@ -71,11 +71,14 @@ export function isFilesQuotaError(error: unknown): error is DeepSeekFilesError {
     && /(?:quota|storage|stored files|file count|too many files)/iu.test(error.detail)
 }
 
+/** Call signature of `fetch`. An injected transport needs none of the runtime's extras, such as Bun's `fetch.preconnect`. */
+export type DeepSeekFetch = (...args: Parameters<typeof fetch>) => Promise<Response>
+
 interface FilesApiOptions {
   baseURL: string
   /** Client identity and provider-resolved authentication headers for this endpoint. */
   headers: Readonly<Record<string, string>>
-  fetch?: typeof fetch
+  fetch?: DeepSeekFetch
 }
 
 function invalidResponse(operation: string): LlmError {
@@ -134,7 +137,7 @@ function providerErrorDetail(value: unknown): { message?: string; detail: string
 export class DeepSeekFilesClient {
   private readonly baseURL: string
   private readonly requestHeaders: Readonly<Record<string, string>>
-  private readonly fetchImpl: typeof fetch
+  private readonly fetchImpl: DeepSeekFetch
 
   /**
    * @param options - endpoint, request headers, and optional test transport.

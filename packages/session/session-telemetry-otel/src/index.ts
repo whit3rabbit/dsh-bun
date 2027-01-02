@@ -25,7 +25,7 @@ import {
 import { APP_IDENTITY } from '@deepseek-ai/dsh-llm'
 import { collectEnvironment, environmentTelemetryFields } from '@deepseek-ai/dsh-host-environment'
 
-import manifest from '../package.json' with { type: 'json' }
+import manifest from '@deepseek-ai/dsh-session-telemetry-otel/package.json' with { type: 'json' }
 import { shellEnvironmentAttributes } from './environment.ts'
 import { getOrCreateAnonymousUserId } from '@deepseek-ai/dsh-anonymous-user-id'
 import type { LogExporterOptions, SessionLogProcessorOptions, SessionLogReporter } from '@deepseek-ai/dsh-otel'

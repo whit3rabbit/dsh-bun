@@ -8,7 +8,6 @@ import { relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import ts from 'typescript'
-import { pnpmCommand } from './release/process.ts'
 import { compilerDisplayCommand, implementationArgs, resolveCommandCompiler } from './typescript-compiler.ts'
 import type { TypeScriptCompiler } from './typescript-compiler.ts'
 
@@ -31,18 +30,26 @@ export interface LibraryStep {
 }
 
 /**
- * Run one package-manager command serially.
+ * Locate the Bun that starts package scripts and bundlers. Builds use Bun rather than pnpm, because Bun installs the
+ * dependencies: pnpm takes such an installation for outdated, installs again and rewrites `pnpm-lock.yaml`.
+ * @returns This process's executable when it is Bun; otherwise `bun`, found through `PATH`.
+ */
+export function bunCommand(): string {
+  return 'Bun' in globalThis ? process.execPath : 'bun'
+}
+
+/**
+ * Run one Bun command serially.
  * @param root - Repository root supplying the command's working directory.
- * @param args - Package-manager arguments, without shell quoting.
+ * @param args - Bun arguments, without shell quoting.
  * @param env - Complete environment of the command; by default this process's own.
  * @throws If the command cannot start or exits unsuccessfully.
  */
-export function runPnpmCommand(root: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env): void {
-  const [command, ...prefix] = pnpmCommand()
-  const result = spawnSync(command, [...prefix, ...args], { cwd: root, stdio: 'inherit', env })
+export function runBunCommand(root: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env): void {
+  const result = spawnSync(bunCommand(), args, { cwd: root, stdio: 'inherit', env })
   if (result.error !== undefined) throw result.error
   if (result.status !== 0) {
-    throw new Error(`compile-referenced-projects: pnpm ${args.join(' ')} exited with ${String(result.status ?? result.signal)}`)
+    throw new Error(`compile-referenced-projects: bun ${args.join(' ')} exited with ${String(result.status ?? result.signal)}`)
   }
 }
 
@@ -145,7 +152,7 @@ function compilerStep(
 
 // Typert reads workspace packages only from source (generate-typert.ts
 // rejects build outputs), so it needs no compiled package. It runs under tsx's
-// ESM hook rather than through `pnpm exec`, whose startup would lengthen the
+// ESM hook rather than through a package script, whose startup would lengthen the
 // critical path before package compilation.
 function typertStep(): LibraryStep {
   return {
@@ -158,9 +165,11 @@ function typertStep(): LibraryStep {
   }
 }
 
-function pnpmStep(id: LibraryStepId, label: string, args: readonly string[], needs: readonly LibraryStepId[]): LibraryStep {
-  const [command, ...prefix] = pnpmCommand()
-  return { id, label, displayCommand: `pnpm ${args.join(' ')}`, command, args: [...prefix, ...args], needs }
+// `--bun` also runs tsdown itself on Bun: its configurations import workspace TypeScript with parameter
+// properties, which Node's type stripping rejects.
+function bundleStep(id: LibraryStepId, label: string, args: readonly string[], needs: readonly LibraryStepId[]): LibraryStep {
+  const command = ['run', '--bun', ...args]
+  return { id, label, displayCommand: `bun ${command.join(' ')}`, command: bunCommand(), args: command, needs }
 }
 
 /**
@@ -184,14 +193,14 @@ export function libraryBuildSteps(
   const host: LibraryStep[] = [
     typertStep(),
     compilerStep(root, compiler, 'host', mode, ['host-typert']),
-    pnpmStep('host-bundle', 'Host bundle', ['exec', 'tsdown', '--config-loader', 'native', '--env.DSH_BUILD_FACE', 'host'], ['host-src']),
+    bundleStep('host-bundle', 'Host bundle', ['tsdown', '--config-loader', 'native', '--env.DSH_BUILD_FACE', 'host'], ['host-src']),
   ]
   if (faces === 'host') return host
   return [
     ...host,
-    pnpmStep('desktop-bundle', 'Desktop bundle', ['--filter', '@deepseek-ai/dsh-desktop', 'run', 'bundle'], ['host-bundle']),
+    bundleStep('desktop-bundle', 'Desktop bundle', ['--cwd', 'apps/desktop', 'bundle'], ['host-bundle']),
     compilerStep(root, compiler, 'client', mode, ['desktop-bundle']),
-    pnpmStep('client-bundle', 'Client bundle', ['exec', 'tsdown', '--config-loader', 'native', '--env.DSH_BUILD_FACE', 'client'], ['client-src']),
+    bundleStep('client-bundle', 'Client bundle', ['tsdown', '--config-loader', 'native', '--env.DSH_BUILD_FACE', 'client'], ['client-src']),
   ]
 }
 

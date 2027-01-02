@@ -14,7 +14,7 @@ export type DirectoryPickerBackendKind = DirectoryPickerKind
 
 /** Environment keys the resolution reads (a `process.env` subset). */
 export type DirectoryPickerEnv = Readonly<
-  Partial<Record<'DISPLAY' | 'WAYLAND_DISPLAY', string>>
+  Partial<Record<'DISPLAY' | 'WAYLAND_DISPLAY', string | undefined>>
 >
 
 /** Host facts the backend choice is a pure function of, sampled once at boot. */

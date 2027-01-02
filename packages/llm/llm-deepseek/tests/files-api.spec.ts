@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { LlmError, userAgent } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { DeepSeekFileId } from '../src/file-id.ts'
+import type { DeepSeekFetch } from '../src/files-api.ts'
 import {
   DeepSeekFilesClient,
   DeepSeekFilesError,
@@ -29,7 +30,7 @@ describe('DeepSeekFilesClient', () => {
     it.each((['upload', 'list', 'retrieve', 'delete'] as const).flatMap(operation =>
       ['', '{"id":'].map(body => ({ operation, body })),
     ))('rejects malformed JSON with operation and HTTP status: %j', async ({ operation, body }) => {
-      const fetchImpl = vi.fn<typeof fetch>(async () => new Response(body, { status: 200 }))
+      const fetchImpl = vi.fn<DeepSeekFetch>(async () => new Response(body, { status: 200 }))
       const client = new DeepSeekFilesClient({ baseURL: 'https://files.example', headers: { 'x-api-key': 'test-key' }, fetch: fetchImpl })
       const operations = {
         upload: () => client.upload({ data: Uint8Array.of(1), mediaType: 'image/png', filename: 'image.png', expiresAfterSeconds: 3_600 }),
@@ -72,7 +73,7 @@ describe('DeepSeekFilesClient', () => {
       expect(form.get('expires_after[anchor]')).toBe('created_at')
       expect(form.get('expires_after[seconds]')).toBe('3600')
       return new Response(JSON.stringify(file()))
-    }) as typeof fetch
+    }) as DeepSeekFetch
     const client = new DeepSeekFilesClient({ baseURL: 'https://gateway.example/custom/route///', headers: { 'x-api-key': 'key' }, fetch: fetchImpl })
     const uploaded = await client.upload({ data: Uint8Array.of(1, 2, 3), mediaType: 'image/png', filename: 'image.png', expiresAfterSeconds: 3_600 })
     const createdAt = Math.floor(Date.parse('2023-11-14T22:13:20.000Z') / 1_000)
@@ -83,7 +84,7 @@ describe('DeepSeekFilesClient', () => {
     ['https://provider.example/anthropic/v1', 'https://provider.example/anthropic/v1/files'],
     ['https://provider.example/v1beta/', 'https://provider.example/v1beta/v1/files'],
   ])('resolves the Messages Files endpoint from %s', async (baseURL, expected) => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(file())))
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => new Response(JSON.stringify(file())))
     const client = new DeepSeekFilesClient({ baseURL, headers: { 'x-api-key': 'key' }, fetch: fetchImpl })
 
     await client.upload({
@@ -103,7 +104,7 @@ describe('DeepSeekFilesClient', () => {
       }
       expect(url.pathname).toBe('/anthropic/v1/files/file-api-one')
       return new Response(JSON.stringify(init?.method === 'DELETE' ? { id: 'file-api-one', type: 'file_deleted' } : file()))
-    }) as typeof fetch
+    }) as DeepSeekFetch
     const client = new DeepSeekFilesClient({ baseURL: 'https://api.deepseek.com/anthropic', headers: { 'x-api-key': 'key' }, fetch: fetchImpl })
     await expect(client.list({ after: brandString<DeepSeekFileId>('file-before'), limit: 1_000 })).resolves.toMatchObject({ data: [{ bytes: 3 }], hasMore: false })
     await expect(client.retrieve(brandString<DeepSeekFileId>('file-api-one'))).resolves.toMatchObject({ id: 'file-api-one', bytes: 3 })
@@ -189,7 +190,7 @@ describe('DeepSeekFilesClient', () => {
       expect(blob).toBeInstanceOf(Blob)
       expect((blob as Blob).size).toBe(3)
       return new Response(JSON.stringify(file()), { status: 200 })
-    }) as typeof fetch
+    }) as DeepSeekFetch
     const client = new DeepSeekFilesClient({ baseURL: 'https://api.deepseek.com/', headers: { 'x-api-key': 'key' }, fetch: fetchImpl })
 
     await expect(client.upload({
@@ -218,7 +219,7 @@ describe('DeepSeekFilesClient', () => {
         return new Response(JSON.stringify({ id: 'file-api-one', type: 'file_deleted' }), { status: 200 })
       }
       return new Response(JSON.stringify(file()), { status: 200 })
-    }) as typeof fetch
+    }) as DeepSeekFetch
     const client = new DeepSeekFilesClient({ baseURL: 'https://api.deepseek.com', headers: { 'x-api-key': 'key' }, fetch: fetchImpl })
 
     await expect(client.list({ after: brandString<DeepSeekFileId>('file-api-before'), limit: 20 })).resolves.toMatchObject({
@@ -231,7 +232,7 @@ describe('DeepSeekFilesClient', () => {
   it('retains quota error detail for the one cleanup retry policy', async () => {
     const fetchImpl = vi.fn(() => Promise.resolve(new Response(JSON.stringify({
       error: { message: 'user storage quota exceeded', type: 'invalid_request_error', code: 'file_quota' },
-    }), { status: 400 }))) as typeof fetch
+    }), { status: 400 }))) as DeepSeekFetch
     const client = new DeepSeekFilesClient({ baseURL: 'https://api.deepseek.com', headers: { 'x-api-key': 'key' }, fetch: fetchImpl })
 
     const error = await client.upload({
@@ -322,7 +323,7 @@ describe('DeepSeekFilesClient', () => {
     2_592_001,
     3_600.5,
   ])('refuses invalid file expiry %s before transport', async (expiresAfterSeconds) => {
-    const fetchImpl = vi.fn() as typeof fetch
+    const fetchImpl = vi.fn() as DeepSeekFetch
     const client = new DeepSeekFilesClient({ baseURL: 'https://api.deepseek.com', headers: { 'x-api-key': 'key' }, fetch: fetchImpl })
     await expect(client.upload({
       data: Uint8Array.of(1), mediaType: 'image/png', filename: 'image.png', expiresAfterSeconds,
@@ -331,7 +332,7 @@ describe('DeepSeekFilesClient', () => {
   })
 
   it('refuses a file larger than the upload limit before transport', async () => {
-    const fetchImpl = vi.fn() as typeof fetch
+    const fetchImpl = vi.fn() as DeepSeekFetch
     const client = new DeepSeekFilesClient({ baseURL: 'https://api.deepseek.com', headers: { 'x-api-key': 'key' }, fetch: fetchImpl })
     const data = { byteLength: MAX_FILE_UPLOAD_BYTES + 1 } as Uint8Array
     await expect(client.upload({
