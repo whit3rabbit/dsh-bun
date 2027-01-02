@@ -561,7 +561,7 @@ describe('DeepSeekAdapter against a mock server', () => {
     vi.useFakeTimers()
     const started = Array.from({ length: 2 }, () => Promise.withResolvers<undefined>())
     const throttled = Array.from({ length: 2 }, () => Promise.withResolvers<undefined>())
-    const upload = vi.fn<typeof fetch>(async () => Response.json({
+    const upload = vi.fn<(...args: Parameters<typeof fetch>) => Promise<Response>>(async () => Response.json({
       id: 'file-probe', type: 'file', size_bytes: 3, created_at: new Date().toISOString(), filename: 'probe.png', mime_type: 'image/png',
     }))
     for (const [round, gate] of started.entries()) {

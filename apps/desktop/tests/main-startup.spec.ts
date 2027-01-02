@@ -333,7 +333,7 @@ vi.mock('../src/policy-test-auth.ts', () => ({ DesktopPolicyTestAuth: class {
   readonly login = testAuth.login
   readonly focus = testAuth.focus
   readonly dispose = testAuth.dispose
-  readonly request: typeof fetch = (input, init) => fetch(input, init)
+  readonly request: (...args: Parameters<typeof fetch>) => Promise<Response> = (input, init) => fetch(input, init)
 } }))
 
 vi.mock('electron', () => ({

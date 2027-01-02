@@ -9,6 +9,7 @@ import type { ImageAttachmentRef, RequestImageAttachment } from '@deepseek-ai/ds
 import { TimeoutReason } from '@deepseek-ai/dsh-timeout'
 import { DeepSeekFileStore, FILES_API_TIMEOUT, MAX_IMAGE_BYTES } from '../src/file-store.ts'
 import type { DeepSeekFileId } from '../src/file-id.ts'
+import type { DeepSeekFetch } from '../src/files-api.ts'
 import { deepSeekFileScope, DeepSeekUploadIndex } from '../src/upload-index.ts'
 import { adapter, chunks, options, requestImageStore, server, user } from './helpers.ts'
 
@@ -71,7 +72,7 @@ function uploadFetch(now: () => number = () => NOW) {
       return new Response(JSON.stringify({ id, type: 'file_deleted' }), { status: 200 })
     }
     throw new Error('unexpected Files API request')
-  }) as typeof fetch
+  }) as DeepSeekFetch
   return { fetchImpl, uploads: () => uploads }
 }
 
@@ -264,7 +265,7 @@ describe('DeepSeekFileStore', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-file-retries-'))
     roots.push(dir)
     const remote = uploadFetch()
-    const fetchImpl = vi.fn<typeof fetch>(remote.fetchImpl)
+    const fetchImpl = vi.fn<DeepSeekFetch>(remote.fetchImpl)
     for (const status of failures) fetchImpl.mockResolvedValueOnce(new Response('busy', { status }))
     const store = new DeepSeekFileStore({ index: new DeepSeekUploadIndex(join(dir, 'index.json')), fetch: fetchImpl, now: () => NOW })
     const result = store.ensureUploaded(VERSION, CONNECTION, { ...POLICY, uploadMaxRetries: retries, uploadRetryDelayMs: 1 })
@@ -280,7 +281,7 @@ describe('DeepSeekFileStore', () => {
   ])('shares the retry budget across $errors with $retries retries', async ({ errors, retries, attempts, cleanups }) => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-file-quota-retries-'))
     roots.push(dir)
-    const fetchImpl = vi.fn<typeof fetch>()
+    const fetchImpl = vi.fn<DeepSeekFetch>()
     for (const message of errors) fetchImpl.mockResolvedValueOnce(Response.json({ error: { message } }, { status: 429 }))
     const store = new DeepSeekFileStore({ index: new DeepSeekUploadIndex(join(dir, 'index.json')), fetch: fetchImpl })
     const reclaim = vi.spyOn(store, 'reclaimOldestOwned').mockResolvedValue(1)
@@ -293,7 +294,7 @@ describe('DeepSeekFileStore', () => {
   it('cancels a server-requested retry delay without sending the upload again', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-file-retry-after-abort-'))
     roots.push(dir)
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('busy', { status: 429, headers: { 'retry-after': '30' } }))
+    const fetchImpl = vi.fn<DeepSeekFetch>().mockResolvedValueOnce(new Response('busy', { status: 429, headers: { 'retry-after': '30' } }))
     const store = new DeepSeekFileStore({ index: new DeepSeekUploadIndex(join(dir, 'index.json')), fetch: fetchImpl })
     const scheduled = Promise.withResolvers<number | undefined>()
     const timers = await vi.importActual<typeof import('node:timers/promises')>('node:timers/promises')
@@ -317,7 +318,7 @@ describe('DeepSeekFileStore', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-file-retry-after-'))
     roots.push(dir)
     let now = NOW
-    const fetchImpl = vi.fn<typeof fetch>(async () => {
+    const fetchImpl = vi.fn<DeepSeekFetch>(async () => {
       now += 45_000
       return new Response('busy', { status: 429, headers: { 'retry-after': '20' } })
     })
@@ -343,7 +344,7 @@ describe('DeepSeekFileStore', () => {
     const credentialHeaders = { 'x-dsh-auth-token': 'fixture-token' }
     const accountAuth = { headers: { ...credentialHeaders, 'x-client-platform': 'web' }, credentialHeaders }
     const sentHeaders: Headers[] = []
-    const fetchImpl: typeof fetch = async (url, init) => {
+    const fetchImpl: DeepSeekFetch = async (url, init) => {
       sentHeaders.push(new Headers(init?.headers))
       if (init?.method === 'POST') {
         const ordinal = ++attempts
@@ -405,7 +406,7 @@ describe('DeepSeekFileStore', () => {
     const file = (id: string, age: number, filename = 'dsh-owned.png') => ({
       id, type: 'file', size_bytes: 3, created_at: new Date(NOW - age).toISOString(), filename, mime_type: 'image/png',
     })
-    const fetchImpl: typeof fetch = async (input, init) => {
+    const fetchImpl: DeepSeekFetch = async (input, init) => {
       const url = new URL(requestUrl(input))
       if (init?.method === 'POST') {
         if (++uploads === 1) return new Response(JSON.stringify({ error: { type: 'quota', message: 'storage quota' } }), { status: 429 })
@@ -466,7 +467,7 @@ describe('DeepSeekFileStore', () => {
           reject(new Error('upload aborted', { cause: uploadSignal?.reason }))
         }, { once: true })
       })
-    }) as typeof fetch
+    }) as DeepSeekFetch
     vi.spyOn(index, 'get').mockResolvedValue(undefined)
     const store = new DeepSeekFileStore({ index, now: () => NOW, fetch: fetchImpl })
     const controller = new AbortController()
@@ -506,7 +507,7 @@ describe('DeepSeekFileStore', () => {
           reject(new Error('upload aborted', { cause: uploadSignal?.reason }))
         }, { once: true })
       })
-    }) as typeof fetch
+    }) as DeepSeekFetch
     const store = new DeepSeekFileStore({ index, now: () => NOW, fetch: fetchImpl })
     const controller = new AbortController()
     const upload = store.ensureUploaded(VERSION, CONNECTION, POLICY, controller.signal)
@@ -530,7 +531,7 @@ describe('DeepSeekFileStore', () => {
           reject(new Error('upload aborted', { cause: init.signal?.reason }))
         }, { once: true })
       })
-    )) as typeof fetch
+    )) as DeepSeekFetch
     const store = new DeepSeekFileStore({
       index: new DeepSeekUploadIndex(join(dir, 'index.json')),
       now: () => NOW,
@@ -561,7 +562,7 @@ describe('DeepSeekFileStore', () => {
         id: 'file-api-retry', type: 'file', size_bytes: 3, created_at: new Date(NOW).toISOString(),
         filename: 'dsh-retry.png', mime_type: 'image/png',
       }), { status: 200 }))
-    }) as typeof fetch
+    }) as DeepSeekFetch
     const store = new DeepSeekFileStore({
       index: new DeepSeekUploadIndex(join(dir, 'index.json')),
       now: () => NOW,
@@ -585,7 +586,7 @@ describe('DeepSeekFileStore', () => {
   })
 
   it('rejects a request version above the per-image limit before transport', async () => {
-    const fetchImpl = vi.fn() as typeof fetch
+    const fetchImpl = vi.fn() as DeepSeekFetch
     const store = new DeepSeekFileStore({ now: () => NOW, fetch: fetchImpl })
     const oversized = { ...VERSION, bytes: MAX_IMAGE_BYTES + 1 }
     await expect(store.ensureUploaded(oversized, CONNECTION, POLICY))
@@ -605,7 +606,7 @@ describe('DeepSeekFileStore', () => {
         return Promise.resolve(new Response('', { status: 204 }))
       }
       return good.fetchImpl(url, init)
-    }) as typeof fetch
+    }) as DeepSeekFetch
     const store = new DeepSeekFileStore({ index, now: () => NOW, fetch: fetchImpl })
 
     await expect(store.ensureUploaded(VERSION, CONNECTION, POLICY))
@@ -620,7 +621,7 @@ describe('DeepSeekFileStore', () => {
     const fetchImpl = vi.fn(() => Promise.resolve(new Response(JSON.stringify({
       id: 'file-api-wrong-size', type: 'file', size_bytes: 2, created_at: new Date(NOW).toISOString(),
       filename: 'dsh-wrong.png', mime_type: 'image/png',
-    }), { status: 200 }))) as typeof fetch
+    }), { status: 200 }))) as DeepSeekFetch
     const store = new DeepSeekFileStore({
       index: new DeepSeekUploadIndex(join(dir, 'index.json')),
       now: () => NOW,
@@ -657,7 +658,7 @@ describe('DeepSeekFileStore', () => {
     roots.push(dir)
     const index = new DeepSeekUploadIndex(join(dir, 'index.json'))
     vi.spyOn(index, 'get').mockRejectedValue('index unavailable')
-    const store = new DeepSeekFileStore({ index, now: () => NOW, fetch: vi.fn() as typeof fetch })
+    const store = new DeepSeekFileStore({ index, now: () => NOW, fetch: vi.fn() as DeepSeekFetch })
 
     await expect(store.ensureUploaded(VERSION, CONNECTION, POLICY)).rejects.toMatchObject({
       message: 'DeepSeek file upload failed with a non-Error reason.',
@@ -719,7 +720,7 @@ describe('DeepSeekFileStore', () => {
     const fetchImpl = vi.fn((url: string | URL | Request, init?: RequestInit) => {
       if (init?.method === 'DELETE') return Promise.resolve(new Response('failed', { status: 500 }))
       return remote.fetchImpl(url, init)
-    }) as typeof fetch
+    }) as DeepSeekFetch
     const store = new DeepSeekFileStore({ index, now: () => NOW, fetch: fetchImpl })
 
     await expect(store.ensureUploaded(VERSION, CONNECTION, POLICY)).resolves.toMatchObject({
@@ -757,7 +758,7 @@ describe('DeepSeekFileStore', () => {
         }],
         first_id: 'file-api-old', last_id: 'file-api-old', has_more: false,
       }), { status: 200 }))
-    }) as typeof fetch
+    }) as DeepSeekFetch
     const store = new DeepSeekFileStore({
       index: new DeepSeekUploadIndex(join(dir, 'index.json')),
       now: () => NOW,
@@ -784,7 +785,7 @@ describe('DeepSeekFileStore', () => {
         }],
         has_more: false,
       }), { status: 200 }))
-    }) as typeof fetch
+    }) as DeepSeekFetch
     const store = new DeepSeekFileStore({
       index: new DeepSeekUploadIndex(join(dir, 'index.json')),
       now: () => NOW,
@@ -821,7 +822,7 @@ describe('DeepSeekFileStore', () => {
         last_id: id,
         has_more: after === null,
       }), { status: 200 })
-    }) as typeof fetch
+    }) as DeepSeekFetch
     const store = new DeepSeekFileStore({
       index: new DeepSeekUploadIndex(join(dir, 'index.json')),
       now: () => NOW,
@@ -848,7 +849,7 @@ describe('DeepSeekFileStore', () => {
           data: [], has_more: true,
           ...lastId === undefined ? {} : { last_id: lastId },
         }), { status: 200 }))
-      }) as typeof fetch
+      }) as DeepSeekFetch
       const store = new DeepSeekFileStore({
         index: new DeepSeekUploadIndex(join(dir, `${mode}.json`)),
         now: () => NOW,
@@ -863,7 +864,7 @@ describe('DeepSeekFileStore', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-file-store-'))
     roots.push(dir)
     const index = new DeepSeekUploadIndex(join(dir, 'index.json'))
-    const store = new DeepSeekFileStore({ index, now: () => NOW, fetch: vi.fn() as typeof fetch })
+    const store = new DeepSeekFileStore({ index, now: () => NOW, fetch: vi.fn() as DeepSeekFetch })
     const reclaim = vi.spyOn(store, 'reclaimOldestOwned')
       .mockResolvedValueOnce(1_000)
       .mockResolvedValueOnce(2)

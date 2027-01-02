@@ -107,7 +107,7 @@ export async function mount(initial: {
     }))),
   }
   const ctx = new Context()
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('en')
   ctx.provide('locale', locale)
@@ -117,13 +117,13 @@ export async function mount(initial: {
     settings: { describe: calls.describeSettings, mutate: calls.mutate },
     models: { catalog: calls.catalog },
   })
-  await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply })
   const slots = ctx.get('slots') as SlotRegistry
   slots.register({ name: 'root', children: {
     'settings.section': { kind: 'list', scope: 'root' }, 'settings.onboarding': { kind: 'list', scope: 'root' },
   } } as never, () => null)
   const fiber = ctx.use({ inject: [...inject], apply })
-  await fiber.await()
+  await fiber
   const entry = slots.entries('settings.section').find(candidate => candidate.options.id === 'models')!
   const face = (entry.inject as () => Record<string, unknown>)() as Record<string, unknown> & EndpointsFace
   const { actions, hooks: { endpoints: store } } = face

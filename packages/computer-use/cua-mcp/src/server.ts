@@ -12,7 +12,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { Server, specTypeSchemas, type CallToolResult, type Tool } from '@modelcontextprotocol/server'
-import manifest from '../package.json' with { type: 'json' }
+import manifest from '@deepseek-ai/dsh-cua-mcp/package.json' with { type: 'json' }
 import { createConsentAnswerer, type ConsentMode, type ElicitationClient } from './consent.ts'
 import { projectToolResult } from './projection.ts'
 

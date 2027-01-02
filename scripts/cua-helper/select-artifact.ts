@@ -141,8 +141,10 @@ async function selectArtifact(repository: string, runId: string, buildKey: strin
  * @param request - HTTP transport receiving the authenticated URL and request options.
  * @returns JSON reader; paginated calls resolve to an array of page objects.
  */
-export function createGitHubJsonReader(environment: NodeJS.ProcessEnv, request: typeof fetch = fetch):
-(path: string, paginate?: boolean) => Promise<unknown> {
+export function createGitHubJsonReader(
+  environment: NodeJS.ProcessEnv,
+  request: (...args: Parameters<typeof fetch>) => Promise<Response> = fetch,
+): (path: string, paginate?: boolean) => Promise<unknown> {
   const token = environment.GH_TOKEN?.trim()
   if (!token) throw new Error('CUA reuse: GH_TOKEN is required for GitHub API access')
   const configured = environment.GITHUB_API_URL ?? 'https://api.github.com'

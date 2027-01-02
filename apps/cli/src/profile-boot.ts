@@ -382,9 +382,10 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
 
     const rootConfig = join(composed.profile.dir, PROFILE_ROOT_FILENAME)
     const defaultCmd = isCompiled ? process.execPath : 'bun'
-    const defaultPm: ProfileContext['packageManager'] = {
+    const defaultPm: NonNullable<ProfileContext['packageManager']> = {
       command: defaultCmd,
-      env: isCompiled ? { BUN_BE_BUN: '1' } : undefined,
+      args: [],
+      env: isCompiled ? { BUN_BE_BUN: '1' } : {},
     }
     const profileContext: ProfileContext = {
       name: options.profile, runtimeVersion: getDshRuntimeVersion(),

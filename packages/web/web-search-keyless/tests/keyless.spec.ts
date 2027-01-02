@@ -23,7 +23,7 @@ function result(href: string, title: string, snippet?: string, kind = 'web-resul
 }
 
 function respond(body: string, status = 200) {
-  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(body, { status }))
+  const fetch = vi.fn<(...args: Parameters<typeof globalThis.fetch>) => Promise<Response>>(async () => new Response(body, { status }))
   vi.stubGlobal('fetch', fetch)
   return fetch
 }
@@ -230,7 +230,7 @@ describe('Tavily', () => {
 describe('SearXNG', () => {
   const json = (value: object): Response => Response.json(value)
   const answer = (response: () => Response) => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => response())
+    const fetch = vi.fn<(...args: Parameters<typeof globalThis.fetch>) => Promise<Response>>(async () => response())
     vi.stubGlobal('fetch', fetch)
     return fetch
   }
@@ -419,9 +419,9 @@ describe('plugin', () => {
     respond(result('https://a.test/', 'A') + result('https://b.test/', 'B'))
     const ctx = new Context()
     try {
-      await ctx.use(WebService, { searchProvider: 'duckduckgo' }).await()
+      await ctx.use(WebService, { searchProvider: 'duckduckgo' })
       const fiber = ctx.use(plugin, {})
-      await fiber.await()
+      await fiber
       expect(ctx.web.listProviders().search.map(provider => provider.id)).toEqual([...SERVICES])
       expect(await ctx.web.search({ query: 'q', maxResults: 1 })).toEqual({ sources: [{ url: 'https://a.test/', title: 'A' }], truncated: true })
       // The remembered answer is the whole one, not the one cut for the first request.
@@ -439,8 +439,8 @@ describe('plugin', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string | URL) => { asked.push(new URL(url).host); return new Response('', { status: 500 }) }))
     const ctx = new Context()
     try {
-      await ctx.use(WebService, { searchProvider: 'searxng' }).await()
-      await ctx.use(plugin, { searxngBaseURL: 'http://127.0.0.1:8888' }).await()
+      await ctx.use(WebService, { searchProvider: 'searxng' })
+      await ctx.use(plugin, { searxngBaseURL: 'http://127.0.0.1:8888' })
       expect(ctx.web.listProviders().search.map(provider => provider.id)).toEqual([...SERVICES, 'searxng'])
       await expect(ctx.web.search({ query: 'q' })).rejects.toThrow('SearXNG answered HTTP 500')
       expect(asked).toEqual(['127.0.0.1:8888'])

@@ -56,7 +56,7 @@ export async function apply(ctx: Context): Promise<void> {
     allowsRemoteAuthorities: ctx.connection.allowsRemoteAuthorities,
     platform: process.platform,
     ssh: launchedThroughSsh(launchEnvironmentOf(ctx)),
-    env: process.env,
+    env: { DISPLAY: process.env.DISPLAY, WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY },
     linuxChooser: hasLinuxChooserBinary(process.env.PATH, canExecute),
   })
 

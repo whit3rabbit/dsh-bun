@@ -30,7 +30,9 @@ The web server listens through `node:http`, not `Bun.serve`. An Elysia instance 
 
 | Bun feature | Used for |
 | --- | --- |
-| Workspaces, `bun.lock`, `patchedDependencies` | Replace pnpm for the fork build. The inherited `build:lib`, `build:desktop` and Electron package scripts still call pnpm. |
+| Workspaces, `bun.lock`, `patchedDependencies` | Replace pnpm for the fork build. The inherited `build:lib`, `build:desktop` and Electron package scripts still call pnpm. pnpm takes Bun's `node_modules` for outdated, so `pnpm run` and `pnpm exec` installed again and rewrote `pnpm-lock.yaml`; `verifyDepsBeforeRun: false` in [pnpm-workspace.yaml](pnpm-workspace.yaml) stops that. |
+| `bun run --bun` | Runs tsdown and Vite on Bun in `bun run build`. tsdown's configurations import workspace TypeScript with parameter properties, which Node's type stripping rejects. |
+| `'Bun' in globalThis`, `process.versions.bun` | Build scripts start Bun through `process.execPath`, or `bun` from `PATH` when they run on Node. The native addon takes its headers from `node-api-headers`, because Bun ships none. |
 | The `bun` export condition | Runs packages from their TypeScript sources |
 | `bun build --compile` | The CLI and the desktop sidecar, through [compile-binary.ts](scripts/compile-binary.ts) |
 | `bun check` | `bun run check:types`, compared with a recorded baseline |

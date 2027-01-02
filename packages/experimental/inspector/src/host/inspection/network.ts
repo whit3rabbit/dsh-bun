@@ -70,7 +70,7 @@ export function installFetchObserver(
     )
   }
 
-  const observedFetch: typeof fetch = async (input, init) => {
+  const observedFetch = async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
     // A caller that kept this wrapper past `stop()` reaches the original fetch unobserved.
     if (controller.signal.aborted) return original.call(globalThis, input, init)
     const request = new Request(input, init)
@@ -158,6 +158,9 @@ export function installFetchObserver(
 
   Object.defineProperty(observedFetch, 'name', { value: original.name, configurable: true })
   Object.defineProperty(observedFetch, 'length', { value: original.length, configurable: true })
+  // Bun's fetch carries `preconnect`; without it here, callers of `fetch.preconnect()` would fail while capture runs.
+  const preconnect = Object.getOwnPropertyDescriptor(original, 'preconnect')
+  if (preconnect !== undefined) Object.defineProperty(observedFetch, 'preconnect', preconnect)
   Object.defineProperty(globalThis, 'fetch', descriptor === undefined
     ? { value: observedFetch, writable: true, configurable: true }
     : { ...descriptor, value: observedFetch })

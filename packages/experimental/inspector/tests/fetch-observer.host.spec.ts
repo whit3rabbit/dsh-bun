@@ -275,6 +275,16 @@ describe('full fetch observer', () => {
     expect(records).toEqual([])
   })
 
+  it('keeps the preconnect function that Bun adds to fetch', async () => {
+    const preconnect = vi.fn()
+    const native = Object.assign(vi.fn(async () => new Response()), { preconnect })
+    Object.defineProperty(globalThis, 'fetch', { value: native, writable: true, configurable: true })
+    observer = installFetchObserver({ publish: vi.fn() }, { maxRequestBodyBytes: 1, maxResponseBodyBytes: 1, maxChunkBytes: 1 })
+
+    expect(globalThis.fetch).not.toBe(native)
+    expect(Reflect.get(globalThis.fetch, 'preconnect')).toBe(preconnect)
+  })
+
   it('rejects installation without a callable global fetch', () => {
     Object.defineProperty(globalThis, 'fetch', { value: undefined, writable: true, configurable: true })
     expect(() => installFetchObserver({ publish: vi.fn() }, {

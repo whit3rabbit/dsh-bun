@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import semver from 'semver'
-import appBootManifest from '../package.json' with { type: 'json' }
+import appBootManifest from '@deepseek-ai/dsh-app-boot/package.json' with { type: 'json' }
 
 /** Unmet dsh requirements and the exact plugin/runtime exemption decision. */
 export interface PluginCompatibility {

@@ -115,7 +115,7 @@ it.each([
     await delay(Number(request.idleSeconds) * 1000)
     return failure
   })
-  const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
+  const fetch = vi.fn<(...args: Parameters<typeof globalThis.fetch>) => Promise<Response>>(async (url, init) => {
     if (phase !== 'host') return new Response(null, { status: 503 })
     if (init?.method === 'HEAD') return new Response(null, { status: 200 })
     const href = url instanceof Request ? url.url : url

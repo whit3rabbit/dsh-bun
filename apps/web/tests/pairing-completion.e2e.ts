@@ -39,7 +39,7 @@ it('recognizes a delivered browser session when the pairing result crosses the l
       const releaseCheck = new Promise<void>((resolve) => {
         globalThis.addEventListener('release-session-check', () => { resolve() }, { once: true })
       })
-      globalThis.fetch = async (...args) => {
+      globalThis.fetch = Object.assign(async (...args: Parameters<typeof fetch>) => {
         const response = await nativeFetch(...args)
         if (args[1]?.method === 'HEAD' && response.url === new URL('.', document.baseURI).href) {
           document.documentElement.dataset.sessionCheckStatus = String(response.status)
@@ -57,7 +57,7 @@ it('recognizes a delivered browser session when the pairing result crosses the l
           return value
         }
         return response
-      }
+      }, nativeFetch)
     })
     expect((await applicant.goto(scaffold.baseUrl))?.status()).toBe(401)
     const created = applicant.waitForResponse(response => new URL(response.url()).pathname.endsWith('/pairing/request'))

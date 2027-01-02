@@ -13,10 +13,12 @@
 const OFFICIAL_LISTING = 'https://api.deepseek.com/models'
 
 const ambientFetch = globalThis.fetch
-globalThis.fetch = (input, init) => {
+const guardedFetch = (...[input, init]: Parameters<typeof fetch>): Promise<Response> => {
   const url = input instanceof Request ? input.url : input instanceof URL ? input.href : input
   if (url === OFFICIAL_LISTING) {
     return Promise.reject(new TypeError(`unit suites do not reach ${OFFICIAL_LISTING}; answer it with a fetch stub`))
   }
   return ambientFetch(input, init)
 }
+// Bun's `fetch` has extras, such as `preconnect`, which stay those of the real one.
+globalThis.fetch = Object.assign(guardedFetch, ambientFetch)

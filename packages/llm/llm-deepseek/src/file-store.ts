@@ -5,6 +5,7 @@ import { timeoutOf, type TimeoutReason } from '@deepseek-ai/dsh-timeout'
 import type { RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { DeepSeekFilesClient, DeepSeekFilesError, isFilesQuotaError } from './files-api.ts'
+import type { DeepSeekFetch } from './files-api.ts'
 import type { DeepSeekFileId } from './file-id.ts'
 import { messagesApiRoot } from './messages-api.ts'
 import { deepSeekFileScope, DeepSeekUploadIndex } from './upload-index.ts'
@@ -56,7 +57,7 @@ export interface DeepSeekFileReference {
 interface FileStoreOptions {
   index?: DeepSeekUploadIndex
   now?: () => number
-  fetch?: typeof fetch
+  fetch?: DeepSeekFetch
 }
 
 /** Timeout decision shared by all cache misses in one model request on the same endpoint and credential. */
@@ -148,7 +149,7 @@ function filename(version: RequestImageAttachment): string {
 export class DeepSeekFileStore {
   private readonly index: DeepSeekUploadIndex
   private readonly now: () => number
-  private readonly fetchImpl: typeof fetch | undefined
+  private readonly fetchImpl: DeepSeekFetch | undefined
   private readonly backoffs = new Map<DeepSeekUploadRecord['scope'], UploadBackoff>()
   private readonly inflight = new Map<string, SharedUpload>()
   /** Unclaimed slots from the preceding cleanup in each active Files namespace. */

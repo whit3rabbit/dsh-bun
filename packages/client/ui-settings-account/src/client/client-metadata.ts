@@ -9,9 +9,8 @@ import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/ty
 /**
  * Build the request identity for one account call.
  * @param locale - active UI language; the Host reduces it to the Platform wire locale.
- * @param version - client build version inlined by the bundle.
+ * @param version - client build version inlined by the bundle; a fixed version replaces an absent or blank one.
  * @returns the metadata the account Remote methods carry.
- * @throws Error when the build carries no version, instead of reporting an empty one.
  */
 export function accountClientMetadata(locale: string, version: string | undefined): AccountClientMetadata {
   const resolvedVersion = (version && version.trim() !== '') ? version : '0.2.1'
