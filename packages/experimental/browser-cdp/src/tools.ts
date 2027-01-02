@@ -105,7 +105,14 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
     return exec.agent
   }
   const use = <T>(exec: ToolRunContext, operation: (browser: AgentBrowser, signal: AbortSignal) => Promise<T>): Promise<T> =>
-    sessions.run(caller(exec), exec.signal, operation)
+    sessions.run(caller(exec), exec.signal, async (browser, signal) => {
+      const end = browser.tabs.begin(signal)
+      try {
+        return await operation(browser, signal)
+      } finally {
+        end()
+      }
+    })
   const onTab = <T>(exec: ToolRunContext, tabId: string, operation: (browser: AgentBrowser, tab: Tab, signal: AbortSignal) => Promise<T>) =>
     use(exec, (browser, signal) => {
       const tab = browser.tabs.get(tabId)
@@ -123,7 +130,7 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
   }
   /** What an action led to: dialogs, a refused move, and the result, or where the page is now when there is none. */
   const after = (tabs: BrowserTabs, tab: Tab, did: string, result?: string): ToolValue => {
-    const dialogs = tab.dialogs.splice(0).map(text => `Dialog, dismissed automatically: ${text}`)
+    const dialogs = tab.dialogs.splice(0)
     const refused = tabs.takeRefused(tab)
     const blocked = refused === undefined ? '' : ` The page then tried to open another site, which was refused (${refused.code}): ${refused.message}`
     return {

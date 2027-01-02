@@ -41,9 +41,9 @@ export async function mountTools() {
   const create = (id: string) => harness.create(brandString<SessionId>(id), { provider: 'fixture', model: 'm' }, { cwd: workspace })
   const first = await create('browser-first')
   const second = await create('browser-second')
-  const call = async (agent: Agent, name: string, args: unknown): Promise<ToolAnswer> => {
+  const call = async (agent: Agent, name: string, args: unknown, signal = new AbortController().signal): Promise<ToolAnswer> => {
     const result = await executeToolFixture(ctx, {
-      agent, name: `browser_${name}`, arguments: args, callId: brandString<ToolCallId>(`call-${name}`), signal: new AbortController().signal,
+      agent, name: `browser_${name}`, arguments: args, callId: brandString<ToolCallId>(`call-${name}`), signal,
     })
     return {
       text: result.content.map(block => block.type === 'text' ? block.text : `<${block.type}>`).join(''),

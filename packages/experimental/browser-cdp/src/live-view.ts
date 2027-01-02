@@ -185,6 +185,10 @@ export function sendInput(tabs: BrowserTabs, tab: Tab, message: BrowserViewerMes
     // The page can close under the pointer.
     tabs.send(tab, method, params).catch(() => {})
   }
+  const starts = message.type === 'text' || (message.type !== 'ready' && message.event === 'down')
+  // Chromium would keep such input and replay it after the dialog. A button or key that is held must still be let go.
+  if (starts && tab.openDialog !== undefined) return
+  if (starts) tabs.allowDialogQuestions()
   switch (message.type) {
     case 'ready':
       return

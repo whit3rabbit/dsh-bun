@@ -112,7 +112,7 @@ describe.skipIf(executable === undefined)('installed browser', { retry: 0, timeo
     const tab = await tabs.create()
     await go(tab, `http://localhost:${site}/`)
     await vi.waitFor(() => {
-      expect(tab.dialogs).toEqual(['alert: hi'])
+      expect(tab.dialogs).toEqual(['Dialog, dismissed automatically: alert: hi'])
       expect(tab.console).toContainEqual(expect.objectContaining({ level: 'warn', text: 'careful 1 Object' }))
       expect(tab.console).toContainEqual(expect.objectContaining({ level: 'error', text: expect.stringContaining('boom') as string }))
       expect(tab.network).toContainEqual(expect.objectContaining({ url: `http://localhost:${site}/missing`, status: 404, type: 'Fetch' }))
