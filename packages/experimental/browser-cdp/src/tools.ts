@@ -12,7 +12,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool, ToolArgsError, ToolContextUnavailableError, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type { ResolvedConfig } from './config.ts'
-import { BrowserError, PAGE_NOTICE } from './error.ts'
+import { BrowserError, markPageText } from './error.ts'
 import type { PageElement, PageTarget } from './page.ts'
 import { parseSiteUrl } from './policy.ts'
 import type { AgentBrowser, BrowserSessions, ShownImage } from './sessions.ts'
@@ -54,7 +54,7 @@ interface ToolValue {
 }
 
 function render(value: ToolValue): ContentBlock[] {
-  const text = value.page === undefined ? value.summary : `${value.summary}\n${PAGE_NOTICE}\n\n${value.page}`
+  const text = value.page === undefined ? value.summary : `${value.summary}\n${markPageText(value.page)}`
   const { image } = value
   return [
     { type: 'text', text },
@@ -362,6 +362,30 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
   }))
 
   register(defineTool({
+    name: 'browser_wait_for',
+    description: 'Wait until text or an element is visible on a page, or is gone. Prefer it over a wait of fixed length. It fails when the time is over.',
+    parameters: {
+      tabId: TAB_ID,
+      text: { type: 'string', description: 'Visible text, in any case. Give this or css.' },
+      css: { type: 'string', description: 'CSS selector. Give this or text.' },
+      state: { type: 'string', enum: ['visible', 'gone'], description: 'Default visible.' },
+      timeoutMs: { type: 'integer', description: 'Default 10000, at most 30000.' },
+    },
+    output: OUTPUT,
+    presentCall: args => ({ card: 'generic', title: `Wait for ${args.text ?? args.css ?? 'browser page'}`.slice(0, 200) }),
+    async execute(args, exec): Promise<ToolValue> {
+      const { text = '', css = '', state = 'visible' } = args
+      if ((text.trim() === '') === (css.trim() === '')) throw new ToolArgsError(['give either text or css'])
+      const timeoutMs = limited(args.timeoutMs, 10_000, 30_000, 'timeoutMs')
+      return await onTab(exec, args.tabId, async ({ page, tabs }, tab, signal) => {
+        await page.waitFor(tab, { ...css.trim() === '' ? { query: text, by: 'text' } : { query: css, by: 'css' }, state, timeoutMs }, signal)
+        await tabs.refreshTitles()
+        return after(tabs, tab, state === 'visible' ? 'It is visible.' : 'It is gone.')
+      })
+    },
+  }))
+
+  register(defineTool({
     name: 'browser_resize',
     description: 'Change the page area of a tab, for example to test a phone layout.',
     parameters: { tabId: TAB_ID, width: { type: 'integer', required: true }, height: { type: 'integer', required: true } },
@@ -498,10 +522,10 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
         },
       },
       render: (args, value) => [
-        ...value.steps.flatMap(({ tool, ...step }, index) => render({ ...step, summary: `Step ${index + 1}, ${tool}: ${step.summary}` })),
+        ...value.steps.flatMap(({ tool, ...step }, index) => render({ ...step, summary: `${index === 0 ? '' : '\n'}Step ${index + 1}, ${tool}: ${step.summary}` })),
         ...value.failed === undefined ? [] : [{
           type: 'text' as const,
-          text: `Step ${value.steps.length + 1} of ${args.steps.length}, ${value.failed.tool}, failed and ended the batch: [${value.failed.code}] ${value.failed.message}`,
+          text: `\nStep ${value.steps.length + 1} of ${args.steps.length}, ${value.failed.tool}, failed and ended the batch: [${value.failed.code}] ${value.failed.message}`,
         }],
       ],
     },

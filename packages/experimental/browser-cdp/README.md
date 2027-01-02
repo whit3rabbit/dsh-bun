@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The provider gives each live Agent its own fresh Chromium browser and fourteen `browser_*` tools to navigate, read, click, type, upload files, and take screenshots. A site policy decides which addresses pages may open and connect to. It uses a browser that is already installed and downloads nothing. The user can watch and operate the same tabs in the sidebar. The first call that needs a browser starts one.
+The provider gives each live Agent its own fresh Chromium browser and fifteen `browser_*` tools to navigate, read, click, type, upload files, and take screenshots. A site policy decides which addresses pages may open and connect to. It uses a browser that is already installed and downloads nothing. The user can watch and operate the same tabs in the sidebar. The first call that needs a browser starts one.
 
 ## Table of Contents
 
@@ -58,6 +58,12 @@ Set `cdpEndpoint` to the debugging address of a Chromium browser on this compute
 **WebRTC in such a browser can send UDP past the address rules.** Add `--webrtc-ip-handling-policy=disable_non_proxied_udp` to its command line to prevent that. A browser the provider starts itself has this flag.
 
 Such a browser may also load `https://` first when the agent opens an `http://` address. The agent then has to ask for the `https://` site as well. Add `--disable-features=HttpsUpgrades,HttpsFirstBalancedMode` to prevent that.
+
+### Clicks and waiting
+
+Before `browser_computer` presses on an element named by its ref, it checks that the element would receive the press. A press on the element's own label counts. When something else is on top, such as a cookie banner, it tries other points of the element and waits a moment. It then fails with `ELEMENT_COVERED`, describes what is on top, and presses nothing. Coordinates are used as given.
+
+`browser_wait_for` waits until text or an element is visible, or is gone, for at most 30 seconds. It fails when the time is over, which also ends a batch. It waits through navigations.
 
 ### Forms and dragging
 
@@ -170,11 +176,11 @@ Prefix-stable while the provider stays mounted; mounting or removing it changes 
 
 #### What the model sees
 
-The [`browser_` tools](../../../docs/tool-catalog.md#deepseek-aidsh-browser-cdp) and their results. Text a page controls follows a notice that it is untrusted data. Screenshots are image attachments and need a model that accepts images. A result also reports dialogs the browser dismissed and moves to another site that were refused.
+The [`browser_` tools](../../../docs/tool-catalog.md#deepseek-aidsh-browser-cdp) and their results. Text a page controls follows a notice that it is untrusted data, and stands between two markers with the same id. The id is a digest of that text, so a page cannot write the closing marker itself. Screenshots are image attachments and need a model that accepts images. A result also reports dialogs the browser dismissed and moves to another site that were refused.
 
 #### Token effect
 
-Fourteen fixed schemas, plus results of at most `maxOutputChars` characters each (30,000 by default) that stay in history until compaction.
+Fifteen fixed schemas, plus results of at most `maxOutputChars` characters each (30,000 by default) that stay in history until compaction.
 
 #### KV Cache effect
 

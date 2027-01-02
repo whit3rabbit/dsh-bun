@@ -28,10 +28,14 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); drawImage.mockClear() })
 
 function setup(first: BrowserView | null) {
   const operation = () => vi.fn(async (..._args: unknown[]): Promise<BrowserFailure | undefined> => undefined)
-  const calls = { open: operation(), go: operation(), history: operation(), close: operation(), resize: operation() }
+  const calls = { open: operation(), go: operation(), history: operation(), close: operation(), resize: operation(), stop: operation() }
+  const openSettings = vi.fn()
+  const redetect = vi.fn(async () => ({ available: true, mode: 'auto' as const, target: '/opt/chrome' }))
   let refresh: (() => void) | undefined
   const props = (view: BrowserView | null) => ({
     ...calls as Partial<BrowserInjected>,
+    openSettings,
+    redetect,
     pageAddress: (id: string) => `ws://host/${id}`,
     useBrowser: (select: (state: { view: BrowserView | null }) => unknown) => select({ view }),
     useTabInfo: () => ({ tab: seat }),
@@ -40,7 +44,7 @@ function setup(first: BrowserView | null) {
   const seat = { actions: { bindCommands: (commands: { refresh: () => void }) => { refresh = commands.refresh; return () => {} } } }
   const result = render(<BrowserPanel {...props(first)} />)
   const show = (view: BrowserView | null): void => { result.rerender(<BrowserPanel {...props(view)} />) }
-  return { ...calls, show, refresh: () => refresh?.() }
+  return { ...calls, openSettings, redetect, show, refresh: () => refresh?.() }
 }
 
 const address = () => screen.getByLabelText<HTMLInputElement>(en.address)
@@ -117,7 +121,8 @@ it('explains a refusal, and offers to ask only where asking helps', async () => 
   expect(go).toHaveBeenCalledWith('t1', 'https://example.com/')
   expect(screen.getByRole('alert').textContent).toBe(en['error.denied'])
   show({ running: true, current: 't2', tabs: [tab('t2', { refused: { url: 'https://example.com/', code: 'LOCAL_ONLY_BLOCKED' } })] })
-  expect(screen.getByRole('alert').textContent).toBe(en['error.localOnly'])
+  expect(screen.getByRole('alert').textContent).toContain(en['error.localOnly'])
+  expect(screen.getByRole('button', { name: en.openSettings })).toBeTruthy()
   go.mockResolvedValueOnce({ reason: 'gateway/internal', message: 'broken' })
   fireEvent.change(address(), { target: { value: 'localhost' } })
   await act(async () => { fireEvent.submit(address()) })
@@ -139,15 +144,37 @@ it('draws pictures and sends the mouse, keys, and composed text', async () => {
   expect(document.activeElement).toBe(keyboard)
   fireEvent.mouseUp(canvas, { clientX: 200, clientY: 150, button: 0, detail: 1 })
   expect(fireEvent.wheel(canvas, { deltaY: 10 })).toBe(false)
-  expect(fireEvent.keyDown(keyboard, { key: 'a', code: 'KeyA' })).toBe(false)
-  expect(fireEvent.keyDown(keyboard, { key: 'r', code: 'KeyR', metaKey: true })).toBe(true)
+  fireEvent.keyDown(keyboard, { key: 'a', code: 'KeyA' })
+  expect(fireEvent.keyDown(keyboard, { key: 'r', code: 'KeyR', metaKey: true })).toBe(false)
   keyboard.value = 'に'
   fireEvent.compositionEnd(keyboard)
   expect(keyboard.value).toBe('')
   expect(socket.sent).toMatchObject([
     { type: 'mouse', event: 'down', x: 400, y: 300 }, { type: 'mouse', event: 'up' }, { type: 'mouse', event: 'wheel', deltaY: 10 },
-    { type: 'key', text: 'a' }, { type: 'key', text: '', modifiers: 4 }, { type: 'text', text: 'に' },
+    { type: 'key', text: 'a' }, { type: 'text', text: 'に' },
   ])
   act(() => { socket.close(1006) })
   expect(screen.getByRole('status').textContent).toBe(en.lost)
+})
+
+it('shows unavailable details, locked message, stop control, and missing-browser actions', async () => {
+  const { go, stop, openSettings, redetect, show } = setup({ running: false, available: false, tabs: [] })
+  expect(screen.getByText(en.unavailable)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.openSettings }))
+  expect(openSettings).toHaveBeenCalledTimes(1)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['settings.redetect'] })) })
+  expect(redetect).toHaveBeenCalledTimes(1)
+
+  show({ running: true, tabs: [tab('t1')] })
+  await act(async () => { fireEvent.click(screen.getByLabelText(en.stop)) })
+  expect(stop).toHaveBeenCalledTimes(1)
+
+  go.mockResolvedValueOnce({ reason: 'BROWSER_UNAVAILABLE', message: 'No browser at http://127.0.0.1:9222' })
+  fireEvent.change(address(), { target: { value: 'localhost:3000' } })
+  await act(async () => { fireEvent.submit(address()) })
+  expect(screen.getByRole('alert').textContent).toContain('No browser at http://127.0.0.1:9222')
+
+  go.mockResolvedValueOnce({ reason: 'BROWSER_LOCKED', message: 'locked' })
+  await act(async () => { fireEvent.submit(address()) })
+  expect(screen.getByRole('alert').textContent).toBe(en['error.locked'])
 })

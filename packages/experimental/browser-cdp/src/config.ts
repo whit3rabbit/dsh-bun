@@ -3,7 +3,7 @@
 import { isIP } from 'node:net'
 import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { LOCAL_ENDPOINT } from './attach.ts'
+import { isValidLocalEndpoint } from './attach.ts'
 
 /** Configuration after defaults. Volatile fields change without a restart. */
 export interface ResolvedConfig {
@@ -55,13 +55,29 @@ export interface ResolvedConfig {
 
 const count = (fallback: number, max = 2 ** 31 - 1) => z.number().step(1).min(1).max(max).default(fallback)
 
-/** A bare host name of each entry, without scheme or port. */
+/** Keep scheme and port when supplied so {@link leadsToHarness} can match exact local ports. */
 const hostName = z.transform(z.string(), (value) => {
-  const address = value.includes('://') ? value : `http://${value}`
+  const trimmed = value.trim()
+  if (trimmed === '') {
+    throw /* plain-error: load-time configuration check */ new Error(`browser-cdp: harnessHosts entry ${JSON.stringify(value)} is not a host name`)
+  }
+  if (trimmed.includes('://')) {
+    if (!URL.canParse(trimmed)) {
+      throw /* plain-error: load-time configuration check */ new Error(`browser-cdp: harnessHosts entry ${JSON.stringify(value)} is not a host name`)
+    }
+    const url = new URL(trimmed)
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username !== '' || url.password !== '') {
+      throw /* plain-error: load-time configuration check */ new Error(`browser-cdp: harnessHosts entry ${JSON.stringify(value)} is not a host name`)
+    }
+    return url.origin
+  }
+  const address = `http://${trimmed}`
   if (!URL.canParse(address)) {
     throw /* plain-error: load-time configuration check */ new Error(`browser-cdp: harnessHosts entry ${JSON.stringify(value)} is not a host name`)
   }
-  return new URL(address).hostname
+  const url = new URL(address)
+  const explicitPort = /:(\d+)$/u.exec(trimmed)?.[1]
+  return explicitPort === undefined ? url.hostname : `${url.hostname}:${explicitPort}`
 })
 
 function unusable(field: string, value: string, wanted: string): Error {
@@ -101,11 +117,20 @@ const blockedOrigin = z.transform(z.string(), (value) => {
   throw unusable('blockedOrigins', value, 'a site address, a host name, or a pattern such as *.example.com')
 })
 
+const debuggingEndpoint = z.transform(z.string(), (value) => {
+  const trimmed = value.trim()
+  if (trimmed === '') return ''
+  if (!isValidLocalEndpoint(trimmed)) {
+    throw unusable('cdpEndpoint', value, 'a local http:// or ws:// debugging address such as http://127.0.0.1:9222')
+  }
+  return trimmed
+})
+
 /** Loader validation and defaults. */
 export const Config = z.object({
-  executablePath: z.string().default('').volatile(),
+  executablePath: z.transform(z.string(), value => value.trim()).default('').volatile(),
   headless: z.boolean().default(true).volatile(),
-  cdpEndpoint: z.union([z.const(''), z.string().pattern(LOCAL_ENDPOINT)]).default('').volatile(),
+  cdpEndpoint: debuggingEndpoint.default('').volatile(),
   disableChromiumSandbox: z.boolean().default(false),
   localOnly: z.boolean().default(true).volatile(),
   allowLoopbackWithoutPrompt: z.boolean().default(true).volatile(),

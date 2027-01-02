@@ -9,8 +9,8 @@
   en: 829914f597d5adcf
   zh: 4efa34f141315e7b
 /deepseek-ai-dsh-browser-cdp/summary:
-  en: b330e82d2705401a
-  zh: 708a35416f87797e
+  en: 86c22898480007d4
+  zh: a6b1af2df9e7cc0f
 /deepseek-ai-dsh-browser-cdp/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -23,6 +23,9 @@
 /deepseek-ai-dsh-browser-cdp/use-this-package/use-a-running-browser:
   en: 0a500abf34857d1c
   zh: beb9dc6d38e9842b
+/deepseek-ai-dsh-browser-cdp/use-this-package/clicks-and-waiting:
+  en: 20023defa3c5876e
+  zh: 901eb5ad017674c9
 /deepseek-ai-dsh-browser-cdp/use-this-package/forms-and-dragging:
   en: eb3fff9ab376387c
   zh: 7ccfbe25ca17799c
@@ -63,11 +66,11 @@
   en: 49187ad229f7a952
   zh: 4da6fd8796177c94
 /deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/what-the-model-sees:
-  en: ae6471fc72915b0f
-  zh: e76affb285523ced
+  en: 67b2a1b3ad4a136d
+  zh: cbae36e4e759fca1
 /deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/token-effect:
-  en: 57a19e995e4bc0b6
-  zh: c96b2cf607f50317
+  en: 0291b81082585ef1
+  zh: af515ce17b3cc55b
 /deepseek-ai-dsh-browser-cdp/model-experience/tools-and-results/kv-cache-effect:
   en: 1b5b1c57439c3188
   zh: 319b8e5ee2cbf1b2

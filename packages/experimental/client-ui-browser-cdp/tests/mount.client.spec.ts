@@ -43,6 +43,10 @@ async function setup() {
   const browserUi = {
     follow: () => Object.assign((async function* () { yield* readable })(), { dispose() {} }),
     open: vi.fn(async (): Promise<RemoteResult<string>> => ({ ok: true, value: 't1' })),
+    openUrl: vi.fn(async (): Promise<RemoteResult<string>> => ({ ok: true, value: 't1' })),
+    stop: vi.fn(async () => OK),
+    status: vi.fn(async () => ({ ok: true, value: { available: true, mode: 'auto', target: '/opt/chrome' } })),
+    testEndpoint: vi.fn(async () => ({ ok: true, value: { ok: true, product: 'Chrome/136' } })),
     navigate: vi.fn(async (): Promise<RemoteResult<undefined>> => OK),
     history: vi.fn(async () => OK), closeTab: vi.fn(async () => OK), resize: vi.fn(async () => OK),
   }
@@ -137,12 +141,24 @@ it('opens each page the agent writes once, and none written before this window l
 it('starts a tab for an address when none is shown, and reports the first failure', async () => {
   const { face, browserUi } = await setup()
   await expect(face.go(undefined, 'https://example.com')).resolves.toBeUndefined()
-  expect(browserUi.navigate).toHaveBeenCalledWith(S1, 't1', 'https://example.com')
+  expect(browserUi.openUrl).toHaveBeenCalledWith(S1, 'https://example.com')
   await face.go('t2', 'https://example.com')
-  expect(browserUi.open).toHaveBeenCalledTimes(1)
-  browserUi.open.mockResolvedValueOnce({ ok: false, error: new RemoteError('browserUi/failed', 'none', { reason: 'BROWSER_UNAVAILABLE' }) })
+  expect(browserUi.navigate).toHaveBeenCalledWith(S1, 't2', 'https://example.com')
+  expect(browserUi.open).not.toHaveBeenCalled()
+  browserUi.openUrl.mockResolvedValueOnce({ ok: false, error: new RemoteError('browserUi/failed', 'none', { reason: 'BROWSER_UNAVAILABLE' }) })
   await expect(face.go(undefined, 'https://example.com')).resolves.toEqual({ reason: 'BROWSER_UNAVAILABLE', message: 'none' })
-  expect(browserUi.navigate).toHaveBeenCalledTimes(2)
   browserUi.navigate.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'broken', {}) })
   await expect(face.go('t2', 'https://example.com')).resolves.toEqual({ reason: 'gateway/internal', message: 'broken' })
+})
+
+it('evicts cached session face when the last subscriber leaves', async () => {
+  const { entry } = await setup()
+  const injectFace = entry('sidebar.right.pane.tab', BrowserPanel)?.inject as unknown as (id: SessionId) => BrowserInjected & BrowserOpenerInjected
+  const first = injectFace(S1)
+  const second = injectFace(S1)
+  expect(second).toBe(first)
+  const release = first.watchBrowser()
+  release()
+  const third = injectFace(S1)
+  expect(third).not.toBe(first)
 })

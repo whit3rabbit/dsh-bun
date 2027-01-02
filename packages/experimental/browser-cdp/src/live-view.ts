@@ -55,8 +55,8 @@ interface Watcher {
   behind: boolean
 }
 
-/** A drawing page answers a request for pictures well within this time. */
-const RETRY_MS = 250
+/** Delays between retries when a page has not answered `startScreencast` yet. */
+const RETRY_DELAYS_MS = [250, 500, 1_000, 2_000, 4_000] as const
 
 /**
  * Pictures of one tab. Chromium sends the next one only after this one is acknowledged, which happens when any viewer
@@ -68,6 +68,8 @@ export class Screencast {
   private unacknowledged: number | undefined
   private off: (() => void) | undefined
   private retry: ReturnType<typeof setTimeout> | undefined
+  private retries = 0
+  private started = false
 
   /**
    * @param tabs - owner of the tab.
@@ -108,13 +110,19 @@ export class Screencast {
   }
 
   private start(): void {
+    this.retries = 0
+    this.started = false
     this.off = this.tabs.onEvent(this.tab, (method, params) => {
       if (method === 'Page.frameNavigated') {
-        if ((params.frame as { parentId?: string }).parentId === undefined) this.request()
+        if ((params.frame as { parentId?: string }).parentId === undefined) {
+          this.retries = 0
+          this.request()
+        }
         return
       }
       if (method !== 'Page.screencastFrame') return
       clearTimeout(this.retry)
+      this.retries = 0
       const picture = Buffer.from(String(params.data), 'base64')
       this.last = picture
       this.unacknowledged = Number(params.sessionId)
@@ -127,15 +135,20 @@ export class Screencast {
   }
 
   /**
-   * Ask for pictures until one arrives. A request made while the page is being replaced can be lost without an error,
-   * and a page that does not change would then stay blank.
+   * Ask for pictures with capped exponential backoff until one arrives. A request made while the page is being
+   * replaced can be lost without an error, and a page that does not change would then stay blank.
    */
   private request(): void {
     clearTimeout(this.retry)
     this.unacknowledged = undefined
-    this.command('Page.stopScreencast')
+    if (this.started) this.command('Page.stopScreencast')
+    this.started = true
     this.command('Page.startScreencast', { format: 'jpeg', quality: this.quality })
-    this.retry = setTimeout(() => { this.request() }, RETRY_MS)
+    const delay = RETRY_DELAYS_MS[this.retries]
+    if (delay !== undefined) {
+      this.retries++
+      this.retry = setTimeout(() => { this.request() }, delay)
+    }
   }
 
   private stop(): void {
@@ -144,6 +157,8 @@ export class Screencast {
     this.off = undefined
     this.last = undefined
     this.unacknowledged = undefined
+    this.retries = 0
+    this.started = false
     this.command('Page.stopScreencast')
   }
 
