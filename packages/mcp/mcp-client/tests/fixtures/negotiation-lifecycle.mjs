@@ -1,9 +1,13 @@
-/** Legacy stdio server with a file barrier around protocol discovery. */
+/**
+ * Legacy stdio server with a file barrier around protocol discovery. With `ignore-end` it keeps running after its input
+ * ends, with `ignore-term` also after SIGTERM, and with `helper` it starts a process without pipes.
+ */
+import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { setTimeout } from 'node:timers/promises'
 
-const [eventsPath, releasePath] = process.argv.slice(2)
+const [eventsPath, releasePath, ...modes] = process.argv.slice(2)
 const record = (event, extra = {}) => appendFileSync(eventsPath, `${JSON.stringify({ event, pid: process.pid, ...extra })}\n`)
 const previous = readFileSync(eventsPath, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line))
 const previousPid = previous.findLast(item => item.event === 'start')?.pid
@@ -18,7 +22,13 @@ if (previousPid !== undefined) {
 }
 record('start', { previousAlive })
 process.once('exit', () => record('exit'))
-process.stdin.once('end', () => process.exit(0))
+if (modes.includes('helper')) {
+  const helper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  record('helper', { pid: helper.pid })
+}
+if (modes.includes('ignore-term')) process.on('SIGTERM', () => {})
+if (modes.includes('ignore-end')) setInterval(() => {}, 1_000)
+else process.stdin.once('end', () => process.exit(0))
 
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const request = JSON.parse(line)

@@ -834,6 +834,7 @@ export const BUILTIN_MODULES = {
   '@deepseek-ai/dsh-subprocess': () => require('../../../packages/subprocess/subprocess/src/index.ts'),
   '@deepseek-ai/dsh-subprocess-local': () => require('../../../packages/subprocess/subprocess-local/src/index.ts'),
   '@deepseek-ai/dsh-subprocess-local/output': () => require('../../../packages/subprocess/subprocess-local/src/output.ts'),
+  '@deepseek-ai/dsh-subprocess-local/process-inspector': () => require('../../../packages/subprocess/subprocess-local/src/process-inspector.ts'),
   '@deepseek-ai/dsh-subprocess-local/runner': () => require('../../../packages/subprocess/subprocess-local/src/bin.ts'),
   '@deepseek-ai/dsh-subprocess/control': () => require('../../../packages/subprocess/subprocess/src/control.ts'),
   '@deepseek-ai/dsh-system-prompt': () => require('../../../packages/core/system-prompt/src/index.ts'),

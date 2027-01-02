@@ -54,8 +54,8 @@ export class McpLocalError extends HarnessError {
  *   schema, or that output schema cannot be compiled.
  * - `MCP_CONNECTION_CLOSED`: the connection closed while the request was in flight; its outcome is unknown.
  * - `MCP_TIMEOUT`: the request exceeded its deadline; its outcome is unknown.
- * - `MCP_SERVER_UNAVAILABLE`: the server was not connected, or refused the request because it no longer knows the
- *   session; the tool did not run.
+ * - `MCP_SERVER_UNAVAILABLE`: the server was not connected, could not be reached, or refused the request because it no
+ *   longer knows the session; the tool did not run.
  * - `MCP_REQUEST_FAILED`: any other protocol or SDK failure; `message` carries the JSON-RPC or SDK code.
  */
 export const MCP_TOOL_ERROR_CODES = [
@@ -118,6 +118,7 @@ export function mcpRequestError(
     code = SDK_ERROR_CODES[error.code] ?? code
     detail = `${error.code}: ${error.message}`
   }
+  else if (serverUnreachable(error)) code = 'MCP_SERVER_UNAVAILABLE'
   const message = `MCP ${operation} failed: ${detail}`
   return redact === undefined
     ? new McpToolError(message, code, { cause: error })
@@ -165,6 +166,41 @@ export function sessionRejected(error: unknown): boolean {
   if (error.status === 404) return true
   const body = error.data.text
   return error.status === 400 && typeof body === 'string' && SESSION_REJECTION.test(body)
+}
+
+/** JSON-RPC codes of a server's own errors; -32600 is an invalid request. */
+const isServerErrorCode = (code: number): boolean => code === -32_600 || code <= -32_000 && code >= -32_099
+
+/**
+ * A whole message about the session itself. A tool that names one of its own sessions, as in `Session 42 not found` or
+ * `Session not found: 42`, does not match: sending its call again could run it twice.
+ */
+const SESSION_EXPIRY = new RegExp('^(?:bad request: |not found: )?(?:'
+  + '(?:the |your )?(?:mcp[ -])?session(?:[ -]id)? (?:has |is |was )?(?:not found|expired|invalid|unknown|terminated|no longer valid)(?: or (?:not found|expired|invalid|unknown|terminated))?'
+  + '|(?:invalid|unknown|expired|no valid)(?: or (?:invalid|unknown|expired))? (?:mcp[ -])?session(?:[ -]id)?(?: provided)?'
+  + ')(?:[.,;!] ?.*)?$', 'i')
+
+/**
+ * Whether the server answered a request with a JSON-RPC error that says the Streamable HTTP session is gone. Some
+ * servers send it with HTTP 200 instead of the specified 404.
+ * @param error - the request's rejection, from a connection that holds a session id.
+ * @returns true when later requests can succeed only after a new `initialize`.
+ */
+export function sessionExpiredAnswer(error: unknown): boolean {
+  return ProtocolError.isInstance(error) && isServerErrorCode(error.code) && SESSION_EXPIRY.test(error.message.trim())
+}
+
+/** Codes of a connection that was never made. A reset or a timeout is not one of them: the server may have run the request. */
+const UNREACHABLE_CODES = new Set<unknown>(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'])
+
+/**
+ * Whether a request failed because no connection to the server could be made, so the request did not run.
+ * @param error - the request's rejection. Bun puts the code on the error, Node on its cause.
+ * @returns true only for failures before the request was sent.
+ */
+export function serverUnreachable(error: unknown): boolean {
+  if (SdkError.isInstance(error) || ProtocolError.isInstance(error) || !(error instanceof Error)) return false
+  return [error, error.cause].some(value => value instanceof Error && 'code' in value && UNREACHABLE_CODES.has(value.code))
 }
 
 /**

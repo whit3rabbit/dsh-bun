@@ -2,9 +2,10 @@
 // verbatim, and hostile shapes (cycles, empty messages, bare values) cannot
 // break the status text they feed.
 import { describe, expect, it } from 'vitest'
-import { SdkErrorCode, SdkHttpError } from '@modelcontextprotocol/client'
+import { ProtocolError, SdkError, SdkErrorCode, SdkHttpError } from '@modelcontextprotocol/client'
 import {
-  describeError, eventStreamRefused, McpLocalError, mcpRequestError, redactSecrets, sessionRejected,
+  describeError, eventStreamRefused, McpLocalError, mcpRequestError, redactSecrets, serverUnreachable, sessionExpiredAnswer,
+  sessionRejected,
 } from '@deepseek-ai/dsh-mcp-client/src/diagnostic.ts'
 import { withDeadline } from '@deepseek-ai/dsh-mcp-client/src/deadline.ts'
 import { MissingTemplateValue, resolveTemplateString } from '@deepseek-ai/dsh-mcp-client/src/templates.ts'
@@ -117,6 +118,57 @@ describe('session rejection', () => {
     expect(eventStreamRefused(post(404, 'Session not found'))).toBe(false)
     expect(sessionRejected(new TypeError('fetch failed'))).toBe(false)
     expect(eventStreamRefused(new TypeError('fetch failed'))).toBe(false)
+  })
+})
+
+describe('sessionExpiredAnswer', () => {
+  it.each([
+    [-32_001, 'Session not found'],
+    [-32_001, 'Session has expired'],
+    [-32_000, 'Bad Request: No valid session ID provided'],
+    [-32_000, 'MCP session expired or not found. Initialize again.'],
+    [-32_600, 'Invalid or expired session ID'],
+  ])('reads JSON-RPC error %i "%s" as a session the server no longer knows', (code, message) => {
+    expect(sessionExpiredAnswer(new ProtocolError(code, message))).toBe(true)
+  })
+
+  it.each([
+    // The call may have run: a tool names one of its own sessions, or the code belongs to another failure.
+    [-32_001, 'Session 42 not found'],
+    [-32_001, 'Session not found: 42'],
+    [-32_001, 'Invalid session: abc'],
+    [-32_001, 'Browser session expired'],
+    [-32_001, 'Request timed out'],
+    [-32_603, 'Session expired'],
+    [-32_602, 'Invalid session'],
+  ])('reads JSON-RPC error %i "%s" as an ordinary answer', (code, message) => {
+    expect(sessionExpiredAnswer(new ProtocolError(code, message))).toBe(false)
+  })
+
+  it('ignores local failures and takes linear time on a long message', () => {
+    expect(sessionExpiredAnswer(new SdkError(SdkErrorCode.RequestTimeout, 'Session expired'))).toBe(false)
+    const startedAt = performance.now()
+    expect(sessionExpiredAnswer(new ProtocolError(-32_001, 'session expired or '.repeat(20_000)))).toBe(false)
+    expect(performance.now() - startedAt).toBeLessThan(500)
+  })
+})
+
+describe('serverUnreachable', () => {
+  const coded = (code: string): Error => Object.assign(new Error('connect'), { code })
+
+  it.each(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'])('reads %s as a request that never left', (code) => {
+    expect(serverUnreachable(coded(code))).toBe(true)
+    expect(serverUnreachable(new TypeError('fetch failed', { cause: coded(code) }))).toBe(true)
+  })
+
+  it.each(['ECONNRESET', 'ETIMEDOUT', 'UND_ERR_SOCKET'])('does not read %s that way: the server may have run the request', (code) => {
+    expect(serverUnreachable(coded(code))).toBe(false)
+    expect(serverUnreachable(new TypeError('fetch failed', { cause: coded(code) }))).toBe(false)
+  })
+
+  it('does not look below an answer or a closed connection', () => {
+    expect(serverUnreachable(new SdkError(SdkErrorCode.ConnectionClosed, 'closed', undefined, { cause: coded('ECONNREFUSED') }))).toBe(false)
+    expect(serverUnreachable('ECONNREFUSED')).toBe(false)
   })
 })
 
