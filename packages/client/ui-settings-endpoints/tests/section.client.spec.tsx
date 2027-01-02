@@ -90,7 +90,7 @@ describe('SetupStep', () => {
   it('opens the page a plugin names, without starting the endpoint form', async () => {
     const { host, owner } = await start()
     // Named after the prompt was mounted: plugins load in any order.
-    await nameSetupPage(host, 'my-providers').await()
+    await nameSetupPage(host, 'my-providers')
     fireEvent.click(await screen.findByRole('button', { name: en.add }))
     expect(owner.complete).toHaveBeenCalledOnce()
     expect(owner.openSection.mock.calls).toEqual([['my-providers']])
@@ -100,7 +100,7 @@ describe('SetupStep', () => {
   it('opens the endpoint form again once the naming plugin is gone', async () => {
     const { host, owner } = await start()
     const plugin = nameSetupPage(host, 'my-providers')
-    await plugin.await()
+    await plugin
     await plugin.dispose()
     fireEvent.click(await screen.findByRole('button', { name: en.add }))
     expect(owner.openSection.mock.calls).toEqual([['models']])
@@ -110,7 +110,7 @@ describe('SetupStep', () => {
   it('reports a named page that is not registered and opens the endpoint form', async () => {
     const { host, owner } = await start()
     const warn = vi.spyOn(host.fiber.ctx.logger, 'warn').mockImplementation(() => {})
-    await nameSetupPage(host, 'missing', false).await()
+    await nameSetupPage(host, 'missing', false)
     fireEvent.click(await screen.findByRole('button', { name: en.add }))
     expect(owner.openSection.mock.calls).toEqual([['models']])
     expect(host.store.getSnapshot().form).toBeDefined()
