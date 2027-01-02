@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-此提供方为每个活动 Agent 提供独立的全新 Chromium 浏览器，以及 14 个 `browser_*` 工具，用于导航、读取、点击、输入、上传文件和截图。网站策略决定页面可以打开和连接哪些地址。它使用已安装的浏览器，不会下载任何内容。用户可以在侧边栏中查看并操作相同的标签页。第一个需要浏览器的调用才会启动浏览器。
+此提供方为每个活动 Agent 提供独立的全新 Chromium 浏览器，以及 15 个 `browser_*` 工具，用于导航、读取、点击、输入、上传文件和截图。网站策略决定页面可以打开和连接哪些地址。它使用已安装的浏览器，不会下载任何内容。用户可以在侧边栏中查看并操作相同的标签页。第一个需要浏览器的调用才会启动浏览器。
 
 ## 目录
 
@@ -58,6 +58,12 @@ kind: "package-reference"
 **此类浏览器中的 WebRTC 可以绕过地址规则发送 UDP。** 在其命令行中添加 `--webrtc-ip-handling-policy=disable_non_proxied_udp` 可以防止这种情况。提供方自行启动的浏览器已带有此参数。
 
 智能体打开 `http://` 地址时，此类浏览器还可能先加载 `https://`，智能体便需要为 `https://` 网站再次请求访问。添加 `--disable-features=HttpsUpgrades,HttpsFirstBalancedMode` 可以防止这种情况。
+
+### 点击和等待
+
+`browser_computer` 在按下以 ref 指定的元素之前，会检查该元素是否真的会收到这次按下。按在元素自己的标签上也算。如果有其他内容（例如 Cookie 横幅）盖在上面，它会尝试该元素的其他位置，并稍等片刻；之后仍被遮挡时，它以 `ELEMENT_COVERED` 失败，说明盖在上面的是什么，并且不会按下任何内容。坐标则按给定的值使用。
+
+`browser_wait_for` 等待文本或元素变为可见或消失，最长 30 秒。超时即失败，批次也会随之结束。等待期间页面可以跳转。
 
 ### 表单和拖动
 
@@ -170,11 +176,11 @@ The browser_* tools control a built-in browser that starts empty, with no sign-i
 
 #### 模型看到什么
 
-[`browser_` 工具](../../../docs/tool-catalog.zh.md#deepseek-aidsh-browser-cdp)及其结果。由页面控制的文本之前会有一条说明，指出它是不可信数据。截图是图像附件，需要接受图像的模型。结果还会报告浏览器自动关闭的对话框，以及被拒绝的跨网站跳转。
+[`browser_` 工具](../../../docs/tool-catalog.zh.md#deepseek-aidsh-browser-cdp)及其结果。由页面控制的文本之前会有一条说明，指出它是不可信数据；文本位于两个 id 相同的标记之间。该 id 是这段文本的摘要，因此页面无法自行写出结束标记。截图是图像附件，需要接受图像的模型。结果还会报告浏览器自动关闭的对话框，以及被拒绝的跨网站跳转。
 
 #### Token 影响
 
-14 个固定 schema，以及每个最多 `maxOutputChars` 个字符（默认 30,000）的结果；结果保留在历史中直到压缩。
+15 个固定 schema，以及每个最多 `maxOutputChars` 个字符（默认 30,000）的结果；结果保留在历史中直到压缩。
 
 #### KV Cache 影响
 

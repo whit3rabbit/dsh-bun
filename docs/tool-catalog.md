@@ -20,7 +20,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-plugin-manager` | `plugin_manager` | `ctx.tools`, `ctx.pluginManager`, `ctx.sandboxPolicy` | `tool/call`, `tool/result`, `user/message` | - | - |
 | `@deepseek-ai/dsh-plugin-market` | `plugin_market` | `ctx.tools`, `ctx.pluginMarket` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-mcp-resources` | `list_mcp_resource_templates`, `list_mcp_resources`, `read_mcp_resource` | `ctx.tools`, `ctx.mcpResources` | `tool/call`, `tool/result` | - | - |
-| `@deepseek-ai/dsh-browser-cdp` | `browser_batch`, `browser_computer`, `browser_console`, `browser_file_upload`, `browser_find`, `browser_form_input`, `browser_get_page_text`, `browser_javascript`, `browser_navigate`, `browser_network`, `browser_read_page`, `browser_request_access`, `browser_resize`, `browser_tabs` | `ctx.browserUse`, `ctx.agents`, `ctx.tools`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | - |
+| `@deepseek-ai/dsh-browser-cdp` | `browser_batch`, `browser_computer`, `browser_console`, `browser_file_upload`, `browser_find`, `browser_form_input`, `browser_get_page_text`, `browser_javascript`, `browser_navigate`, `browser_network`, `browser_read_page`, `browser_request_access`, `browser_resize`, `browser_tabs`, `browser_wait_for` | `ctx.browserUse`, `ctx.agents`, `ctx.tools`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-experimental-browser-use-stagehand-native` | `stagehand_act`, `stagehand_extract`, `stagehand_navigate`, `stagehand_observe`, `stagehand_screenshot`, `stagehand_tabs` | `ctx.browserUse`, `ctx.agents`, `ctx.tools`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-ask-user` | `ask_user_question` | `ctx.tools`, `ctx.userQuestions` | `tool/call`, `tool/result after an answer or timeout`, `late user/message` | - | ask_user_question keeps the original blocking behavior by default; set `mode: timed` to opt into a foreground timeout and pending result while the question remains answerable. In timed mode, `timeout: -1` keeps that call blocking indefinitely. |
 | `@deepseek-ai/dsh-tool-registry-ptc` | `run_code` | `ctx.workingDirectory (Agent executions)`, `ctx.tools`, `ctx.ptcRuntime`, `ctx.systemPrompt` | `tool/call`, `one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call`, `tool/result` | - | A PTC root registry exposes only run_code to the model and declares the other tools its scope offers in a generated TypeScript SDK. Program bindings enter the shared guarded tool pipeline in submission order; concurrency-safe bodies overlap up to maxParallelSubCalls, and nested results remain linked to the outer program. The resolved timeout and maxSubCallsPerMinute set the total call allowance; exceeding it terminates the program. |
@@ -583,7 +583,7 @@ Use the mouse and keyboard on a page, or take a screenshot. Prefer refs over coo
     },
     "coordinate": {
       "type": "array",
-      "description": "[x, y]. For drag, where to release.",
+      "description": "[x, y]. For drag, where to release. Both endpoints must be visible.",
       "items": {
         "type": "number"
       }
@@ -778,7 +778,7 @@ Set a form field by ref: text, an option of a list, or true/false for a checkbox
     },
     "submit": {
       "type": "boolean",
-      "description": "Also submit the form."
+      "description": "Request form submission. The page may handle or cancel it."
     }
   },
   "required": [
@@ -1031,6 +1031,47 @@ List, create, or close tabs of the built-in browser.
   },
   "required": [
     "action"
+  ]
+}
+```
+
+Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimental/browser-cdp/src/tools.ts)
+
+### `browser_wait_for`
+
+Wait until text or an element is visible on a page, or is gone. Prefer it over a wait of fixed length. It fails when the time is over.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tabId": {
+      "type": "string",
+      "description": "Tab id from browser_tabs or browser_navigate."
+    },
+    "text": {
+      "type": "string",
+      "description": "Visible text, in any case. Give this or css."
+    },
+    "css": {
+      "type": "string",
+      "description": "CSS selector. Give this or text."
+    },
+    "state": {
+      "type": "string",
+      "description": "Default visible.",
+      "enum": [
+        "visible",
+        "gone"
+      ]
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "description": "Default 10000, at most 30000."
+    }
+  },
+  "required": [
+    "tabId"
   ]
 }
 ```

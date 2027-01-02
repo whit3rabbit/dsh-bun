@@ -37,6 +37,15 @@ export interface FindOptions {
 /** A position in CSS pixels, or the element whose center is meant. */
 export type PageTarget = { readonly x: number; readonly y: number } | { readonly ref: string }
 
+/** A state of the page to wait for. */
+export interface WaitOptions {
+  /** Text, matched like a user sees it, or a CSS selector. */
+  readonly query: string
+  readonly by: 'text' | 'css'
+  readonly state: 'visible' | 'gone'
+  readonly timeoutMs: number
+}
+
 /** One pointer action. */
 export interface PointerAction {
   readonly action: 'click' | 'double_click' | 'triple_click' | 'right_click' | 'hover' | 'mousedown' | 'mouseup'
@@ -76,6 +85,17 @@ const STATES = new Set(['checked', 'pressed', 'selected', 'expanded', 'disabled'
 const VIEWPORT_LIMITS = { minWidth: 320, minHeight: 240, maxWidth: 3_840, maxHeight: 2_160 } as const
 
 const WHEEL_STEP = 100
+
+/** How long a cover may take to move away, such as the end of an animation. */
+const COVER_GRACE_MS = 250
+
+/** Points tried on one element. A link over many lines has a box for each of them. */
+const MAX_HIT_POINTS = 25
+
+const WAIT_INTERVAL_MS = 200
+
+/** Scripts of the page cannot change what ours find in this world. */
+const WORLD = 'dsh-browser'
 
 /** Elements longer than this are cut; a page controls every name and value. */
 const MAX_LABEL = 300
@@ -256,9 +276,12 @@ export class PageActions {
    * @param tab - open tab.
    * @param pointer - action, target, and held modifier keys.
    * @param signal - cancellation. A click that began still releases the button.
+   * @throws {BrowserError} `ELEMENT_COVERED` when something else would receive a press on the element; nothing is pressed then.
    */
   async point(tab: Tab, pointer: PointerAction, signal?: AbortSignal): Promise<void> {
-    const at = await this.locate(tab, pointer.target, signal)
+    // A release can end a drag, whose own picture is then under the pointer.
+    const presses = pointer.action !== 'hover' && pointer.action !== 'mouseup'
+    const at = await this.locate(tab, pointer.target, signal, { uncovered: presses })
     const modifiers = modifierBits(pointer.modifiers ?? [])
     const mouse = (type: string, extra: Record<string, unknown> = {}) =>
       this.tabs.send(tab, 'Input.dispatchMouseEvent', { type, ...at, modifiers, ...extra }, signal)
@@ -298,8 +321,8 @@ export class PageActions {
    * @param signal - cancellation. The button is released even then.
    */
   async drag(tab: Tab, from: PageTarget, to: PageTarget, signal?: AbortSignal): Promise<void> {
-    const start = await this.locate(tab, from, signal, false)
-    const end = await this.locate(tab, to, signal, false)
+    const start = await this.locate(tab, from, signal, { scroll: false })
+    const end = await this.locate(tab, to, signal, { scroll: false })
     const mouse = (type: string, at: { x: number; y: number }, extra: Record<string, unknown> = {}) =>
       this.tabs.send(tab, 'Input.dispatchMouseEvent', { type, ...at, ...extra })
     await mouse('mouseMoved', start)
@@ -440,6 +463,45 @@ export class PageActions {
     return result.type === 'undefined' ? 'null' : JSON.stringify(result.description ?? result.type)
   }
 
+  /**
+   * Wait until text or an element is visible, or no longer is. It also waits through navigations.
+   * @param tab - open tab.
+   * @param options - what to wait for, and the longest wait.
+   * @param signal - cancellation.
+   * @throws {BrowserError} `WAIT_TIMED_OUT`, or `CDP_FAILED` for an invalid selector.
+   */
+  async waitFor(tab: Tab, { query, by, state, timeoutMs }: WaitOptions, signal?: AbortSignal): Promise<void> {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      if (await this.isVisible(tab, query, by, signal) === (state === 'visible')) return
+      if (Date.now() >= deadline) {
+        throw new BrowserError(`${by === 'text' ? 'The text' : 'An element for the selector'} ${JSON.stringify(query)} was ${state === 'visible' ? 'not visible' : 'still visible'} after ${timeoutMs} ms.`, 'WAIT_TIMED_OUT')
+      }
+      await sleep(WAIT_INTERVAL_MS, undefined, { signal })
+    }
+  }
+
+  /** @returns undefined while a document is still arriving, which says nothing about its content. */
+  private async isVisible(tab: Tab, query: string, by: 'text' | 'css', signal?: AbortSignal): Promise<boolean | undefined> {
+    let answer: { result: { value?: boolean | null }; exceptionDetails?: ScriptException }
+    try {
+      answer = await this.tabs.send(tab, 'Runtime.evaluate', {
+        contextId: await this.world(tab, signal), expression: `(${IS_VISIBLE})(${JSON.stringify(query)}, ${JSON.stringify(by)})`, returnByValue: true,
+      }, signal) as typeof answer
+    } catch (error: unknown) {
+      // A navigation takes the script's world with it.
+      if (error instanceof BrowserError && error.code === 'CDP_FAILED' && this.tabs.has(tab)) return undefined
+      throw error
+    }
+    if (answer.exceptionDetails !== undefined) throw new BrowserError(`${JSON.stringify(query)} is not a valid CSS selector.`, 'CDP_FAILED')
+    return answer.result.value ?? undefined
+  }
+
+  private async world(tab: Tab, signal?: AbortSignal): Promise<number> {
+    const { executionContextId } = await this.tabs.send(tab, 'Page.createIsolatedWorld', { frameId: tab.targetId, worldName: WORLD }, signal)
+    return executionContextId as number
+  }
+
   /** Give the page a moment to react, and a navigation it started a chance to finish. */
   private async settle(tab: Tab, signal?: AbortSignal): Promise<void> {
     const { generation } = tab
@@ -476,29 +538,71 @@ export class PageActions {
     return { ...ref, role, name: label(node.name), state, depth }
   }
 
-  private async locate(tab: Tab, target: PageTarget, signal?: AbortSignal, scroll = true): Promise<{ x: number; y: number }> {
+  /** Find the point for a target. With `uncovered`, it is one where the element itself receives a press. */
+  private async locate(
+    tab: Tab, target: PageTarget, signal?: AbortSignal, { scroll = true, uncovered = false } = {},
+  ): Promise<{ x: number; y: number }> {
     const { width, height } = tab.viewport
     if ('x' in target) {
       if (target.x >= 0 && target.y >= 0 && target.x < width && target.y < height) return { x: target.x, y: target.y }
       throw new BrowserError(`(${target.x}, ${target.y}) is outside the page area of ${width}x${height}.`, 'COORDINATE_OUT_OF_BOUNDS')
     }
     const backendNodeId = this.table(tab).resolve(tab, target.ref)
-    let quads: number[][]
+    let cover: string | undefined
+    for (const grace of [COVER_GRACE_MS, 0]) {
+      const boxes = await this.boxes(tab, target.ref, backendNodeId, scroll, signal)
+      const points = boxes.flatMap(box => [0.5, 0.2, 0.8].flatMap(x => (x === 0.5 ? [0.5] : [0.2, 0.8]).map(y => ({
+        x: box.left + (box.right - box.left) * x, y: box.top + (box.bottom - box.top) * y,
+      }))))
+      const [center] = points
+      if (center === undefined) throw new BrowserError(`The element ${target.ref} is not visible on the page.`, 'CDP_FAILED')
+      if (!uncovered) return center
+      const hit = await this.hitTest(tab, target.ref, backendNodeId, points, signal)
+      const free = hit.index === undefined ? undefined : points[hit.index]
+      if (free !== undefined) return free
+      cover = hit.cover
+      await sleep(grace, undefined, { signal })
+    }
+    throw pageTextError(
+      `Another element covers ${target.ref}, so nothing was clicked. Close or move what covers it, then read the page again.`,
+      'ELEMENT_COVERED', `On top: ${cover ?? ''}`,
+    )
+  }
+
+  /** The visible parts of an element in the page area. */
+  private async boxes(tab: Tab, ref: string, backendNodeId: number, scroll: boolean, signal?: AbortSignal) {
+    const { width, height } = tab.viewport
     try {
       if (scroll) await this.tabs.send(tab, 'DOM.scrollIntoViewIfNeeded', { backendNodeId }, signal)
-      const answer = await this.tabs.send(tab, 'DOM.getContentQuads', { backendNodeId }, signal)
-      quads = answer.quads as number[][]
+      const { quads } = await this.tabs.send(tab, 'DOM.getContentQuads', { backendNodeId }, signal) as { quads: number[][] }
+      return quads.map((quad) => {
+        const xs = quad.filter((_, index) => index % 2 === 0)
+        const ys = quad.filter((_, index) => index % 2 === 1)
+        return {
+          left: Math.max(0, Math.min(...xs)), right: Math.min(width, Math.max(...xs)),
+          top: Math.max(0, Math.min(...ys)), bottom: Math.min(height, Math.max(...ys)),
+        }
+      }).filter(({ left, right, top, bottom }) => right - left >= 1 && bottom - top >= 1)
     } catch (error) {
-      throw nodeFailure(target.ref, error)
+      throw nodeFailure(ref, error)
     }
-    for (const quad of quads) {
-      const xs = quad.filter((_, index) => index % 2 === 0)
-      const ys = quad.filter((_, index) => index % 2 === 1)
-      const [left, right] = [Math.max(0, Math.min(...xs)), Math.min(width, Math.max(...xs))]
-      const [top, bottom] = [Math.max(0, Math.min(...ys)), Math.min(height, Math.max(...ys))]
-      if (right - left >= 1 && bottom - top >= 1) return { x: (left + right) / 2, y: (top + bottom) / 2 }
+  }
+
+  /** Find the first point where a press reaches the element, or what is on top of it. */
+  private async hitTest(
+    tab: Tab, ref: string, backendNodeId: number, points: readonly { x: number; y: number }[], signal?: AbortSignal,
+  ): Promise<{ index?: number; cover?: string }> {
+    const executionContextId = await this.world(tab, signal)
+    const objectId = await this.tabs.send(tab, 'DOM.resolveNode', { backendNodeId, executionContextId }, signal)
+      .then(answer => (answer.object as { objectId: string }).objectId, (error: unknown) => { throw nodeFailure(ref, error) })
+    try {
+      const { result } = await this.tabs.send(tab, 'Runtime.callFunctionOn', {
+        objectId, functionDeclaration: HIT_TEST, arguments: [{ value: points.slice(0, MAX_HIT_POINTS) }], returnByValue: true,
+      }, signal) as { result: { value?: { index?: number; cover?: string } } }
+      return result.value ?? { index: 0 }
+    } finally {
+      await this.tabs.send(tab, 'Runtime.releaseObject', { objectId }).catch(() => {})
     }
-    throw new BrowserError(`The element ${target.ref} is not visible on the page.`, 'CDP_FAILED')
   }
 }
 
@@ -535,6 +639,55 @@ const PAGE_TEXT = `(() => {
   const text = main?.innerText?.trim();
   return text && text.length > 200 ? text : document.body?.innerText?.trim() ?? '';
 })()`
+
+/**
+ * Returns the first point where a press reaches `this`, or describes what is on top at the first one. A press on the
+ * element's own label counts, because styled checkboxes hide the field behind it. The root's own hit test reports
+ * nothing inside other shadow trees, only their hosts.
+ */
+const HIT_TEST = `function (points) {
+  if (!(this instanceof Element)) return { index: 0 };
+  const root = this.getRootNode();
+  if (typeof root.elementFromPoint !== 'function') return { index: 0 };
+  const control = 'a, button, input, select, textarea';
+  const reaches = hit => {
+    if (this.contains(hit)) return true;
+    for (const label of this.labels ?? []) {
+      const inner = hit.closest(control);
+      if (label.contains(hit) && (!inner || inner === this || inner.contains(label))) return true;
+    }
+    const slots = this instanceof HTMLSlotElement ? [this] : this.querySelectorAll('slot');
+    for (const slot of slots) if (slot.assignedNodes({ flatten: true }).some(node => node.contains(hit))) return true;
+    return getComputedStyle(this).pointerEvents === 'none' && hit.contains(this);
+  };
+  let cover;
+  for (const [index, { x, y }] of points.entries()) {
+    const hit = root.elementFromPoint(x, y);
+    if (!hit || reaches(hit)) return { index };
+    cover ??= hit;
+  }
+  const names = ['id', 'role', 'aria-label', 'class'].flatMap(name => cover.hasAttribute(name) ? [name + '=' + JSON.stringify(cover.getAttribute(name).slice(0, 100))] : []);
+  const text = (cover.innerText ?? '').replace(/\\s+/g, ' ').trim().slice(0, 200);
+  return { cover: '<' + [cover.localName, ...names].join(' ') + '>' + (text && ' ' + JSON.stringify(text)) };
+}`
+
+/** Returns whether text or an element can be seen, or null while the document is still arriving. */
+const IS_VISIBLE = `(query, by) => {
+  const roots = [document];
+  if (by === 'css') {
+    const found = [...document.querySelectorAll(query)];
+    if (found.some(element => element.checkVisibility({ visibilityProperty: true }) && [...element.getClientRects()].some(box => box.width > 0 && box.height > 0))) return true;
+    return document.readyState === 'loading' ? null : false;
+  }
+  const flat = text => text.replace(/\\s+/g, ' ').trim().toLowerCase();
+  const wanted = flat(query);
+  for (const root of roots) {
+    const shown = root === document ? [document.body] : [...root.children];
+    if (shown.some(element => flat(element?.innerText ?? '').includes(wanted))) return true;
+    for (const element of root.querySelectorAll('*')) if (element.shadowRoot && element.checkVisibility()) roots.push(element.shadowRoot);
+  }
+  return document.readyState === 'loading' ? null : false;
+}`
 
 /**
  * Returns what is wrong, with any text of the page kept apart, or nothing. The prototype's setter is used because

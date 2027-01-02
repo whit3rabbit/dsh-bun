@@ -9,8 +9,8 @@
   en: 066f9812e4654a0e
   zh: 856d14e1884d4efe
 /tool-schema-catalog/tool-package-map:
-  en: 5fe0f2bd52ff2f11
-  zh: 51178ad48b2b91d3
+  en: bdad0dcaee870853
+  zh: bfe8d50053013c16
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -111,8 +111,11 @@
   en: f9510a0bd201a0d6
   zh: 51656d33ba4ad780
 /tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-tabs:
-  en: 29ce03efd6183158
-  zh: 9e55478a6413bd80
+  en: 95585fe926abf27c
+  zh: 86b050174c172589
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-wait-for:
+  en: 70359cc461ef0f20
+  zh: 32e8dae6103d4fad
 /tool-schema-catalog/deepseek-ai-dsh-experimental-browser-use-stagehand-native:
   en: 19e7df8d692b4375
   zh: 19e7df8d692b4375
