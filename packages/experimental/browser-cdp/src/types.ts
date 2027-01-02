@@ -56,6 +56,21 @@ export interface BrowserView {
   readonly written?: { readonly id: number; readonly path: string }
 }
 
+/** An element the user points at. The page controls every text in it. */
+export interface BrowserElementView {
+  /** Handle the browser tools take. */
+  readonly ref: string
+  readonly role: string
+  readonly name: string
+  readonly tag: string
+  /** Selector that matches only this element in its document, or empty when none is short enough. */
+  readonly selector: string
+  /** Address of the embedded document it is in. */
+  readonly frame?: string
+  /** Its visible part in CSS pixels of the page area. */
+  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+}
+
 /** What a viewer sends over the socket. Positions are CSS pixels of the page area. */
 export type BrowserViewerMessage =
   /** The last picture was drawn, so the next one may be sent. */

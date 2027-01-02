@@ -16,7 +16,7 @@ import { BrowserTitle } from '../src/client/BrowserTitle.tsx'
 import type { BrowserInjected } from '../src/client/face.ts'
 import { inject, mountBrowserUi } from '../src/client/mount.ts'
 import { SiteApproval } from '../src/client/SiteApproval.tsx'
-import type { BrowserView } from '../src/types.ts'
+import type { BrowserElementView, BrowserView } from '../src/types.ts'
 
 const REMOTE: TypertRemoteContribution = { package: '@deepseek-ai/dsh-client-ui-browser-cdp', descriptors: [] }
 const S1 = 's1' as SessionId
@@ -48,12 +48,16 @@ async function setup() {
     status: vi.fn(async () => ({ ok: true, value: { available: true, mode: 'auto', target: '/opt/chrome' } })),
     testEndpoint: vi.fn(async () => ({ ok: true, value: { ok: true, product: 'Chrome/136' } })),
     navigate: vi.fn(async (): Promise<RemoteResult<undefined>> => OK),
+    describeElement: vi.fn(async (): Promise<RemoteResult<BrowserElementView | null>> => ({ ok: true, value: null })),
     history: vi.fn(async () => OK), closeTab: vi.fn(async () => OK), resize: vi.fn(async () => OK),
   }
   Object.assign(new Remote(), { browserUi })
   ctx.provide('remote:browserUi', browserUi)
   ctx.provide('locale', new LocaleRuntime(ctx))
   ctx.locale.setLocale('en')
+  const input = { insertQuote: vi.fn(() => true), focus: vi.fn() }
+  const session = { get: vi.fn((_name: string): unknown => ({ input: { for: () => input } })) }
+  ctx.provide('sessions', { scope: () => session } as never)
   ctx.provide('uiSession', { pendingInteractions: { getSnapshot: () => new Map() } } as never)
   const tabs: { id: string; kind: string }[] = []
   const openResourceIn = vi.fn()
@@ -79,7 +83,10 @@ async function setup() {
     await writer.write(view)
     await settle()
   }
-  return { unmount, browserUi, register, tabs, openTabIn, openResourceIn, entry, face, push, dispose: async () => { await dispose?.() } }
+  return {
+    input, session, unmount, browserUi, register, tabs, openTabIn, openResourceIn, entry, face, push,
+    dispose: async () => { await dispose?.() },
+  }
 }
 
 const view = (...ids: string[]): BrowserView => ({
@@ -149,6 +156,25 @@ it('starts a tab for an address when none is shown, and reports the first failur
   await expect(face.go(undefined, 'https://example.com')).resolves.toEqual({ reason: 'BROWSER_UNAVAILABLE', message: 'none' })
   browserUi.navigate.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'broken', {}) })
   await expect(face.go('t2', 'https://example.com')).resolves.toEqual({ reason: 'gateway/internal', message: 'broken' })
+})
+
+it('describes an element, and adds it to the message box without sending', async () => {
+  const { face, browserUi, input, session } = await setup()
+  const element: BrowserElementView = {
+    ref: 'e3', role: 'button', name: 'Pay', tag: 'button', selector: '#pay', box: { x: 1, y: 2, width: 3, height: 4 },
+  }
+  await expect(face.describe('t1', { x: 5, y: 6 })).resolves.toBeUndefined()
+  expect(browserUi.describeElement).toHaveBeenCalledWith(S1, 't1', { x: 5, y: 6 })
+  browserUi.describeElement.mockResolvedValueOnce({ ok: true, value: element })
+  await expect(face.describe('t1', null)).resolves.toBe(element)
+  expect(face.quote(element, { id: 't1', url: 'http://localhost/' })).toBe(true)
+  expect(input.insertQuote).toHaveBeenCalledWith(expect.stringContaining('e3 in tab t1'), expect.objectContaining({ label: 'Pay', detail: '<button>' }))
+  expect(input.focus).toHaveBeenCalledOnce()
+  input.insertQuote.mockReturnValueOnce(false)
+  expect(face.quote(element, { id: 't1', url: '' })).toBe(false)
+  session.get.mockReturnValueOnce(undefined)
+  expect(face.quote(element, { id: 't1', url: '' })).toBe(false)
+  expect(input.focus).toHaveBeenCalledOnce()
 })
 
 it('evicts cached session face when the last subscriber leaves', async () => {

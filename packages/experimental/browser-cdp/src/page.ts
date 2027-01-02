@@ -5,6 +5,7 @@ import { BrowserError, pageTextError } from './error.ts'
 import { boundingBox, FRAME_ANSWER_MS, frameArea, intersect, listFrames, mainFrame, quadPoints, WORLD, type Box, type PageFrame, type Point } from './frames.ts'
 import { keyStrokes, modifierBits, type KeyModifier, type KeyStroke } from './keys.ts'
 import type { BrowserTabs, Tab, Viewport } from './tabs.ts'
+import type { BrowserElementView } from './types.ts'
 
 /** One element of a page as a caller sees it. */
 export interface PageElement {
@@ -656,6 +657,55 @@ export class PageActions {
     return table
   }
 
+  /**
+   * Find the element at a position, or the one with the keyboard focus, also inside frames.
+   * @param tab - open tab.
+   * @param at - position in the page area, or null for the focus.
+   * @param signal - cancellation.
+   * @returns the control around the position, or the innermost element; undefined when there is none or the page is changing.
+   */
+  async elementAt(tab: Tab, at: Point | null, signal?: AbortSignal): Promise<BrowserElementView | undefined> {
+    return await this.unlessGone(tab, async () => {
+      const frames = await this.visibleFrames(tab, signal)
+      for (let frame: PageFrame | undefined = frames[0]; frame !== undefined;) {
+        const ask = this.askFrame(frame, signal)
+        const point = at === null ? null : (await frameArea(this.tabs, tab, frame, signal)).toFrame(at)
+        const { result } = await ask('Runtime.evaluate', {
+          contextId: await this.world(frame, signal), expression: `(${ELEMENT_AT})(${JSON.stringify(point)})`,
+        }) as { result: { objectId?: string } }
+        const { objectId } = result
+        if (objectId === undefined) return undefined
+        try {
+          const { node } = await ask('DOM.describeNode', { objectId }) as { node: { backendNodeId: number } }
+          const outer: PageFrame = frame
+          const inner = frames.find(({ within }) => within?.frame === outer && within.owner === node.backendNodeId)
+          if (inner !== undefined) {
+            frame = inner
+            continue
+          }
+          const { nodes } = await ask('Accessibility.getPartialAXTree', { objectId, fetchRelatives: false }) as { nodes: AXNode[] }
+          const element = this.describe(tab, frame, { nodeId: '', ignored: false, ...nodes[0], backendDOMNodeId: node.backendNodeId }, 0)
+          const ref = element.ref ?? this.table(tab).assign(tab, frame, node.backendNodeId)
+          const boxes = await this.boxes(tab, ref, frame, node.backendNodeId, false, signal)
+          if (boxes.length === 0) return undefined
+          const corners = boxes.flatMap(box => [{ x: box.left, y: box.top }, { x: box.right, y: box.bottom }])
+          const { left, top, right, bottom } = boundingBox(corners)
+          const facts = await ask('Runtime.callFunctionOn', { objectId, functionDeclaration: IDENTIFY, returnByValue: true }) as {
+            result: { value: { tag: string; selector: string } }
+          }
+          return {
+            ref, role: PLAIN_ROLES.has(element.role) ? '' : element.role, name: element.name, ...facts.result.value,
+            ...element.frame === undefined ? {} : { frame: element.frame },
+            box: { x: left, y: top, width: right - left, height: bottom - top },
+          }
+        } finally {
+          ask('Runtime.releaseObject', { objectId }).catch(() => {})
+        }
+      }
+      return undefined
+    }, undefined, signal)
+  }
+
   /** The elements of every visible document that answers, the page itself first. */
   private async trees(tab: Tab, signal?: AbortSignal): Promise<Map<PageFrame, AXNode[]>> {
     const trees = await Promise.all((await this.visibleFrames(tab, signal)).map(async (frame) => {
@@ -837,6 +887,44 @@ const HIT_TEST = `function (points) {
   const names = ['id', 'role', 'aria-label', 'class'].flatMap(name => cover.hasAttribute(name) ? [name + '=' + JSON.stringify(cover.getAttribute(name).slice(0, 100))] : []);
   const text = (cover.innerText ?? '').replace(/\\s+/g, ' ').trim().slice(0, 200);
   return { reached, cover: '<' + [cover.localName, ...names].join(' ') + '>' + (text && ' ' + JSON.stringify(text)) };
+}`
+
+/** Returns the element at a point, or the focused one. A point on the picture of a button means the button. */
+const ELEMENT_AT = `point => {
+  const within = root => point ? root.elementFromPoint(point.x, point.y) : root.activeElement;
+  let hit = within(document);
+  for (let inner = hit?.shadowRoot && within(hit.shadowRoot); inner && inner !== hit; inner = hit.shadowRoot && within(hit.shadowRoot)) hit = inner;
+  if (!point) return hit === document.body || hit === document.documentElement ? null : hit;
+  const control = 'a[href], button, select, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=switch]';
+  return hit?.closest(control) ?? hit?.closest('svg') ?? hit;
+}`
+
+/** Returns the tag of \`this\` and the shortest selector of a few kinds that matches nothing else in its document. */
+const IDENTIFY = `function () {
+  const root = this.getRootNode();
+  const only = (selector, element) => {
+    try { const found = root.querySelectorAll(selector); return found.length === 1 && found[0] === element; } catch { return false; }
+  };
+  const own = element => {
+    const tag = CSS.escape(element.localName);
+    if (element.id && only('#' + CSS.escape(element.id), element)) return '#' + CSS.escape(element.id);
+    for (const name of ['data-testid', 'name', 'aria-label', 'href']) {
+      const value = element.getAttribute(name);
+      const selector = value && value.length <= 80 && tag + '[' + name + '="' + CSS.escape(value) + '"]';
+      if (selector && only(selector, element)) return selector;
+    }
+  };
+  let selector = own(this);
+  for (let element = this, path = ''; !selector && element; element = element.parentElement) {
+    const alike = [...(element.parentNode?.children ?? [])].filter(other => other.localName === element.localName);
+    const step = CSS.escape(element.localName) + (alike.length > 1 ? ':nth-of-type(' + (alike.indexOf(element) + 1) + ')' : '');
+    path = path ? step + ' > ' + path : step;
+    const start = element.parentElement && own(element.parentElement);
+    if (only(path, this)) selector = path;
+    else if (start && only(start + ' > ' + path, this)) selector = start + ' > ' + path;
+    if (path.length > 200) break;
+  }
+  return { tag: this.localName.slice(0, 60), selector: selector && selector.length <= 200 ? selector : '' };
 }`
 
 /** Returns whether text or an element can be seen, or null while the document is still arriving. */
