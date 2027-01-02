@@ -181,6 +181,7 @@
       "@deepseek-ai/dsh-ssh/protocol": ["./packages/ssh/ssh/src/protocol.ts"],
       "@deepseek-ai/dsh-ssh/schemas": ["./packages/ssh/ssh/src/schemas.ts"],
       "@deepseek-ai/dsh-subprocess-local/output": ["./packages/subprocess/subprocess-local/src/output.ts"],
+      "@deepseek-ai/dsh-subprocess-local/process-inspector": ["./packages/subprocess/subprocess-local/src/process-inspector.ts"],
       "@deepseek-ai/dsh-subprocess-local/runner": ["./packages/subprocess/subprocess-local/src/bin.ts"],
       "@deepseek-ai/dsh-permission-presets/types": ["./packages/interaction/permission-presets/src/types.ts"],
       "@deepseek-ai/dsh-permission-presets/client": ["./packages/interaction/permission-presets/src/client.ts"],
