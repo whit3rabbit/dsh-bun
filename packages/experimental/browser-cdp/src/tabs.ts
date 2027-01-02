@@ -56,11 +56,17 @@ export interface RefusedNavigation extends Refusal {
 /** Milestone a navigation waits for. */
 export type NavigationMilestone = 'commit' | 'DOMContentLoaded' | 'load'
 
+/** Site decisions the tabs need. */
+export type TabPolicy = Pick<SitePolicy, 'admitNavigation' | 'refuseSite'>
+
 /** Decides about a dialog. The signal ends when the dialog is gone or the call that caused it was canceled. */
 export type DialogAnswerer = (dialog: PageDialog, signal: AbortSignal) => Promise<DialogDecision>
 
 /** Questions one tab may cause during one call, or between two of them. A page could otherwise ask without end. */
 const MAX_DIALOG_QUESTIONS = 3
+
+/** Embedded documents with a process of their own that are followed per tab. */
+const MAX_FRAME_SESSIONS = 30
 
 /** Longest console text or URL kept; pages control both. */
 const MAX_ENTRY_TEXT = 2_000
@@ -91,6 +97,8 @@ export class Tab {
   openDialog: { readonly settled: Promise<void>; readonly end: () => void } | undefined
   /** Questions this tab caused since the last call began. */
   dialogQuestions = 0
+  /** Embedded documents that run in a process of their own, by the session that answers for them. */
+  readonly frameSessions = new Map<string, FrameSession>()
   /** Milestones the current main document reached. */
   readonly milestones = new Set<string>()
   /** Chromium's id of the current document load. */
@@ -164,7 +172,7 @@ export class BrowserTabs {
 
   private constructor(
     private readonly connection: CdpConnection,
-    private readonly policy: Pick<SitePolicy, 'admitNavigation'>,
+    private readonly policy: TabPolicy,
     private readonly limits: TabLimits,
     private readonly viewport: Viewport,
     private readonly contextId: string | undefined,
@@ -181,7 +189,7 @@ export class BrowserTabs {
    */
   static async open(
     connection: CdpConnection,
-    policy: Pick<SitePolicy, 'admitNavigation'>,
+    policy: TabPolicy,
     limits: TabLimits,
     viewport: Viewport,
     contextId?: string,
@@ -418,6 +426,49 @@ export class BrowserTabs {
   }
 
   /**
+   * Send a command to an embedded document with a process of its own, or to the page itself.
+   * @param sessionId - session of a tab or of one of its frames.
+   * @param method - protocol method.
+   * @param params - its parameters.
+   * @param signal - cancellation.
+   * @param timeoutMs - deadline instead of the default.
+   * @returns the result.
+   */
+  sendTo(
+    sessionId: string,
+    method: string,
+    params: Record<string, unknown> = {},
+    signal?: AbortSignal,
+    timeoutMs?: number,
+  ): Promise<Record<string, unknown>> {
+    return this.connection.send(method, params, { sessionId, signal, timeoutMs })
+  }
+
+  /**
+   * Tell whether an embedded document belongs to a site that no approval can open.
+   * @param address - address of the document.
+   * @returns true for a site the user blocked, the harness itself, and other sites while only local ones are allowed.
+   */
+  refusesSite(address: string): boolean {
+    const url = siteUrl(address)
+    return url !== undefined && this.policy.refuseSite(url) !== undefined
+  }
+
+  /**
+   * Check that the user allowed the site of an embedded document, before something of the user goes there.
+   * @param tab - tab that shows it.
+   * @param address - address of the document.
+   * @throws {BrowserError} the refusal. The site of the tab itself is never refused here.
+   */
+  assertSiteAllowed(tab: Tab, address: string): void {
+    const url = siteUrl(address)
+    const page = siteUrl(tab.url)
+    if (url === undefined || url.origin === page?.origin) return
+    const refusal = this.policy.admitNavigation(url, page !== undefined && !isLoopbackHost(page.hostname.replace(/^\[|\]$/gu, '')))
+    if (refusal !== undefined) throw new BrowserError(refusal.message, refusal.code)
+  }
+
+  /**
    * Observe protocol events of a tab.
    * @param tab - open tab.
    * @param listener - receives each event.
@@ -578,6 +629,8 @@ export class BrowserTabs {
     this.tabs.delete(tab.id)
     this.attached.delete(tab.targetId)
     tab.openDialog?.end()
+    for (const { stop } of tab.frameSessions.values()) stop()
+    tab.frameSessions.clear()
     this.changed()
   }
 
@@ -653,6 +706,7 @@ export class BrowserTabs {
         // Background tabs otherwise stop drawing and report themselves as hidden.
         run('Emulation.setFocusEmulationEnabled', { enabled: true }),
         run('Emulation.setDeviceMetricsOverride', { ...this.viewport, deviceScaleFactor: 1, mobile: false }),
+        this.followFrames(sessionId),
         run('Runtime.runIfWaitingForDebugger'),
       ])
       waiter.resolve(tab)
@@ -672,8 +726,38 @@ export class BrowserTabs {
     }
   }
 
+  /** Attach to embedded documents with a process of their own. They do not wait: the address proxy judges what they load. */
+  private async followFrames(sessionId: string): Promise<void> {
+    await this.connection.send('Target.setAutoAttach', {
+      autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: 'iframe' }],
+    }, { sessionId })
+  }
+
+  /** Chromium reports a frame to the session of the process that embeds it. */
+  private frameEvent(tab: Tab, parentSession: string, method: string, params: Record<string, unknown>): void {
+    const sessionId = String(params.sessionId)
+    if (method === 'Target.attachedToTarget') {
+      if (!this.has(tab) || tab.frameSessions.size >= MAX_FRAME_SESSIONS) {
+        this.connection.send('Target.detachFromTarget', { sessionId }, { sessionId: parentSession }).catch(() => {})
+        return
+      }
+      const { targetInfo } = params as { targetInfo: { parentFrameId?: string } }
+      const stop = this.connection.on(sessionId, (name, details) => { this.frameEvent(tab, sessionId, name, details) })
+      tab.frameSessions.set(sessionId, { sessionId, parentFrameId: targetInfo.parentFrameId, stop })
+      // The frame can be gone already.
+      this.followFrames(sessionId).catch(() => {})
+    } else if (method === 'Target.detachedFromTarget') {
+      tab.frameSessions.get(sessionId)?.stop()
+      tab.frameSessions.delete(sessionId)
+    }
+  }
+
   private pageEvent(tab: Tab, method: string, params: Record<string, unknown>): void {
     switch (method) {
+      case 'Target.attachedToTarget':
+      case 'Target.detachedFromTarget':
+        this.frameEvent(tab, tab.sessionId, method, params)
+        return
       case 'Fetch.requestPaused':
         this.gate(tab, params as PausedRequest)
         return
@@ -870,6 +954,19 @@ export class BrowserTabs {
   private log(tab: Tab, level: string, text: string): void {
     pushBounded(tab.console, { level, text: text.slice(0, MAX_ENTRY_TEXT), at: Date.now() }, this.limits.maxConsoleEntries)
   }
+}
+
+/** Session of an embedded document with a process of its own. */
+interface FrameSession {
+  readonly sessionId: string
+  readonly parentFrameId: string | undefined
+  readonly stop: () => void
+}
+
+/** The site an address belongs to, also when a page made the address itself. */
+function siteUrl(address: string): URL | undefined {
+  const text = address.replace(/^blob:/u, '')
+  return /^https?:/u.test(text) && URL.canParse(text) ? new URL(text) : undefined
 }
 
 type DialogOpening = { type: string; message: string; url: string; defaultPrompt?: string }

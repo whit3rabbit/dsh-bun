@@ -221,7 +221,7 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
   register(defineTool({
     name: 'browser_read_page',
     description: 'Read a page as a list of elements with refs such as [e12] for other browser tools. '
-      + 'Refs stay valid until the tab opens another page. Embedded frames are not included.',
+      + 'Refs stay valid until the page or the embedded frame they are in opens another document.',
     parameters: {
       tabId: TAB_ID,
       filter: { type: 'string', enum: ['interactive', 'all'], description: 'Only controls and links, or also text and structure. Default interactive.' },
@@ -256,7 +256,7 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
       return await onTab(exec, args.tabId, async ({ page }, tab, signal) => {
         const elements = await page.find(tab, { query: args.query, by: args.by ?? 'text', limit }, signal)
         if (elements.length === 0) return { summary: 'No element matches.' }
-        return { summary: `Matches: ${elements.length}${elements.length === limit ? ' (limit reached)' : ''}.`, page: cap(elements.map(entry => elementLine({ ...entry, depth: 0 })).join('\n')) }
+        return { summary: `Matches: ${elements.length}${elements.length === limit ? ' (limit reached)' : ''}.`, page: cap(elements.map(foundLine).join('\n')) }
       })
     },
   }))
@@ -409,7 +409,7 @@ export function registerBrowserTools(ctx: Context, options: BrowserToolOptions):
 
   register(defineTool({
     name: 'browser_javascript',
-    description: 'Run JavaScript in a page and get the value of the last expression as JSON. `await` works at the top level.',
+    description: 'Run JavaScript in a page and get the value of the last expression as JSON. `await` works at the top level. It runs in the page itself, not in its embedded frames.',
     parameters: { tabId: TAB_ID, code: { type: 'string', required: true }, timeoutMs: { type: 'integer', description: 'Default 10000, at most 30000.' } },
     output: OUTPUT,
     presentCall: args => ({ card: 'generic', title: 'Run JavaScript in browser page', kind: 'execute', rawInput: args.code }),
@@ -578,6 +578,11 @@ function tabLine(tab: TabInfo): string {
 
 function elementLine({ ref, role, name, state, depth }: PageElement): string {
   return `${'  '.repeat(Math.min(depth, 20))}${[role, ...name === '' ? [] : [JSON.stringify(name)], ...ref === undefined ? [] : [`[${ref}]`], ...state].join(' ')}`
+}
+
+/** A match stands alone, so it names the frame it is in. */
+function foundLine(entry: PageElement): string {
+  return elementLine({ ...entry, depth: 0, state: entry.frame === undefined ? entry.state : [...entry.state, `in frame ${entry.frame}`] })
 }
 
 /** Read files of the Session's working directory. Links are followed first, so one that leads out of it is refused. */

@@ -818,7 +818,7 @@ Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimen
 
 ### `browser_javascript`
 
-Run JavaScript in a page and get the value of the last expression as JSON. `await` works at the top level.
+Run JavaScript in a page and get the value of the last expression as JSON. `await` works at the top level. It runs in the page itself, not in its embedded frames.
 
 ```json
 {
@@ -919,7 +919,7 @@ Source: [`packages/experimental/browser-cdp/src/tools.ts`](../packages/experimen
 
 ### `browser_read_page`
 
-Read a page as a list of elements with refs such as [e12] for other browser tools. Refs stay valid until the tab opens another page. Embedded frames are not included.
+Read a page as a list of elements with refs such as [e12] for other browser tools. Refs stay valid until the page or the embedded frame they are in opens another document.
 
 ```json
 {

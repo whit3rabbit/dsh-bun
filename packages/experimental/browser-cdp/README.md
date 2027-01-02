@@ -65,6 +65,12 @@ Before `browser_computer` presses on an element named by its ref, it checks that
 
 `browser_wait_for` waits until text or an element is visible, or is gone, for at most 30 seconds. It fails when the time is over, which also ends a batch. It waits through navigations.
 
+### Embedded frames
+
+The element list, searches, page text, waits, clicks, and form input include embedded frames, also those of other sites and nested ones. The list shows a frame as a `frame` line with its address, and its elements below it. A ref ends when its own frame opens another document.
+
+Up to 30 visible frames of a page are read. Frames that nobody can see, that do not answer within 3 seconds, or whose site the user blocked are left out. `browser_javascript` runs only in the page itself. `browser_file_upload` into a frame of another site needs access to that site, because the files go there.
+
 ### Dialogs of a page
 
 A page can open a dialog and wait for the answer. A `confirm` or `prompt` is shown to the user, with the site and the page's text. This includes dialogs that the user causes in the sidebar. The page and the running call wait, and their deadlines do not pass. Text the user types for a `prompt` goes to the page and is not added to the result, but the agent can see whatever the page does with it.
@@ -128,6 +134,7 @@ The second command needs an installed browser and skips its tests without one.
 | [`src/policy.ts`](src/policy.ts) | Every decision about a site or address |
 | [`src/address-proxy.ts`](src/address-proxy.ts) | Loopback proxy that all browser connections pass through |
 | [`src/tabs.ts`](src/tabs.ts), [`src/page.ts`](src/page.ts) | Tabs, navigation, reading, and input |
+| [`src/frames.ts`](src/frames.ts) | Embedded documents and where they are in the page area |
 | [`src/access.ts`](src/access.ts) | The question to the user and saved answers |
 | [`src/dialogs.ts`](src/dialogs.ts) | The question about a page's dialog |
 | [`src/uploads.ts`](src/uploads.ts), [`src/written-pages.ts`](src/written-pages.ts) | Private copies of uploaded files, and notices of written pages |
@@ -197,7 +204,8 @@ Append-only; results follow the reusable prefix.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Frames are not read** — the element list and page text leave out embedded frames. Screenshots and coordinates include them.
+- **A frame that loads is not waited for** — after an action, only a navigation of the page itself gets time to finish. Use `browser_wait_for` for content of a frame.
+- **Console and requests of some frames are missing** — `browser_console` and `browser_network` leave out frames that Chromium runs in a process of their own, which are usually those of other sites.
 - **An outbound proxy resolves names** — when the harness uses an HTTP proxy, that proxy resolves public names, so the harness cannot check the address they lead to. A name that only that proxy can resolve counts as public, unless it has no dot or ends like a private name, such as `.lan` or `.internal`.
 - **Chromium's own requests** — the browser makes a few requests of its own to Google. The address proxy refuses them, without looking up their names, until a public site is approved.
 - **Public addresses stay open for the Session** — removing a site from `allowedOrigins` stops new navigation to it, but its open pages can still load from public addresses. Add the site to `blockedOrigins`, or close the Session.

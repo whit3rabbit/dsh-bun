@@ -822,7 +822,7 @@ dsh-web-app bundle 以禁用行挂载本包；Web Session controller 负责激�
 
 ### `browser_javascript`
 
-在页面中运行 JavaScript，并以 JSON 返回最后一个表达式的值。顶层可以使用 `await`。
+在页面中运行 JavaScript，并以 JSON 返回最后一个表达式的值。顶层可以使用 `await`。它在页面本身中运行，不在嵌入的框架中运行。
 
 ```json
 {
@@ -923,7 +923,7 @@ dsh-web-app bundle 以禁用行挂载本包；Web Session controller 负责激�
 
 ### `browser_read_page`
 
-把页面读取为元素列表，其中 [e12] 之类的 ref 可用于其他浏览器工具。标签页打开其他页面之前，ref 一直有效。不包含嵌入的框架。
+把页面读取为元素列表，其中 [e12] 之类的 ref 可用于其他浏览器工具。在所属的页面或嵌入框架打开其他文档之前，ref 一直有效。
 
 ```json
 {

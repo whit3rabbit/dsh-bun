@@ -65,6 +65,12 @@ kind: "package-reference"
 
 `browser_wait_for` 等待文本或元素变为可见或消失，最长 30 秒。超时即失败，批次也会随之结束。等待期间页面可以跳转。
 
+### 嵌入的框架
+
+元素列表、搜索、页面文本、等待、点击和表单输入都包含嵌入的框架，也包括其他网站的框架和嵌套的框架。列表以带有地址的 `frame` 行显示框架，其元素位于该行之下。框架自身打开另一个文档后，其中的 ref 随即失效。
+
+每个页面最多读取 30 个可见的框架。无人能看到的框架、3 秒内没有响应的框架，以及用户已屏蔽其网站的框架都不包含在内。`browser_javascript` 只在页面本身中运行。使用 `browser_file_upload` 向其他网站的框架提供文件时，需要先获准访问该网站，因为文件会交给它。
+
 ### 页面的对话框
 
 页面可以打开对话框并等待回答。`confirm` 和 `prompt` 会显示给用户，并附上网站和页面给出的文本；用户在侧边栏中操作时引发的对话框也是如此。在此期间，页面和正在运行的调用都会等待，它们的期限不会流逝。用户为 `prompt` 输入的文本会交给页面，不会写入结果，但智能体可以看到页面对它的任何处理。
@@ -128,6 +134,7 @@ bunx vitest run --config vitest.e2e.config.ts packages/experimental/browser-cdp
 | [`src/policy.ts`](src/policy.ts) | 关于网站或地址的所有决定 |
 | [`src/address-proxy.ts`](src/address-proxy.ts) | 所有浏览器连接都要经过的本机代理 |
 | [`src/tabs.ts`](src/tabs.ts)、[`src/page.ts`](src/page.ts) | 标签页、导航、读取和输入 |
+| [`src/frames.ts`](src/frames.ts) | 嵌入的文档及其在页面区域中的位置 |
 | [`src/access.ts`](src/access.ts) | 向用户提出的问题和保存的回答 |
 | [`src/dialogs.ts`](src/dialogs.ts) | 关于页面对话框的问题 |
 | [`src/uploads.ts`](src/uploads.ts)、[`src/written-pages.ts`](src/written-pages.ts) | 上传文件的私有副本，以及已写入页面的通知 |
@@ -197,7 +204,8 @@ The browser_* tools control a built-in browser that starts empty, with no sign-i
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **不读取框架** — 元素列表和页面文本不包含嵌入的框架。截图和坐标包含它们。
+- **不等待框架加载** — 执行操作后，只有页面本身的导航会获得完成的时间。请使用 `browser_wait_for` 等待框架中的内容。
+- **缺少部分框架的控制台消息和请求** — `browser_console` 和 `browser_network` 不包含 Chromium 在单独进程中运行的框架，这通常是其他网站的框架。
 - **由出站代理解析名称** — harness 使用 HTTP 代理时，由该代理解析公共名称，因此 harness 无法检查它们指向的地址。只有该代理才能解析的名称视为公共名称，除非名称不含点号，或以 `.lan`、`.internal` 等私有名称后缀结尾。
 - **Chromium 自身的请求** — 浏览器会自行向 Google 发出少量请求。在批准公共网站之前，地址代理会拒绝它们，并且不解析其名称。
 - **公共地址在会话内保持开放** — 从 `allowedOrigins` 中移除网站会阻止再次导航到它，但它已打开的页面仍可从公共地址加载内容。请将该网站加入 `blockedOrigins`，或关闭会话。
