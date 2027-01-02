@@ -574,7 +574,22 @@ describe('job_output', () => {
     // A model-supplied timeout far above the cap is clamped: this returns
     // promptly (≤ the 20ms cap), not after ten minutes.
     const result = await call(ctx, 'job_output', { job_id: startedId(ctx, 'bash-1'), wait: true, timeout_ms: 600_000 })
-    expect(text(result)).toBe('(no new output)\n[status: running]')
+    expect(text(result)).toBe('(no new output)\n[status: running, wait timed out after 20ms (capped from 600000ms)]')
+    expect(ctx.jobs.list()[0]?.status).toBe('running')
+  })
+
+  it('names a timeout within the cap, and says nothing of it without a wait', async () => {
+    const { ctx } = await setup({ waitTimeoutMs: 10, maxWaitTimeoutMs: 20 })
+    const p = producer()
+    ctx.jobs.start(p.spec)
+    const id = startedId(ctx, 'bash-1')
+
+    expect(text(await call(ctx, 'job_output', { job_id: id, wait: true }))).toBe('(no new output)\n[status: running, wait timed out after 10ms]')
+    expect(text(await call(ctx, 'job_output', { job_id: id, wait: true, timeout_ms: 20 }))).toBe('(no new output)\n[status: running, wait timed out after 20ms]')
+    // The cause belongs to one result, not to the job.
+    expect(text(await call(ctx, 'job_output', { job_id: id }))).toBe('(no new output)\n[status: running]')
+    p.settle({ status: 'completed' })
+    expect(text(await call(ctx, 'job_output', { job_id: id, wait: true }))).toBe('(no new output)\n[status: completed]')
   })
 
   it('rejects an empty or unknown job id as an errored result', async () => {
@@ -1150,7 +1165,7 @@ describe('completion notices', () => {
     ctx.jobs.start(p.spec)
 
     const patient = call(ctx, 'job_output', { job_id: startedId(ctx, 'bash-1'), wait: true, timeout_ms: 1000 }, owner)
-    expect(text(await call(ctx, 'job_output', { job_id: startedId(ctx, 'bash-1'), wait: true, timeout_ms: 10 }, owner))).toBe('(no new output)\n[status: running]')
+    expect(text(await call(ctx, 'job_output', { job_id: startedId(ctx, 'bash-1'), wait: true, timeout_ms: 10 }, owner))).toBe('(no new output)\n[status: running, wait timed out after 10ms]')
     p.settle({ status: 'completed' })
     expect(text(await patient)).toBe('(no new output)\n[status: completed]')
     await tick()
@@ -1164,7 +1179,7 @@ describe('completion notices', () => {
     const p = producer({ owner: owner.id })
     ctx.jobs.start(p.spec)
 
-    expect(text(await call(ctx, 'job_output', { job_id: startedId(ctx, 'bash-1'), wait: true }, owner))).toBe('(no new output)\n[status: running]')
+    expect(text(await call(ctx, 'job_output', { job_id: startedId(ctx, 'bash-1'), wait: true }, owner))).toBe('(no new output)\n[status: running, wait timed out after 10ms]')
     p.settle({ status: 'completed' })
     await tick()
     expect(inject).toHaveBeenCalledTimes(1)

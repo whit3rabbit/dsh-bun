@@ -460,6 +460,7 @@ export function apply(ctx: Context, config: Config): void {
       // reason from the caller's signals.
       let endReleasedRead: (() => void) | undefined
       let releasedBy: string | undefined
+      let timedOut: string | undefined
       try {
         if (args.wait === true) {
           const input = new AbortController()
@@ -487,7 +488,11 @@ export function apply(ctx: Context, config: Config): void {
           })
           try {
             checkInput()
-            await jobs.wait(id, Math.min(args.timeout_ms ?? waitDefault, waitCap), agent?.id, AbortSignal.any([exec.signal, input.signal]))
+            const requested = args.timeout_ms ?? waitDefault
+            const limit = Math.min(requested, waitCap)
+            await jobs.wait(id, limit, agent?.id, AbortSignal.any([exec.signal, input.signal]))
+            // Used below only for a job that still runs: a wait that settled did not time out.
+            timedOut = `wait timed out after ${limit}ms${limit < requested ? ` (capped from ${requested}ms)` : ''}`
           } catch (error) {
             // The registry reports every abort as a cancellation. A wait this
             // tool released with its own input controller ends the same way,
@@ -517,8 +522,9 @@ export function apply(ctx: Context, config: Config): void {
         }
         // The result, not the schema, explains an interruption: the model sees
         // why a running job came back early beside its unchanged progress line.
-        if (releasedBy !== undefined && (body.job.status === 'running' || body.job.status === 'stopping')) {
-          body.job.detail = body.job.detail === undefined ? releasedBy : `${body.job.detail}; ${releasedBy}`
+        const cause = releasedBy ?? timedOut
+        if (cause !== undefined && (body.job.status === 'running' || body.job.status === 'stopping')) {
+          body.job.detail = body.job.detail === undefined ? cause : `${body.job.detail}; ${cause}`
         }
         return body
       } finally {
