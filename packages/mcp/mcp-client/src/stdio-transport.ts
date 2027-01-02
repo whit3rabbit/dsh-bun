@@ -5,20 +5,30 @@
  * @module
  */
 
+import { ChildProcess } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import {
   createProcessInspector, type ProcessIdentity, type ProcessInspector,
 } from '@deepseek-ai/dsh-subprocess-local/process-inspector'
 
-/** How long descendants may exit by themselves after stdin closes; the SDK signals its own child after the same time. */
-const STDIN_GRACE_MS = 2_000
+/**
+ * How long descendants may exit by themselves after stdin closes. The SDK signals its own child after 2000 ms, and a
+ * wrapper that exits then takes the link to a server it started in the meantime with it.
+ */
+const STDIN_GRACE_MS = 1_800
 /** How long signalled descendants may take before SIGKILL. */
 const TERM_GRACE_MS = 1_000
 const POLL_MS = 100
 
 /** The SDK's reaper for the temporary process of protocol negotiation; its type declaration marks it private. */
 const sdkDispose: unknown = Reflect.get(StdioClientTransport.prototype, '_dispose')
+
+/** Whether the spawned process exited. The SDK reports its PID until the pipes close, and another process can have that PID by then. */
+function hasExited(transport: StdioClientTransport): boolean {
+  const child: unknown = Reflect.get(transport, '_process')
+  return child instanceof ChildProcess && (child.exitCode !== null || child.signalCode !== null)
+}
 
 /** Processes below one server, observed before it closes: once their parent exits, nothing links them to it. */
 class ServerDescendants {
@@ -30,22 +40,26 @@ class ServerDescendants {
 
   /**
    * Observe the descendants of a running server.
-   * @param pid - the spawned process; null when it is not running.
-   * @returns the observed descendants, or undefined when there are none or the process table cannot be read.
+   * @param transport - the transport that spawned the server.
+   * @returns the observed descendants, or undefined when the server is not running or the process table cannot be read.
    */
-  static observe(pid: number | null): ServerDescendants | undefined {
-    if (pid === null) return undefined
+  static observe(transport: StdioClientTransport): ServerDescendants | undefined {
+    const { pid } = transport
+    if (pid === null || hasExited(transport)) return undefined
     try {
       const inspector = createProcessInspector()
       const tree = inspector.snapshot().tree(pid)
       const root = tree.find(member => member.pid === pid)
       const members = tree.filter(member => member.pid !== pid)
-      return root === undefined || members.length === 0 ? undefined : new ServerDescendants(inspector, root, members)
+      return root === undefined ? undefined : new ServerDescendants(inspector, root, members)
     } catch {
       // Without a process table, closing falls back to the SDK's own child.
       return undefined
     }
   }
+
+  /** Whether the server had started no process when it was observed. */
+  get empty(): boolean { return this.members.length === 0 }
 
   /** End every descendant that still runs: SIGTERM, then SIGKILL after {@link TERM_GRACE_MS}. */
   async end(): Promise<void> {
@@ -69,7 +83,6 @@ class ServerDescendants {
 
   /** Keep the members that still run, and add what they or the server started since the last observation. */
   private refresh(): void {
-    if (this.members.length === 0) return
     const snapshot = this.inspector.snapshot()
     const running = new Map<number, ProcessIdentity>()
     for (const parent of [...this.members, this.root]) {
@@ -92,11 +105,12 @@ class ServerDescendants {
 /** The SDK's stdio transport, extended to the whole process tree of the server. */
 export class McpStdioTransport extends StdioClientTransport {
   override async close(): Promise<void> {
-    const descendants = ServerDescendants.observe(this.pid)
+    const descendants = ServerDescendants.observe(this)
     const closing = super.close()
     if (descendants !== undefined) {
-      await Promise.race([closing, delay(STDIN_GRACE_MS, undefined, { ref: false })])
-      await descendants.end()
+      const closed = await Promise.race([closing.then(() => true), delay(STDIN_GRACE_MS, false, { ref: false })])
+      // A wrapper can start its server while it closes, so without descendants look again, unless everything ended.
+      if (!closed || !descendants.empty) await descendants.end()
     }
     await closing
   }
@@ -107,7 +121,7 @@ Object.defineProperty(McpStdioTransport.prototype, '_dispose', {
   configurable: true,
   writable: true,
   async value(this: McpStdioTransport): Promise<void> {
-    const descendants = ServerDescendants.observe(this.pid)
-    await Promise.all([typeof sdkDispose === 'function' ? Reflect.apply(sdkDispose, this, []) : this.close(), descendants?.end()])
+    const descendants = ServerDescendants.observe(this)
+    await Promise.all([typeof sdkDispose === 'function' ? Reflect.apply(sdkDispose, this, []) : this.close(), descendants?.empty === false ? descendants.end() : undefined])
   },
 })
