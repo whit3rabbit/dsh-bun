@@ -24,10 +24,11 @@ function sessionError(status: number, message: string): Response {
 /**
  * Start a stateless MCP endpoint whose ping tool can echo request credentials in tool errors or authorization failures.
  * With `sessions`, `initialize` issues an `Mcp-Session-Id`, and any other request is rejected with 400 when it
- * carries no id and with 404 when the fixture no longer knows its id.
+ * carries no id and with 404 when the fixture no longer knows its id. `expiryAnswer` replaces that 404 with HTTP 200
+ * and a JSON-RPC error of this text. `port` lets a second fixture take the place of a closed one.
  */
 export async function startHttpMcpFixture(
-  options: { rejectToolCalls?: boolean; authorizationFailure?: boolean; sessions?: boolean } = {},
+  options: { rejectToolCalls?: boolean; authorizationFailure?: boolean; sessions?: boolean; expiryAnswer?: string; port?: number } = {},
 ): Promise<HttpMcpFixture> {
   const calls: string[] = []
   const authorization: Array<string | undefined> = []
@@ -69,7 +70,11 @@ export async function startHttpMcpFixture(
       if (options.sessions) {
         const id = request.headers.get('mcp-session-id')
         if (id === null) return sessionError(400, 'Bad Request: Server not initialized')
-        if (!sessions.has(id)) return sessionError(404, 'Session not found')
+        if (!sessions.has(id)) {
+          if (options.expiryAnswer === undefined) return sessionError(404, 'Session not found')
+          const requestId = body !== null && typeof body === 'object' && 'id' in body ? body.id : null
+          return Response.json({ jsonrpc: '2.0', error: { code: -32_001, message: options.expiryAnswer }, id: requestId })
+        }
       }
       return handler.fetch(request, context)
     },
@@ -85,7 +90,7 @@ export async function startHttpMcpFixture(
     })
   })
   const listening: PromiseWithResolvers<void> = Promise.withResolvers()
-  server.listen(0, '127.0.0.1', listening.resolve)
+  server.listen(options.port ?? 0, '127.0.0.1', listening.resolve)
   await listening.promise
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('HTTP MCP fixture has no TCP address')

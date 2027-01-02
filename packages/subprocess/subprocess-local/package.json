@@ -31,6 +31,11 @@
       "types": "./lib/types/output.d.ts",
       "default": "./lib/output.js"
     },
+    "./process-inspector": {
+      "bun": "./src/process-inspector.ts",
+      "types": "./lib/types/process-inspector.d.ts",
+      "default": "./lib/process-inspector.js"
+    },
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
@@ -39,6 +44,8 @@
     "lib/runner.js",
     "lib/runner-*.js",
     "lib/output.js",
+    "lib/process-inspector.js",
+    "lib/process-inspector-*.js",
     "scripts/ensure-spawn-helper.mjs",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",

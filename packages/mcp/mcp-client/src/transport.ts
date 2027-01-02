@@ -7,9 +7,9 @@
  */
 
 import type { AuthProvider, FetchLike, Transport } from '@modelcontextprotocol/client'
-import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
+import { McpStdioTransport } from './stdio-transport.ts'
 import type { Config } from './index.ts'
 
 /**
@@ -33,7 +33,7 @@ function buildChildEnv(extra: Record<string, string>): Record<string, string> {
 export function createTransport(config: Config, fetch?: FetchLike, authProvider?: AuthProvider): Transport {
   switch (config.transport) {
     case 'stdio':
-      return new StdioClientTransport({
+      return new McpStdioTransport({
         command: config.command,
         args: config.args,
         env: buildChildEnv(config.env),

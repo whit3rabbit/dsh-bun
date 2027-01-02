@@ -6,6 +6,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { specTypeSchemas, type Client, type ImageContent, type JsonSchemaType, type Tool } from '@modelcontextprotocol/client'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv'
@@ -17,7 +18,7 @@ import type { ToolDefinition, ToolExecution, ToolExecutionResult } from '@deepse
 import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { JsonSchemaNode } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { describeError, McpLocalError, mcpRequestError, McpToolError } from './diagnostic.ts'
+import { describeError, McpLocalError, mcpRequestError, McpToolError, serverUnreachable } from './diagnostic.ts'
 import type { McpToolRegistrar } from './status.ts'
 import type { McpToolLoader } from './tool-loading.ts'
 
@@ -40,6 +41,8 @@ export interface ToolBridgeOptions {
   registrar: McpToolRegistrar
   /** Supervised connection: lets a call the server refused for its session be sent once more after the reconnect. */
   recovery?: McpCallRecovery
+  /** Wait before a call that could not reach the server is sent once more; omitted, it is not sent again. */
+  unreachableRetryMs?: number
 }
 
 /**
@@ -67,6 +70,13 @@ export class McpSessionRefused extends McpToolError {
     readonly replacement: Promise<ReadonlyMap<string, McpToolSend> | undefined>,
   ) {
     super(SESSION_EXPIRED_NOT_RUN, 'MCP_SERVER_UNAVAILABLE')
+  }
+}
+
+/** No connection to the server could be made, so the request did not run (`MCP_SERVER_UNAVAILABLE`). */
+class McpServerUnreachable extends McpToolError {
+  constructor(failure: Error) {
+    super(failure.message, 'MCP_SERVER_UNAVAILABLE', failure.cause === undefined ? undefined : { cause: failure.cause })
   }
 }
 
@@ -236,7 +246,10 @@ export async function syncTools(
         // and generation closure are reported as their own reasons instead.
         execution.signal.throwIfAborted()
         opts.signal.throwIfAborted()
-        throw opts.recovery?.refusal(error) ?? mcpRequestError(error, `tool "${tool.name}"`, opts.redact)
+        const refused = opts.recovery?.refusal(error)
+        if (refused !== undefined) throw refused
+        const failure = mcpRequestError(error, `tool "${tool.name}"`, opts.redact)
+        throw serverUnreachable(error) ? new McpServerUnreachable(failure) : failure
       }
       if (result.isError !== true) {
         const failure = outputCheck === undefined ? undefined : outputCheck.check(result.structuredContent)
@@ -256,7 +269,7 @@ export async function syncTools(
       taskRequired: tool.execution?.taskSupport === 'required',
       call: async (args, execution) => {
         try {
-          return await send(args, execution)
+          return await sendReaching(send, args, execution, opts.unreachableRetryMs)
         } catch (error) {
           if (!(error instanceof McpSessionRefused)) throw error
           return await sendAgain(tool.name, error, args, execution, opts.toolCallTimeoutMs)
@@ -290,6 +303,27 @@ export async function syncTools(
   }
   opts.recovery?.publish(sends)
   return disposers
+}
+
+/**
+ * Send a call, and once more after `retryMs` when the server could not be reached, as while it restarts. Both attempts
+ * use the same connection: a server without sessions needs no new one, and one that lost the session says so.
+ * @param send - the tool's attempt function.
+ * @param args - the call's arguments.
+ * @param execution - the call's ToolRuntime invocation; its cancellation ends the wait.
+ * @param retryMs - the wait, or undefined for one attempt only.
+ * @returns the raw MCP result. Rejects with the last attempt's failure.
+ */
+async function sendReaching(
+  send: McpToolSend, args: Record<string, unknown>, execution: ToolExecution, retryMs: number | undefined,
+): Promise<unknown> {
+  try {
+    return await send(args, execution)
+  } catch (error) {
+    if (retryMs === undefined || !(error instanceof McpServerUnreachable)) throw error
+    await delay(retryMs, undefined, { signal: execution.signal }).catch(() => { execution.signal.throwIfAborted() })
+    return await send(args, execution)
+  }
 }
 
 /**
