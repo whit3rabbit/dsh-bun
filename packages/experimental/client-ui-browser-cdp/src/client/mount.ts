@@ -19,6 +19,7 @@ import { BrowserOpener, type BrowserOpenerInjected } from './BrowserOpener.tsx'
 import { BrowserPanel } from './BrowserPanel.tsx'
 import { BrowserSettings } from './BrowserSettings.tsx'
 import { BrowserTitle } from './BrowserTitle.tsx'
+import { elementQuote, elementSummary } from './element-quote.ts'
 import type { BrowserFailure, BrowserInjected } from './face.ts'
 import { de, en, es, fr, ja, pt, ru, zh } from './locales.ts'
 import { pageAddress } from './page-connection.ts'
@@ -27,7 +28,7 @@ import { selectSiteApproval, SiteApproval } from './SiteApproval.tsx'
 import { createBrowserSource } from './source.ts'
 
 /** Services required before the Remote contribution mounts. */
-export const inject = ['remote', 'slots', 'locale', 'uiSession', 'sidebarRight', 'sidebarRightTabs', 'configForms']
+export const inject = ['remote', 'slots', 'locale', 'sessions', 'uiSession', 'sidebarRight', 'sidebarRightTabs', 'configForms']
 
 const NS = 'browserPanel'
 const KIND = 'agent-browser'
@@ -98,6 +99,19 @@ function registerPanel(ctx: Context): void {
       redetect: async () => {
         const result = await remote.status(true)
         return result.ok ? result.value : undefined
+      },
+      describe: async (tabId, at) => {
+        const result = await remote.describeElement(sessionId, tabId, at)
+        return result.ok ? result.value ?? undefined : undefined
+      },
+      quote: (element, tab) => {
+        const scope = ctx.sessions.scope(sessionId)
+        const conversation = scope?.get('conversation')
+        if (scope === undefined || conversation === undefined) return false
+        const input = conversation.input.for(scope)
+        if (!input.insertQuote(elementQuote(element, tab), elementSummary(element, tab))) return false
+        input.focus()
+        return true
       },
       pageAddress: tabId => pageAddress(sessionId, tabId),
     }

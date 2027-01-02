@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The provider gives each live Agent its own fresh Chromium browser and fourteen `browser_*` tools to navigate, read, click, type, upload files, and take screenshots. A site policy decides which addresses pages may open and connect to. It uses a browser that is already installed and downloads nothing. The user can watch and operate the same tabs in the sidebar. The first call that needs a browser starts one.
+The provider gives each live Agent its own fresh Chromium browser and fifteen `browser_*` tools to navigate, read, click, type, upload files, and take screenshots. A site policy decides which addresses pages may open and connect to. It uses a browser that is already installed and downloads nothing. The user can watch and operate the same tabs in the sidebar. The first call that needs a browser starts one.
 
 ## Table of Contents
 
@@ -58,6 +58,24 @@ Set `cdpEndpoint` to the debugging address of a Chromium browser on this compute
 **WebRTC in such a browser can send UDP past the address rules.** Add `--webrtc-ip-handling-policy=disable_non_proxied_udp` to its command line to prevent that. A browser the provider starts itself has this flag.
 
 Such a browser may also load `https://` first when the agent opens an `http://` address. The agent then has to ask for the `https://` site as well. Add `--disable-features=HttpsUpgrades,HttpsFirstBalancedMode` to prevent that.
+
+### Clicks and waiting
+
+Before `browser_computer` presses on an element named by its ref, it checks that the element would receive the press. A press on the element's own label counts. When something else is on top, such as a cookie banner, it tries other points of the element and waits a moment. It then fails with `ELEMENT_COVERED`, describes what is on top, and presses nothing. Coordinates are used as given.
+
+`browser_wait_for` waits until text or an element is visible, or is gone, for at most 30 seconds. It fails when the time is over, which also ends a batch. It waits through navigations.
+
+### Embedded frames
+
+The element list, searches, page text, waits, clicks, and form input include embedded frames, also those of other sites and nested ones. The list shows a frame as a `frame` line with its address, and its elements below it. A ref ends when its own frame opens another document.
+
+Up to 30 visible frames of a page are read. Frames that nobody can see, that do not answer within 3 seconds, or whose site the user blocked are left out. `browser_javascript` runs only in the page itself. `browser_file_upload` into a frame of another site needs access to that site, because the files go there.
+
+### Dialogs of a page
+
+A page can open a dialog and wait for the answer. A `confirm` or `prompt` is shown to the user, with the site and the page's text. This includes dialogs that the user causes in the sidebar. The page and the running call wait, and their deadlines do not pass. Text the user types for a `prompt` goes to the page and is not added to the result, but the agent can see whatever the page does with it.
+
+A dialog is dismissed when nobody can answer, when the user does not answer in time, when the call is canceled, or when the tab closes. After three questions from one tab during a call, further dialogs are dismissed without a question. An `alert` closes by itself, and a page that asks whether to leave it is left.
 
 ### Forms and dragging
 
@@ -116,7 +134,9 @@ The second command needs an installed browser and skips its tests without one.
 | [`src/policy.ts`](src/policy.ts) | Every decision about a site or address |
 | [`src/address-proxy.ts`](src/address-proxy.ts) | Loopback proxy that all browser connections pass through |
 | [`src/tabs.ts`](src/tabs.ts), [`src/page.ts`](src/page.ts) | Tabs, navigation, reading, and input |
+| [`src/frames.ts`](src/frames.ts) | Embedded documents and where they are in the page area |
 | [`src/access.ts`](src/access.ts) | The question to the user and saved answers |
+| [`src/dialogs.ts`](src/dialogs.ts) | The question about a page's dialog |
 | [`src/uploads.ts`](src/uploads.ts), [`src/written-pages.ts`](src/written-pages.ts) | Private copies of uploaded files, and notices of written pages |
 | [`src/tools.ts`](src/tools.ts) | Tool schemas and results |
 
@@ -170,11 +190,11 @@ Prefix-stable while the provider stays mounted; mounting or removing it changes 
 
 #### What the model sees
 
-The [`browser_` tools](../../../docs/tool-catalog.md#deepseek-aidsh-browser-cdp) and their results. Text a page controls follows a notice that it is untrusted data. Screenshots are image attachments and need a model that accepts images. A result also reports dialogs the browser dismissed and moves to another site that were refused.
+The [`browser_` tools](../../../docs/tool-catalog.md#deepseek-aidsh-browser-cdp) and their results. Text a page controls follows a notice that it is untrusted data, and stands between two markers with the same id. The id is a digest of that text, so a page cannot write the closing marker itself. Screenshots are image attachments and need a model that accepts images. A result also reports dialogs of the page, with who answered or dismissed them, and moves to another site that were refused.
 
 #### Token effect
 
-Fourteen fixed schemas, plus results of at most `maxOutputChars` characters each (30,000 by default) that stay in history until compaction.
+Fifteen fixed schemas, plus results of at most `maxOutputChars` characters each (30,000 by default) that stay in history until compaction.
 
 #### KV Cache effect
 
@@ -184,7 +204,8 @@ Append-only; results follow the reusable prefix.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Frames are not read** — the element list and page text leave out embedded frames. Screenshots and coordinates include them.
+- **A frame that loads is not waited for** — after an action, only a navigation of the page itself gets time to finish. Use `browser_wait_for` for content of a frame.
+- **Console and requests of some frames are missing** — `browser_console` and `browser_network` leave out frames that Chromium runs in a process of their own, which are usually those of other sites.
 - **An outbound proxy resolves names** — when the harness uses an HTTP proxy, that proxy resolves public names, so the harness cannot check the address they lead to. A name that only that proxy can resolve counts as public, unless it has no dot or ends like a private name, such as `.lan` or `.internal`.
 - **Chromium's own requests** — the browser makes a few requests of its own to Google. The address proxy refuses them, without looking up their names, until a public site is approved.
 - **Public addresses stay open for the Session** — removing a site from `allowedOrigins` stops new navigation to it, but its open pages can still load from public addresses. Add the site to `blockedOrigins`, or close the Session.

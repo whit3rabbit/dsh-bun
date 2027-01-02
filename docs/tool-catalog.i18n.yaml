@@ -9,8 +9,8 @@
   en: 066f9812e4654a0e
   zh: 856d14e1884d4efe
 /tool-schema-catalog/tool-package-map:
-  en: 5fe0f2bd52ff2f11
-  zh: 51178ad48b2b91d3
+  en: bdad0dcaee870853
+  zh: bfe8d50053013c16
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -93,8 +93,8 @@
   en: 34b7736b602a25a6
   zh: 37e6de667437b13c
 /tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-javascript:
-  en: d0b459c5dcd15b95
-  zh: 6a55a9f9144cc453
+  en: 5c4abe38656a1a82
+  zh: 18d79cdb5d36119e
 /tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-navigate:
   en: f5e7f60a49e7852e
   zh: 9828ce310fe58558
@@ -102,8 +102,8 @@
   en: e310420187d0c6d1
   zh: f6d5b9a5b53a4bc0
 /tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-read-page:
-  en: e5466499ec5b3265
-  zh: c2a9e7d4a6ecea20
+  en: 950ec9325a5f79da
+  zh: 91bf1dc3731bb7ab
 /tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-request-access:
   en: dfe3c895236dc076
   zh: 30d67069fc6140f7
@@ -111,8 +111,11 @@
   en: f9510a0bd201a0d6
   zh: 51656d33ba4ad780
 /tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-tabs:
-  en: 29ce03efd6183158
-  zh: 9e55478a6413bd80
+  en: 95585fe926abf27c
+  zh: 86b050174c172589
+/tool-schema-catalog/deepseek-ai-dsh-browser-cdp/browser-wait-for:
+  en: 70359cc461ef0f20
+  zh: 32e8dae6103d4fad
 /tool-schema-catalog/deepseek-ai-dsh-experimental-browser-use-stagehand-native:
   en: 19e7df8d692b4375
   zh: 19e7df8d692b4375

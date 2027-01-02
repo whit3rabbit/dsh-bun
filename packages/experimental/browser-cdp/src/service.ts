@@ -7,7 +7,7 @@ import { BrowserError } from './error.ts'
 import { parseSiteUrl } from './policy.ts'
 import type { BrowserSessions, AgentBrowser } from './sessions.ts'
 import type { Tab, Viewport } from './tabs.ts'
-import type { BrowserStatus, BrowserView, EndpointTestResult } from './types.ts'
+import type { BrowserElementView, BrowserStatus, BrowserView, EndpointTestResult } from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -162,6 +162,21 @@ export class BuiltInBrowser {
   async resize(sessionId: SessionId, tabId: string, size: Viewport, signal: AbortSignal): Promise<void> {
     const { browser: { page }, tab } = this.tab(sessionId, tabId)
     await page.resize(tab, size, signal)
+  }
+
+  /**
+   * Describe the element a person points at. The page is only read.
+   * @param sessionId - Session that owns the browser.
+   * @param tabId - open tab.
+   * @param at - position in CSS pixels of the page area, or null for the element that has the keyboard focus.
+   * @param signal - cancellation.
+   * @returns the element, or null when there is none or the page is changing.
+   */
+  async describeElement(
+    sessionId: SessionId, tabId: string, at: { readonly x: number; readonly y: number } | null, signal: AbortSignal,
+  ): Promise<BrowserElementView | null> {
+    const { browser: { page }, tab } = this.tab(sessionId, tabId)
+    return await page.elementAt(tab, at, signal) ?? null
   }
 
   private tab(sessionId: SessionId, tabId: string): { browser: AgentBrowser; tab: Tab } {

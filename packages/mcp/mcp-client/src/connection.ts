@@ -47,6 +47,9 @@ export const RECONNECT_DEFAULTS: Required<ReconnectConfig> = Object.freeze({
   maxAttempts: 10,
 })
 
+/** How long a tool call waits for the server to say whether its session is alive. */
+const SESSION_CHECK_MS = 5_000
+
 /** Default UTF-8 byte limit for attributed server instructions. */
 export const DEFAULT_MAX_INSTRUCTION_BYTES = 32_768
 
@@ -167,6 +170,8 @@ export function startConnection(
      * and open until `reconnectTimer` closes it.
      */
     expired?: McpSessionRefused['replacement']
+    /** The ping that asks the server about this generation's session, shared by every request that needs its answer. */
+    sessionCheck?: Promise<void> | undefined
   }
   let current: Generation | undefined
   let bindingValue: { config?: Config; grantId?: string } | undefined
@@ -335,11 +340,24 @@ export function startConnection(
    * Classify the rejection of one request sent on `record`.
    * @returns the failure to report when the server refused that request for its session; undefined otherwise.
    */
-  function refusal(record: Generation, error: unknown): McpSessionRefused | undefined {
+  async function refusal(record: Generation, error: unknown): Promise<McpSessionRefused | undefined> {
     // A JSON-RPC error reaches only its own request. HTTP rejections also reach `client.onerror`, which ran before.
-    if (record.wire.client.transport?.sessionId !== undefined && sessionExpiredAnswer(error)) expire(record)
+    if (record.wire.client.transport?.sessionId !== undefined && sessionExpiredAnswer(error)) await checkSession(record)
     else if (!sessionRejected(error)) return undefined
     return record.expired === undefined ? undefined : new McpSessionRefused(record.expired)
+  }
+
+  /**
+   * Expire a generation when the server also refuses a ping for its session. A tool reports an expired session of its
+   * own, such as a login, in the same words: that call ran, so sending it again would run it twice.
+   */
+  function checkSession(record: Generation): Promise<void> {
+    if (!isCurrent(record) || record.expired !== undefined) return Promise.resolve()
+    return record.sessionCheck ??= record.wire.run(signal => record.wire.client.ping({
+      signal, timeout: Math.min(config.toolCallTimeoutMs, SESSION_CHECK_MS),
+    })).then(() => undefined, (error: unknown) => {
+      if (sessionRejected(error) || sessionExpiredAnswer(error)) expire(record)
+    }).finally(() => { record.sessionCheck = undefined })
   }
 
   /** Schedule the reconnect that replaces a generation whose session the server no longer knows. */
@@ -429,8 +447,7 @@ export function startConnection(
           return
         }
         if (eventStreamRefused(error)) {
-          // A ping the server rejects for its session reports through this handler; any other outcome changes nothing.
-          void record.wire.run(signal => client.ping({ signal, timeout: config.toolCallTimeoutMs })).catch(() => undefined)
+          void checkSession(record)
           return
         }
       }
@@ -551,7 +568,7 @@ export function startConnection(
           })
         } catch (error) {
           exec.signal.throwIfAborted()
-          throw refusal(record, error)
+          throw await refusal(record, error)
             ?? mcpRequestError(error, request.method, binding.redacting ? text => binding.redact(text) : undefined)
         }
       },

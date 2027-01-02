@@ -26,6 +26,27 @@ export interface CdpSendOptions {
   timeoutMs?: number | undefined
 }
 
+/** A deadline that does not run while its session is held. */
+class PausableTimer {
+  private handle: NodeJS.Timeout | undefined
+  private startedAt = 0
+
+  constructor(private left: number, private readonly expire: () => void) {}
+
+  start(): void {
+    if (this.handle !== undefined) return
+    this.startedAt = Date.now()
+    this.handle = setTimeout(this.expire, this.left)
+  }
+
+  stop(): void {
+    if (this.handle === undefined) return
+    clearTimeout(this.handle)
+    this.handle = undefined
+    this.left = Math.max(0, this.left - (Date.now() - this.startedAt))
+  }
+}
+
 interface PendingCommand {
   settle: (outcome: { result: Record<string, unknown> } | { error: Error }) => void
 }
@@ -112,6 +133,8 @@ export class CdpConnection {
   private open = true
   private readonly pending = new Map<number, PendingCommand>()
   private readonly listeners = new Map<string | undefined, Set<CdpListener>>()
+  private readonly timers = new Map<string | undefined, Set<PausableTimer>>()
+  private readonly holds = new Map<string | undefined, number>()
   private readonly closing = Promise.withResolvers<void>()
   /** Resolves when the browser is gone; never rejects. */
   readonly closed: Promise<void> = this.closing.promise
@@ -139,7 +162,7 @@ export class CdpConnection {
       if (!this.open) throw disconnectedError()
       const id = ++this.nextId
       const settle: PendingCommand['settle'] = (outcome) => {
-        clearTimeout(timer)
+        stopTimer()
         signal?.removeEventListener('abort', aborted)
         this.pending.delete(id)
         if ('error' in outcome) reject(outcome.error)
@@ -149,13 +172,59 @@ export class CdpConnection {
         const reason: unknown = signal?.reason
         settle({ error: reason instanceof Error ? reason : new DOMException('browser operation canceled', 'AbortError') })
       }
-      const timer = setTimeout(() => {
+      const stopTimer = this.timer(sessionId, timeoutMs, () => {
         settle({ error: new BrowserError(`The browser did not answer ${method} within ${timeoutMs} ms`, 'CDP_TIMEOUT') })
-      }, timeoutMs)
+      })
       signal?.addEventListener('abort', aborted, { once: true })
       this.pending.set(id, { settle })
       this.transport.send(JSON.stringify({ id, method, params, ...sessionId === undefined ? {} : { sessionId } }))
     })
+  }
+
+  /**
+   * Run a callback after a delay that does not pass while the session is held.
+   * @param sessionId - attached session, or undefined for the browser itself.
+   * @param delayMs - time until the callback.
+   * @param expire - called once.
+   * @returns cancels the callback.
+   */
+  timer(sessionId: string | undefined, delayMs: number, expire: () => void): () => void {
+    let timers = this.timers.get(sessionId)
+    if (timers === undefined) this.timers.set(sessionId, timers = new Set())
+    const cancel = (): void => {
+      timer.stop()
+      timers.delete(timer)
+      if (timers.size === 0 && this.timers.get(sessionId) === timers) this.timers.delete(sessionId)
+    }
+    const timer = new PausableTimer(delayMs, () => {
+      cancel()
+      expire()
+    })
+    timers.add(timer)
+    if (!this.holds.has(sessionId)) timer.start()
+    return cancel
+  }
+
+  /**
+   * Stop the deadlines of a session, because a person decides how long its page stays blocked.
+   * @param sessionId - attached session.
+   * @returns lets them run on; further calls do nothing.
+   */
+  hold(sessionId: string): () => void {
+    this.holds.set(sessionId, (this.holds.get(sessionId) ?? 0) + 1)
+    for (const timer of this.timers.get(sessionId) ?? []) timer.stop()
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      const left = (this.holds.get(sessionId) ?? 1) - 1
+      if (left > 0) {
+        this.holds.set(sessionId, left)
+        return
+      }
+      this.holds.delete(sessionId)
+      for (const timer of this.timers.get(sessionId) ?? []) timer.start()
+    }
   }
 
   /**

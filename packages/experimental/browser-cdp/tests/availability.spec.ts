@@ -20,7 +20,7 @@ it('offers the tools only while a browser can be started', async () => {
   changed('localOnly')
   expect(ctx.tools.getAll()).toEqual([])
   changed('executablePath')
-  await expect.poll(() => ctx.tools.getAll().length).toBe(14)
+  await expect.poll(() => ctx.tools.getAll().length).toBe(15)
   expect(await guidance()).toBe(true)
 
   installed.mockRejectedValue(new Error('removed'))
@@ -38,5 +38,5 @@ it.each([{ executablePath: '/no-browser' }, { cdpEndpoint: 'http://127.0.0.1:9' 
   vi.mocked(findBrowser).mockRejectedValue(new Error('not usable'))
   const { ctx } = await mountTools()
   await ctx.use(Provider, config)
-  expect(ctx.tools.getAll()).toHaveLength(14)
+  expect(ctx.tools.getAll()).toHaveLength(15)
 })

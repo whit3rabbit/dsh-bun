@@ -70,7 +70,8 @@ export async function browser({ settings, ownPort, open = false, maxTabs = 5, on
     () => ({ localOnly: false, allowLoopbackWithoutPrompt: true, allowedOrigins: [], blockedOrigins: [], ...settings }),
     () => ({ ports: ownPort === undefined ? [] : [ownPort], hosts: [] }),
   )
-  const effective = open ? { checkName: () => undefined, checkAddress: () => undefined, admitNavigation: () => undefined } : policy
+  const permit = () => undefined
+  const effective = open ? { checkName: permit, checkAddress: permit, admitNavigation: permit, refuseSite: permit } : policy
   const refused: RefusedRequest[] = []
   const proxy = await startAddressProxy({
     policy: effective, onRefused: (entry) => { refused.push(entry) }, connectTimeoutMs: 3_000,

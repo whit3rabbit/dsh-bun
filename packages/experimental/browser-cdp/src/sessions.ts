@@ -12,6 +12,7 @@ import { attachBrowser, probeBrowserEndpoint } from './attach.ts'
 import { startAddressProxy, type AddressResolver } from './address-proxy.ts'
 import type { ResolvedConfig } from './config.ts'
 import { findBrowser, isExecutableFile } from './executable.ts'
+import { askAboutDialog } from './dialogs.ts'
 import { BrowserError } from './error.ts'
 import { launchBrowser, type OwnedBrowser } from './launch.ts'
 import { Screencast, type Viewer } from './live-view.ts'
@@ -366,6 +367,9 @@ export class BrowserSessions {
       try {
         const viewport = { width: config.viewportWidth, height: config.viewportHeight }
         const tabs = await BrowserTabs.open(browser.connection, policy, config, viewport, browser.contextId)
+        tabs.answerDialogs((dialog, ended) => askAboutDialog(this.ctx, {
+          agent, dialog, timeoutMs: config.approvalTimeoutMs, signal: ended,
+        }))
         signal.throwIfAborted()
         engine.signal.addEventListener('abort', outdated, { once: true })
         value = { tabs, page: new PageActions(tabs), images: new WeakMap<Tab, ShownImage>(), uploads }

@@ -1,6 +1,7 @@
 /** Tabs of one browser: lifecycle, navigation gate, and what each page logged and requested. @module */
 
 import type { CdpConnection } from './cdp.ts'
+import type { DialogDecision, PageDialog } from './dialogs.ts'
 import { BrowserError } from './error.ts'
 import { isLoopbackHost, parseSiteUrl, type Refusal, type SitePolicy } from './policy.ts'
 import type { BrowserTabView } from './types.ts'
@@ -55,6 +56,18 @@ export interface RefusedNavigation extends Refusal {
 /** Milestone a navigation waits for. */
 export type NavigationMilestone = 'commit' | 'DOMContentLoaded' | 'load'
 
+/** Site decisions the tabs need. */
+export type TabPolicy = Pick<SitePolicy, 'admitNavigation' | 'refuseSite'>
+
+/** Decides about a dialog. The signal ends when the dialog is gone or the call that caused it was canceled. */
+export type DialogAnswerer = (dialog: PageDialog, signal: AbortSignal) => Promise<DialogDecision>
+
+/** Questions one tab may cause during one call, or between two of them. A page could otherwise ask without end. */
+const MAX_DIALOG_QUESTIONS = 3
+
+/** Embedded documents with a process of their own that are followed per tab. */
+const MAX_FRAME_SESSIONS = 30
+
 /** Longest console text or URL kept; pages control both. */
 const MAX_ENTRY_TEXT = 2_000
 
@@ -78,8 +91,14 @@ export class Tab {
   readonly console: ConsoleEntry[] = []
   /** Requests, oldest first. */
   readonly network: NetworkEntry[] = []
-  /** Text of dialogs the page opened. The browser dismisses them, because nothing else could close them. */
+  /** Dialogs the page opened and what became of them, and blocked downloads, until they are reported. */
   readonly dialogs: string[] = []
+  /** The dialog the user is asked about. It blocks the page. */
+  openDialog: { readonly settled: Promise<void>; readonly end: () => void } | undefined
+  /** Questions this tab caused since the last call began. */
+  dialogQuestions = 0
+  /** Embedded documents that run in a process of their own, by the session that answers for them. */
+  readonly frameSessions = new Map<string, FrameSession>()
   /** Milestones the current main document reached. */
   readonly milestones = new Set<string>()
   /** Chromium's id of the current document load. */
@@ -139,6 +158,9 @@ export class BrowserTabs {
   private readonly listeners = new Set<() => void>()
   private nextId = 0
   private lastUsed = ''
+  private answerer: DialogAnswerer | undefined
+  /** Cancellation of the call that uses the browser now. */
+  private operation: AbortSignal | undefined
   /** Pages being prepared, which count toward the limit before they are listed. */
   private readonly preparing = new Set<string>()
   /** Chromium's first page. It stays open and unlisted, because closing the last page can end the browser. */
@@ -150,7 +172,7 @@ export class BrowserTabs {
 
   private constructor(
     private readonly connection: CdpConnection,
-    private readonly policy: Pick<SitePolicy, 'admitNavigation'>,
+    private readonly policy: TabPolicy,
     private readonly limits: TabLimits,
     private readonly viewport: Viewport,
     private readonly contextId: string | undefined,
@@ -167,7 +189,7 @@ export class BrowserTabs {
    */
   static async open(
     connection: CdpConnection,
-    policy: Pick<SitePolicy, 'admitNavigation'>,
+    policy: TabPolicy,
     limits: TabLimits,
     viewport: Viewport,
     contextId?: string,
@@ -198,6 +220,41 @@ export class BrowserTabs {
   onChange(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
+  }
+
+  /**
+   * Choose who decides about `confirm` and `prompt` dialogs. Without one they are dismissed.
+   * @param answerer - asked once for each dialog.
+   */
+  answerDialogs(answerer: DialogAnswerer): void {
+    this.answerer = answerer
+  }
+
+  /**
+   * Tie dialogs to the call that uses the browser from now on, so that canceling it dismisses them.
+   * @param signal - cancellation of the call.
+   * @returns ends the tie.
+   */
+  begin(signal: AbortSignal): () => void {
+    this.operation = signal
+    this.allowDialogQuestions()
+    return () => { if (this.operation === signal) this.operation = undefined }
+  }
+
+  /** Let every tab cause questions again, because somebody used the browser. */
+  allowDialogQuestions(): void {
+    for (const tab of this.tabs.values()) tab.dialogQuestions = 0
+  }
+
+  /**
+   * Run a callback after a delay that does not pass while the user decides about a dialog of the tab.
+   * @param tab - open tab.
+   * @param delayMs - time until the callback.
+   * @param expire - called once.
+   * @returns cancels the callback.
+   */
+  timer(tab: Tab, delayMs: number, expire: () => void): () => void {
+    return this.connection.timer(tab.sessionId, delayMs, expire)
   }
 
   /**
@@ -369,6 +426,49 @@ export class BrowserTabs {
   }
 
   /**
+   * Send a command to an embedded document with a process of its own, or to the page itself.
+   * @param sessionId - session of a tab or of one of its frames.
+   * @param method - protocol method.
+   * @param params - its parameters.
+   * @param signal - cancellation.
+   * @param timeoutMs - deadline instead of the default.
+   * @returns the result.
+   */
+  sendTo(
+    sessionId: string,
+    method: string,
+    params: Record<string, unknown> = {},
+    signal?: AbortSignal,
+    timeoutMs?: number,
+  ): Promise<Record<string, unknown>> {
+    return this.connection.send(method, params, { sessionId, signal, timeoutMs })
+  }
+
+  /**
+   * Tell whether an embedded document belongs to a site that no approval can open.
+   * @param address - address of the document.
+   * @returns true for a site the user blocked, the harness itself, and other sites while only local ones are allowed.
+   */
+  refusesSite(address: string): boolean {
+    const url = siteUrl(address)
+    return url !== undefined && this.policy.refuseSite(url) !== undefined
+  }
+
+  /**
+   * Check that the user allowed the site of an embedded document, before something of the user goes there.
+   * @param tab - tab that shows it.
+   * @param address - address of the document.
+   * @throws {BrowserError} the refusal. The site of the tab itself is never refused here.
+   */
+  assertSiteAllowed(tab: Tab, address: string): void {
+    const url = siteUrl(address)
+    const page = siteUrl(tab.url)
+    if (url === undefined || url.origin === page?.origin) return
+    const refusal = this.policy.admitNavigation(url, page !== undefined && !isLoopbackHost(page.hostname.replace(/^\[|\]$/gu, '')))
+    if (refusal !== undefined) throw new BrowserError(refusal.message, refusal.code)
+  }
+
+  /**
    * Observe protocol events of a tab.
    * @param tab - open tab.
    * @param listener - receives each event.
@@ -446,6 +546,7 @@ export class BrowserTabs {
     tab.refused = undefined
     tab.downloadBlocked = undefined
     tab.mainFailed = undefined
+    tab.dialogQuestions = 0
     tab.callerUrl = withoutFragment(destination)
     const generation = tab.generation
     const reached = Promise.withResolvers<void>()
@@ -456,7 +557,7 @@ export class BrowserTabs {
       if (arrived || stopped) reached.resolve()
     }
     const off = this.onChange(check)
-    const timer = setTimeout(() => { reached.resolve() }, timeoutMs)
+    const stopTimer = this.timer(tab, timeoutMs, () => { reached.resolve() })
     const aborted = (): void => { reached.resolve() }
     signal?.addEventListener('abort', aborted, { once: true })
     try {
@@ -478,7 +579,7 @@ export class BrowserTabs {
       await this.refreshTitles()
     } finally {
       off()
-      clearTimeout(timer)
+      stopTimer()
       signal?.removeEventListener('abort', aborted)
       tab.callerUrl = undefined
     }
@@ -527,6 +628,9 @@ export class BrowserTabs {
     if (this.tabs.get(tab.id) !== tab) return
     this.tabs.delete(tab.id)
     this.attached.delete(tab.targetId)
+    tab.openDialog?.end()
+    for (const { stop } of tab.frameSessions.values()) stop()
+    tab.frameSessions.clear()
     this.changed()
   }
 
@@ -602,6 +706,7 @@ export class BrowserTabs {
         // Background tabs otherwise stop drawing and report themselves as hidden.
         run('Emulation.setFocusEmulationEnabled', { enabled: true }),
         run('Emulation.setDeviceMetricsOverride', { ...this.viewport, deviceScaleFactor: 1, mobile: false }),
+        this.followFrames(sessionId),
         run('Runtime.runIfWaitingForDebugger'),
       ])
       waiter.resolve(tab)
@@ -621,8 +726,38 @@ export class BrowserTabs {
     }
   }
 
+  /** Attach to embedded documents with a process of their own. They do not wait: the address proxy judges what they load. */
+  private async followFrames(sessionId: string): Promise<void> {
+    await this.connection.send('Target.setAutoAttach', {
+      autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: 'iframe' }],
+    }, { sessionId })
+  }
+
+  /** Chromium reports a frame to the session of the process that embeds it. */
+  private frameEvent(tab: Tab, parentSession: string, method: string, params: Record<string, unknown>): void {
+    const sessionId = String(params.sessionId)
+    if (method === 'Target.attachedToTarget') {
+      if (!this.has(tab) || tab.frameSessions.size >= MAX_FRAME_SESSIONS) {
+        this.connection.send('Target.detachFromTarget', { sessionId }, { sessionId: parentSession }).catch(() => {})
+        return
+      }
+      const { targetInfo } = params as { targetInfo: { parentFrameId?: string } }
+      const stop = this.connection.on(sessionId, (name, details) => { this.frameEvent(tab, sessionId, name, details) })
+      tab.frameSessions.set(sessionId, { sessionId, parentFrameId: targetInfo.parentFrameId, stop })
+      // The frame can be gone already.
+      this.followFrames(sessionId).catch(() => {})
+    } else if (method === 'Target.detachedFromTarget') {
+      tab.frameSessions.get(sessionId)?.stop()
+      tab.frameSessions.delete(sessionId)
+    }
+  }
+
   private pageEvent(tab: Tab, method: string, params: Record<string, unknown>): void {
     switch (method) {
+      case 'Target.attachedToTarget':
+      case 'Target.detachedFromTarget':
+        this.frameEvent(tab, tab.sessionId, method, params)
+        return
       case 'Fetch.requestPaused':
         this.gate(tab, params as PausedRequest)
         return
@@ -661,9 +796,10 @@ export class BrowserTabs {
         tab.loading = method === 'Page.frameStartedLoading'
         break
       case 'Page.javascriptDialogOpening':
-        pushBounded(tab.dialogs, `${String(params.type)}: ${String(params.message)}`.slice(0, MAX_ENTRY_TEXT), 20)
-        // Staying on the page is what a refused dialog means, except when the caller wants to leave it.
-        this.send(tab, 'Page.handleJavaScriptDialog', { accept: params.type === 'beforeunload' }).catch(() => {})
+        void this.dialog(tab, params as DialogOpening)
+        return
+      case 'Page.javascriptDialogClosed':
+        tab.openDialog?.end()
         return
       case 'Runtime.consoleAPICalled': {
         const { type, args } = params as { type: string; args: { value?: unknown; description?: string }[] }
@@ -721,6 +857,44 @@ export class BrowserTabs {
         return
     }
     this.changed()
+  }
+
+  /** Answer a dialog, which blocks its page until then. */
+  private async dialog(tab: Tab, { type, message, url, defaultPrompt = '' }: DialogOpening): Promise<void> {
+    const settled = Promise.withResolvers<void>()
+    let decision: DialogDecision
+    if (this.answerer === undefined || (type !== 'confirm' && type !== 'prompt')) {
+      // Staying on the page is what a refused dialog means, except when the caller wants to leave it.
+      const accept = type === 'beforeunload'
+      decision = { accept, outcome: `${accept ? 'accepted' : 'dismissed'} automatically` }
+    } else if (tab.dialogQuestions++ >= MAX_DIALOG_QUESTIONS) {
+      decision = { accept: false, outcome: `dismissed, because the user was already asked about ${MAX_DIALOG_QUESTIONS} dialogs` }
+    } else {
+      const origin = URL.canParse(url) ? new URL(url).origin : tab.url
+      decision = await this.ask(tab, this.answerer, { type, message, suggested: defaultPrompt, origin }, settled.promise)
+    }
+    pushBounded(tab.dialogs, `Dialog, ${decision.outcome}: ${`${type}: ${message}`.slice(0, MAX_ENTRY_TEXT)}`, 20)
+    // Before the answer, because the page can open its next dialog right after it.
+    tab.openDialog = undefined
+    settled.resolve()
+    const { accept, text } = decision
+    await this.send(tab, 'Page.handleJavaScriptDialog', { accept, ...text === undefined ? {} : { promptText: text } }).catch(() => {})
+  }
+
+  private async ask(tab: Tab, answerer: DialogAnswerer, dialog: PageDialog, settled: Promise<void>): Promise<DialogDecision> {
+    const ended = new AbortController()
+    const end = (): void => { ended.abort(new DOMException('the dialog is gone', 'AbortError')) }
+    tab.openDialog = { settled, end }
+    const release = this.connection.hold(tab.sessionId)
+    void this.connection.closed.then(end)
+    try {
+      const { operation } = this
+      return await answerer(dialog, operation === undefined ? ended.signal : AbortSignal.any([ended.signal, operation]))
+    } catch (_failed: unknown) {
+      return { accept: false, outcome: 'dismissed, because the user could not be asked' }
+    } finally {
+      release()
+    }
   }
 
   /** Judge every request for a main document, whoever started it: the caller, a link, a script, or a redirect. */
@@ -781,6 +955,21 @@ export class BrowserTabs {
     pushBounded(tab.console, { level, text: text.slice(0, MAX_ENTRY_TEXT), at: Date.now() }, this.limits.maxConsoleEntries)
   }
 }
+
+/** Session of an embedded document with a process of its own. */
+interface FrameSession {
+  readonly sessionId: string
+  readonly parentFrameId: string | undefined
+  readonly stop: () => void
+}
+
+/** The site an address belongs to, also when a page made the address itself. */
+function siteUrl(address: string): URL | undefined {
+  const text = address.replace(/^blob:/u, '')
+  return /^https?:/u.test(text) && URL.canParse(text) ? new URL(text) : undefined
+}
+
+type DialogOpening = { type: string; message: string; url: string; defaultPrompt?: string }
 
 type PausedRequest = {
   requestId: string
