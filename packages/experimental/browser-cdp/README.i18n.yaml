@@ -26,6 +26,9 @@
 /deepseek-ai-dsh-browser-cdp/use-this-package/clicks-and-waiting:
   en: 20023defa3c5876e
   zh: 901eb5ad017674c9
+/deepseek-ai-dsh-browser-cdp/use-this-package/embedded-frames:
+  en: 77f43d9c51f82a1f
+  zh: 630b84454cfa12ec
 /deepseek-ai-dsh-browser-cdp/use-this-package/dialogs-of-a-page:
   en: 2819d18d83553830
   zh: 62c7015deed82eef
@@ -42,8 +45,8 @@
   en: 45bc0a4f44bbb384
   zh: 0aff1ff8b529af04
 /deepseek-ai-dsh-browser-cdp/understand-the-implementation:
-  en: 20f224bd07a61ba6
-  zh: 39c6a9e066bbb77a
+  en: 2d2dfced0b2aff20
+  zh: 98dec56b62a4ed4c
 /deepseek-ai-dsh-browser-cdp/further-exploration:
   en: c75c76e4f2b582cb
   zh: 09e6d86b70967e72
@@ -78,8 +81,8 @@
   en: 1b5b1c57439c3188
   zh: 319b8e5ee2cbf1b2
 /deepseek-ai-dsh-browser-cdp/known-limitations-and-deferred-work:
-  en: 27c899a2222156fe
-  zh: 225b8133091ae31b
+  en: d56bd980065a9be6
+  zh: 474e8448ed511872
 /deepseek-ai-dsh-browser-cdp/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

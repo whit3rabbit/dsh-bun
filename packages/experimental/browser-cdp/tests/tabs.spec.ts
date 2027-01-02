@@ -50,6 +50,7 @@ async function fakeBrowser(maxTabs = 3) {
   const event = (tab: Tab, method: string, params: Record<string, unknown>): void => { emit({ method, params, sessionId: tab.sessionId }) }
   return {
     tabs, sent, attach, event,
+    emitTo: (sessionId: string, method: string, params: Record<string, unknown>) => { emit({ method, params, sessionId }) },
     fail: (method: string) => { failing = method },
     /** Leave a command unanswered until the returned function runs. */
     hold: (method: string) => {
@@ -178,6 +179,41 @@ describe('tabs', () => {
     const reason = new Error('stopped')
     setTimeout(() => { controller.abort(reason) }, 10)
     await expect(waiting).rejects.toBe(reason)
+  })
+
+  it('follows frames with their own process, also nested ones, and forgets them', async () => {
+    const { tabs, sent, emitTo } = await fakeBrowser()
+    const tab = await tabs.create()
+    const attach = (from: string, id: string) => {
+      emitTo(from, 'Target.attachedToTarget', { sessionId: id, targetInfo: { targetId: `f-${id}`, type: 'iframe', parentFrameId: `p-${id}` } })
+    }
+    attach(tab.sessionId, 'a')
+    attach('a', 'b')
+    expect([...tab.frameSessions.values()]).toMatchObject([{ sessionId: 'a', parentFrameId: 'p-a' }, { sessionId: 'b', parentFrameId: 'p-b' }])
+    expect(sent.filter(entry => entry.method === 'Target.setAutoAttach').map(entry => entry.sessionId)).toEqual([undefined, tab.sessionId, 'a', 'b'])
+    emitTo('a', 'Target.detachedFromTarget', { sessionId: 'b' })
+    expect([...tab.frameSessions.keys()]).toEqual(['a'])
+    for (let index = 0; index < 40; index++) attach(tab.sessionId, `x${index}`)
+    expect(tab.frameSessions.size).toBe(30)
+    expect(sent.filter(entry => entry.method === 'Target.detachFromTarget')).toHaveLength(11)
+    await tabs.close(tab.id)
+    attach('a', 'late')
+    expect(tab.frameSessions.size).toBe(0)
+  })
+
+  it('lets something of the user go to a frame only when its site is allowed', async () => {
+    const { tabs, arrive } = await fakeBrowser()
+    const tab = await tabs.create()
+    arrive(tab, 'https://ok.test/')
+    const check = (address: string) => () => { tabs.assertSiteAllowed(tab, address) }
+    for (const address of ['https://ok.test/frame', 'blob:https://ok.test/1', 'about:blank']) expect(check(address)).not.toThrow()
+    for (const address of ['https://no.test/', 'blob:https://no.test/1', 'http://localhost:4000/']) {
+      expect(check(address)).toThrow(expect.objectContaining({ code: 'NEEDS_REQUEST_ACCESS' }) as Error)
+    }
+    arrive(tab, 'http://localhost:3000/')
+    expect(check('http://localhost:4000/')).not.toThrow()
+    expect(tabs.refusesSite('http://127.0.0.1:1/')).toBe(true)
+    expect(tabs.refusesSite('https://no.test/')).toBe(false)
   })
 
   it('keeps only the newest records', async () => {

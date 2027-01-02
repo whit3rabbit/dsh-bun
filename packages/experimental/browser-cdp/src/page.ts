@@ -2,12 +2,13 @@
 
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BrowserError, pageTextError } from './error.ts'
+import { boundingBox, FRAME_ANSWER_MS, frameArea, intersect, listFrames, mainFrame, quadPoints, WORLD, type Box, type PageFrame, type Point } from './frames.ts'
 import { keyStrokes, modifierBits, type KeyModifier, type KeyStroke } from './keys.ts'
 import type { BrowserTabs, Tab, Viewport } from './tabs.ts'
 
 /** One element of a page as a caller sees it. */
 export interface PageElement {
-  /** Handle for later calls. It stays valid until the tab opens another document. */
+  /** Handle for later calls. It stays valid until its document is replaced. */
   readonly ref?: string
   readonly role: string
   readonly name: string
@@ -15,6 +16,8 @@ export interface PageElement {
   readonly state: readonly string[]
   /** Distance from the root of the reading. */
   readonly depth: number
+  /** Address of the embedded document it is in. */
+  readonly frame?: string
 }
 
 /** How much of a page to read. */
@@ -97,18 +100,28 @@ const WAIT_INTERVAL_MS = 200
 /** A page that does not answer for this long is running a script. */
 const BUSY_AFTER_MS = 250
 
-/** Scripts of the page cannot change what ours find in this world. */
-const WORLD = 'dsh-browser'
-
 /** Elements longer than this are cut; a page controls every name and value. */
 const MAX_LABEL = 300
 
-/** Refs of one document. Numbers are never reused, so an old ref cannot come to mean another element. */
+/**
+ * Measurements of an element in a frame of another process, at most. The page around it scrolls only after the command
+ * was answered, and input follows once that is drawn, so a position counts when two measurements agree.
+ */
+const MEASURE_ATTEMPTS = 10
+
+/** An element and the document it was found in. */
+interface KnownNode {
+  readonly node: number
+  readonly frameId: string
+  readonly loaderId: string
+}
+
+/** Refs of one page. Numbers are never reused, so an old ref cannot come to mean another element. */
 class RefTable {
   private next = 0
   private loaderId = ''
-  private readonly nodes = new Map<string, number>()
-  private readonly refs = new Map<number, string>()
+  private readonly nodes = new Map<string, KnownNode>()
+  private readonly refs = new Map<string, string>()
 
   private sync(tab: Tab): void {
     if (this.loaderId === tab.loaderId) return
@@ -117,22 +130,35 @@ class RefTable {
     this.refs.clear()
   }
 
-  assign(tab: Tab, node: number): string {
+  assign(tab: Tab, { id: frameId, loaderId }: PageFrame, node: number): string {
     this.sync(tab)
-    let ref = this.refs.get(node)
+    // Each process numbers its own nodes.
+    const key = `${frameId} ${loaderId} ${node}`
+    let ref = this.refs.get(key)
     if (ref === undefined) {
       ref = `e${++this.next}`
-      this.refs.set(node, ref)
-      this.nodes.set(ref, node)
+      this.refs.set(key, ref)
+      this.nodes.set(ref, { node, frameId, loaderId })
     }
     return ref
   }
 
-  resolve(tab: Tab, ref: string): number {
+  resolve(tab: Tab, ref: string): KnownNode {
     this.sync(tab)
     const node = this.nodes.get(ref)
     if (node === undefined) throw staleRef(ref)
     return node
+  }
+
+  /** Forget embedded documents that are gone, because a page can replace them without end. */
+  keep(frames: readonly PageFrame[]): void {
+    const alive = new Set(frames.map(({ id, loaderId }) => `${id} ${loaderId}`))
+    for (const [key, ref] of this.refs) {
+      const { frameId, loaderId } = this.nodes.get(ref) as KnownNode
+      if (loaderId === this.loaderId || alive.has(`${frameId} ${loaderId}`)) continue
+      this.refs.delete(key)
+      this.nodes.delete(ref)
+    }
   }
 }
 
@@ -156,28 +182,42 @@ export class PageActions {
    * @returns elements in document order.
    */
   async read(tab: Tab, options: ReadOptions, signal?: AbortSignal): Promise<PageElement[]> {
-    const nodes = await this.tree(tab, signal)
-    const byId = new Map(nodes.map(node => [node.nodeId, node]))
-    let root = nodes.find(node => node.parentId === undefined)
-    if (options.ref !== undefined) {
-      const wanted = this.table(tab).resolve(tab, options.ref)
-      root = nodes.find(node => node.backendDOMNodeId === wanted)
-      if (root === undefined) throw staleRef(options.ref)
-    }
-    if (root === undefined) return []
+    const wanted = options.ref === undefined ? undefined : this.table(tab).resolve(tab, options.ref)
+    const trees = await this.trees(tab, signal)
+    const embedded = new Map([...trees.keys()].flatMap(frame => frame.within === undefined ? [] : [[`${frame.within.frame.id} ${frame.within.owner}`, frame]]))
     const found: PageElement[] = []
-    // An explicit stack: a page chooses how deep its tree is.
-    const pending: { node: AXNode; depth: number; inside: string }[] = [{ node: root, depth: 0, inside: '' }]
-    for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
-      const { node, depth, inside } = item
-      const element = this.describe(tab, node, depth)
-      const shown = !node.ignored && isShown(element, options.filter, inside)
-      if (shown) found.push(element)
-      const childDepth = shown ? depth + 1 : depth
-      if (childDepth > options.depth) continue
-      const children = (node.childIds ?? []).flatMap(id => byId.get(id) ?? [])
-      for (const child of children.reverse()) pending.push({ node: child, depth: childDepth, inside: shown ? element.name : inside })
+    const walk = (frame: PageFrame, root: AXNode, startDepth: number, showRoot: boolean): void => {
+      const nodes = trees.get(frame) ?? []
+      const byId = new Map(nodes.map(node => [node.nodeId, node]))
+      // An explicit stack: a page chooses how deep its tree is.
+      const pending: { node: AXNode; depth: number; inside: string }[] = [{ node: root, depth: startDepth, inside: '' }]
+      for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+        const { node, depth, inside } = item
+        const element = this.describe(tab, frame, node, depth)
+        const inner = embedded.get(`${frame.id} ${node.backendDOMNodeId}`)
+        const innerRoot = inner === undefined ? undefined : rootOf(trees.get(inner))
+        if (inner !== undefined && innerRoot !== undefined) {
+          const header = { ...element, role: 'frame', name: element.name || label(innerRoot.name), state: [inner.url.slice(0, MAX_LABEL)] }
+          const before = found.push(header)
+          if (depth < options.depth) walk(inner, innerRoot, depth + 1, false)
+          // A frame without controls is of no interest to a caller who looks for some.
+          if (options.filter === 'interactive' && found.length === before) found.pop()
+          continue
+        }
+        const shown = !node.ignored && (node !== root || showRoot) && isShown(element, options.filter, inside)
+        if (shown) found.push(element)
+        const childDepth = shown ? depth + 1 : depth
+        if (childDepth > options.depth) continue
+        const children = (node.childIds ?? []).flatMap(id => byId.get(id) ?? [])
+        for (const child of children.reverse()) pending.push({ node: child, depth: childDepth, inside: shown ? element.name : inside })
+      }
     }
+    const start = [...trees.keys()].find(({ id, loaderId }) =>
+      wanted === undefined || (id === wanted.frameId && loaderId === wanted.loaderId))
+    const nodes = start === undefined ? undefined : trees.get(start)
+    const root = wanted === undefined ? rootOf(nodes) : nodes?.find(node => node.backendDOMNodeId === wanted.node)
+    if (start !== undefined && root !== undefined) walk(start, root, 0, true)
+    else if (options.ref !== undefined) throw staleRef(options.ref)
     return found
   }
 
@@ -199,27 +239,53 @@ export class PageActions {
   }
 
   private async findByCss(tab: Tab, options: FindOptions, signal?: AbortSignal): Promise<PageElement[]> {
-    const { root } = await this.tabs.send(tab, 'DOM.getDocument', { depth: 0 }, signal) as { root: { nodeId: number } }
-    const { nodeIds } = await this.tabs.send(tab, 'DOM.querySelectorAll', { nodeId: root.nodeId, selector: options.query }, signal) as { nodeIds: number[] }
     const found: PageElement[] = []
-    for (const nodeId of nodeIds.slice(0, options.limit)) {
-      const { nodes } = await this.tabs.send(tab, 'Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false }, signal) as { nodes: AXNode[] }
-      const { node } = await this.tabs.send(tab, 'DOM.describeNode', { nodeId }, signal) as { node: { backendNodeId: number; nodeName: string } }
-      const described = this.describe(tab, { nodeId: '', ignored: false, ...nodes[0], backendDOMNodeId: node.backendNodeId }, 0)
-      found.push(PLAIN_ROLES.has(described.role) ? { ...described, role: node.nodeName.toLowerCase() } : described)
+    for (const frame of await this.visibleFrames(tab, signal)) {
+      if (found.length >= options.limit) break
+      const ask = this.askFrame(frame, signal)
+      const matches = async (): Promise<void> => {
+        const { nodeIds } = await ask('DOM.querySelectorAll', { nodeId: await this.documentNode(frame, signal), selector: options.query }) as { nodeIds: number[] }
+        for (const nodeId of nodeIds.slice(0, options.limit - found.length)) {
+          const { nodes } = await ask('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false }) as { nodes: AXNode[] }
+          const { node } = await ask('DOM.describeNode', { nodeId }) as { node: { backendNodeId: number; nodeName: string } }
+          const described = this.describe(tab, frame, { nodeId: '', ignored: false, ...nodes[0], backendDOMNodeId: node.backendNodeId }, 0)
+          found.push(PLAIN_ROLES.has(described.role) ? { ...described, role: node.nodeName.toLowerCase() } : described)
+        }
+      }
+      await (frame.within === undefined ? matches() : this.unlessGone(tab, matches, undefined, signal))
     }
     return found
   }
 
+  /** The id that selectors of a frame start from. Only the outermost document of a process can be asked for directly. */
+  private async documentNode({ id, sessionId, within }: PageFrame, signal?: AbortSignal): Promise<number> {
+    const ask = (method: string, params: Record<string, unknown>) => this.tabs.sendTo(sessionId, method, params, signal)
+    const { root } = await ask('DOM.getDocument', { depth: 0 }) as { root: { nodeId: number } }
+    if (within === undefined || within.processRoot) return root.nodeId
+    const { node } = await ask('DOM.describeNode', { backendNodeId: within.owner }) as { node: { contentDocument?: { backendNodeId: number } } }
+    if (node.contentDocument === undefined) throw new BrowserError(`The frame ${id} has no document.`, 'CDP_FAILED')
+    const { nodeIds } = await ask('DOM.pushNodesByBackendIdsToFrontend', { backendNodeIds: [node.contentDocument.backendNodeId] }) as { nodeIds: [number] }
+    return nodeIds[0]
+  }
+
   /**
-   * Read the page's visible text, preferring its main part.
+   * Read the page's visible text, preferring its main part, and that of its frames below it.
    * @param tab - open tab.
    * @param signal - cancellation.
    * @returns the complete text; the caller bounds it.
    */
   async text(tab: Tab, signal?: AbortSignal): Promise<string> {
-    const { result } = await this.tabs.send(tab, 'Runtime.evaluate', { expression: PAGE_TEXT, returnByValue: true }, signal) as { result: { value?: unknown } }
-    return typeof result.value === 'string' ? result.value : ''
+    const parts = await Promise.all((await this.visibleFrames(tab, signal)).map(async (frame) => {
+      const read = async (): Promise<string> => {
+        const context = frame.within === undefined ? {} : { contextId: await this.world(frame, signal) }
+        const { result } = await this.askFrame(frame, signal)('Runtime.evaluate', { expression: PAGE_TEXT, returnByValue: true, ...context }) as { result: { value?: unknown } }
+        return typeof result.value === 'string' ? result.value : ''
+      }
+      if (frame.within === undefined) return await read()
+      const text = await this.unlessGone(tab, read, '', signal)
+      return text === '' ? '' : `frame ${JSON.stringify(frame.within.name)} ${frame.url.slice(0, MAX_LABEL)}\n${text}`
+    }))
+    return parts.filter(part => part !== '').join('\n\n')
   }
 
   /**
@@ -232,11 +298,11 @@ export class PageActions {
    * @throws {BrowserError} `CDP_FAILED` when the field rejects the value or the form does not dispatch a submit event.
    */
   async fill(tab: Tab, ref: string, value: string, submit: boolean, signal?: AbortSignal): Promise<void> {
-    const backendNodeId = this.table(tab).resolve(tab, ref)
-    const objectId = await this.tabs.send(tab, 'DOM.resolveNode', { backendNodeId }, signal)
+    const { frame: { sessionId }, node: backendNodeId } = await this.element(tab, ref, signal)
+    const objectId = await this.tabs.sendTo(sessionId, 'DOM.resolveNode', { backendNodeId }, signal)
       .then(answer => (answer.object as { objectId: string }).objectId, (error: unknown) => { throw nodeFailure(ref, error) })
     try {
-      const { result, exceptionDetails } = await this.tabs.send(tab, 'Runtime.callFunctionOn', {
+      const { result, exceptionDetails } = await this.tabs.sendTo(sessionId, 'Runtime.callFunctionOn', {
         objectId, functionDeclaration: FILL, arguments: [{ value }, { value: submit }], returnByValue: true, userGesture: true,
       }, signal) as { result: { value?: { problem: string; page?: string } }; exceptionDetails?: { text: string } }
       if (exceptionDetails !== undefined) throw pageTextError(`${ref} could not be filled, because a script of the page failed.`, 'CDP_FAILED', exceptionDetails.text)
@@ -246,7 +312,7 @@ export class PageActions {
       }
     } finally {
       // The document can be gone after a submit; the browser then frees the object itself.
-      await this.tabs.send(tab, 'Runtime.releaseObject', { objectId }).catch(() => {})
+      await this.tabs.sendTo(sessionId, 'Runtime.releaseObject', { objectId }).catch(() => {})
     }
     await this.settle(tab, signal)
   }
@@ -257,11 +323,14 @@ export class PageActions {
    * @param ref - the field.
    * @param paths - files the browser may read.
    * @param signal - cancellation.
-   * @throws {BrowserError} `CDP_FAILED` when the element is not a file field or takes one file only.
+   * @throws {BrowserError} `CDP_FAILED` when the element is not a file field or takes one file only, or the refusal of
+   *   another site whose frame the field is in.
    */
   async chooseFiles(tab: Tab, ref: string, paths: readonly string[], signal?: AbortSignal): Promise<void> {
-    const backendNodeId = this.table(tab).resolve(tab, ref)
-    const { node } = await this.tabs.send(tab, 'DOM.describeNode', { backendNodeId }, signal)
+    const { frame, node: backendNodeId } = await this.element(tab, ref, signal)
+    // The file leaves to the site of the frame, not to the one the user sees in the address field.
+    this.tabs.assertSiteAllowed(tab, frame.site)
+    const { node } = await this.tabs.sendTo(frame.sessionId, 'DOM.describeNode', { backendNodeId }, signal)
       .catch((error: unknown) => { throw nodeFailure(ref, error) }) as { node: { nodeName: string; attributes?: string[] } }
     const attributes = node.attributes ?? []
     const attribute = (name: string): string | undefined => {
@@ -270,7 +339,7 @@ export class PageActions {
     }
     if (node.nodeName !== 'INPUT' || attribute('type')?.toLowerCase() !== 'file') throw new BrowserError(`${ref} is not a file field`, 'CDP_FAILED')
     if (paths.length > 1 && attribute('multiple') === undefined) throw new BrowserError(`${ref} takes one file only`, 'CDP_FAILED')
-    await this.tabs.send(tab, 'DOM.setFileInputFiles', { backendNodeId, files: paths }, signal)
+    await this.tabs.sendTo(frame.sessionId, 'DOM.setFileInputFiles', { backendNodeId, files: paths }, signal)
     await this.settle(tab, signal)
   }
 
@@ -500,23 +569,67 @@ export class PageActions {
 
   /** @returns undefined while a document is still arriving, which says nothing about its content. */
   private async isVisible(tab: Tab, query: string, by: 'text' | 'css', signal?: AbortSignal): Promise<boolean | undefined> {
-    let answer: { result: { value?: boolean | null }; exceptionDetails?: ScriptException }
-    try {
-      answer = await this.tabs.send(tab, 'Runtime.evaluate', {
-        contextId: await this.world(tab, signal), expression: `(${IS_VISIBLE})(${JSON.stringify(query)}, ${JSON.stringify(by)})`, returnByValue: true,
-      }, signal) as typeof answer
-    } catch (error: unknown) {
-      // A navigation takes the script's world with it.
-      if (error instanceof BrowserError && error.code === 'CDP_FAILED' && this.tabs.has(tab)) return undefined
-      throw error
+    const look = async (frame: PageFrame): Promise<boolean | undefined> => {
+      let answer: { result: { value?: boolean | null }; exceptionDetails?: ScriptException }
+      try {
+        answer = await this.askFrame(frame, signal)('Runtime.evaluate', {
+          contextId: await this.world(frame, signal), expression: `(${IS_VISIBLE})(${JSON.stringify(query)}, ${JSON.stringify(by)})`, returnByValue: true,
+        }) as typeof answer
+      } catch (error: unknown) {
+        if (error instanceof BrowserError && this.tabs.has(tab)) {
+          // A navigation takes the script's world with it.
+          if (error.code === 'CDP_FAILED') return undefined
+          if (error.code === 'CDP_TIMEOUT' && frame.within !== undefined) return false
+        }
+        throw error
+      }
+      if (answer.exceptionDetails !== undefined) throw new BrowserError(`${JSON.stringify(query)} is not a valid CSS selector.`, 'CDP_FAILED')
+      return answer.result.value ?? undefined
     }
-    if (answer.exceptionDetails !== undefined) throw new BrowserError(`${JSON.stringify(query)} is not a valid CSS selector.`, 'CDP_FAILED')
-    return answer.result.value ?? undefined
+    const page = await look(mainFrame(tab))
+    if (page === true) return true
+    const frames = await this.unlessGone(tab, () => this.visibleFrames(tab, signal), undefined, signal)
+    if (frames === undefined) return undefined
+    const answers = [page, ...await Promise.all(frames.slice(1).map(look))]
+    if (answers.includes(true)) return true
+    return answers.includes(undefined) ? undefined : false
   }
 
-  private async world(tab: Tab, signal?: AbortSignal): Promise<number> {
-    const { executionContextId } = await this.tabs.send(tab, 'Page.createIsolatedWorld', { frameId: tab.targetId, worldName: WORLD }, signal)
+  private async world(frame: PageFrame, signal?: AbortSignal): Promise<number> {
+    const { executionContextId } = await this.askFrame(frame, signal)('Page.createIsolatedWorld', { frameId: frame.id, worldName: WORLD })
     return executionContextId as number
+  }
+
+  /** Send commands to a frame. A stuck one may hold up only itself. */
+  private askFrame({ sessionId, within }: PageFrame, signal?: AbortSignal) {
+    return (method: string, params: Record<string, unknown>) =>
+      this.tabs.sendTo(sessionId, method, params, signal, within === undefined ? undefined : FRAME_ANSWER_MS)
+  }
+
+  /** Embedded documents come and go, and some never answer. Reading goes on without them. */
+  private async unlessGone<T, F>(tab: Tab, read: () => Promise<T>, fallback: F, signal?: AbortSignal): Promise<T | F> {
+    try {
+      return await read()
+    } catch (error: unknown) {
+      signal?.throwIfAborted()
+      if (error instanceof BrowserError && (error.code === 'CDP_FAILED' || error.code === 'CDP_TIMEOUT') && this.tabs.has(tab)) return fallback
+      throw error
+    }
+  }
+
+  private async visibleFrames(tab: Tab, signal?: AbortSignal): Promise<PageFrame[]> {
+    const frames = await listFrames(this.tabs, tab, signal)
+    this.table(tab).keep(frames)
+    return frames.filter(frame => frame.visible)
+  }
+
+  /** Find the document an element is in. It must be the one the ref was made for. */
+  private async element(tab: Tab, ref: string, signal?: AbortSignal): Promise<{ frame: PageFrame; node: number }> {
+    const { node, frameId, loaderId } = this.table(tab).resolve(tab, ref)
+    if (frameId === tab.targetId) return { frame: mainFrame(tab), node }
+    const frame = (await listFrames(this.tabs, tab, signal)).find(entry => entry.id === frameId && entry.loaderId === loaderId)
+    if (frame === undefined) throw staleRef(ref)
+    return { frame, node }
   }
 
   /** Give the page a moment to react, and a navigation it started a chance to finish. */
@@ -543,11 +656,16 @@ export class PageActions {
     return table
   }
 
-  private async tree(tab: Tab, signal?: AbortSignal): Promise<AXNode[]> {
-    return (await this.tabs.send(tab, 'Accessibility.getFullAXTree', {}, signal)).nodes as AXNode[]
+  /** The elements of every visible document that answers, the page itself first. */
+  private async trees(tab: Tab, signal?: AbortSignal): Promise<Map<PageFrame, AXNode[]>> {
+    const trees = await Promise.all((await this.visibleFrames(tab, signal)).map(async (frame) => {
+      const read = async () => (await this.askFrame(frame, signal)('Accessibility.getFullAXTree', frame.within === undefined ? {} : { frameId: frame.id })).nodes as AXNode[]
+      return [frame, frame.within === undefined ? await read() : await this.unlessGone(tab, read, undefined, signal)] as const
+    }))
+    return new Map(trees.flatMap(([frame, nodes]) => nodes === undefined ? [] : [[frame, nodes]]))
   }
 
-  private describe(tab: Tab, node: AXNode, depth: number): PageElement {
+  private describe(tab: Tab, frame: PageFrame, node: AXNode, depth: number): PageElement {
     const role = label(node.role)
     const value = label(node.value)
     const state = [
@@ -557,8 +675,9 @@ export class PageActions {
         return [setting === true ? name : `${name}=${String(setting)}`]
       }),
     ]
-    const ref = node.backendDOMNodeId === undefined || role === 'StaticText' ? {} : { ref: this.table(tab).assign(tab, node.backendDOMNodeId) }
-    return { ...ref, role, name: label(node.name), state, depth }
+    const ref = node.backendDOMNodeId === undefined || role === 'StaticText' ? {} : { ref: this.table(tab).assign(tab, frame, node.backendDOMNodeId) }
+    const place = frame.within === undefined ? {} : { frame: frame.url.slice(0, MAX_LABEL) }
+    return { ...ref, role, name: label(node.name), state, depth, ...place }
   }
 
   /** Find the point for a target. With `uncovered`, it is one where the element itself receives a press. */
@@ -570,19 +689,18 @@ export class PageActions {
       if (target.x >= 0 && target.y >= 0 && target.x < width && target.y < height) return { x: target.x, y: target.y }
       throw new BrowserError(`(${target.x}, ${target.y}) is outside the page area of ${width}x${height}.`, 'COORDINATE_OUT_OF_BOUNDS')
     }
-    const backendNodeId = this.table(tab).resolve(tab, target.ref)
+    const { frame, node } = await this.element(tab, target.ref, signal)
     let cover: string | undefined
     for (const grace of [COVER_GRACE_MS, 0]) {
-      const boxes = await this.boxes(tab, target.ref, backendNodeId, scroll, signal)
+      const boxes = await this.boxes(tab, target.ref, frame, node, scroll, signal)
       const points = boxes.flatMap(box => [0.5, 0.2, 0.8].flatMap(x => (x === 0.5 ? [0.5] : [0.2, 0.8]).map(y => ({
         x: box.left + (box.right - box.left) * x, y: box.top + (box.bottom - box.top) * y,
       }))))
       const [center] = points
       if (center === undefined) throw new BrowserError(`The element ${target.ref} is not visible on the page.`, 'CDP_FAILED')
       if (!uncovered) return center
-      const hit = await this.hitTest(tab, target.ref, backendNodeId, points, signal)
-      const free = hit.index === undefined ? undefined : points[hit.index]
-      if (free !== undefined) return free
+      const hit = await this.hitTest(tab, target.ref, frame, node, points.slice(0, MAX_HIT_POINTS), signal)
+      if (hit.free !== undefined) return hit.free
       cover = hit.cover
       await sleep(grace, undefined, { signal })
     }
@@ -593,40 +711,64 @@ export class PageActions {
   }
 
   /** The visible parts of an element in the page area. */
-  private async boxes(tab: Tab, ref: string, backendNodeId: number, scroll: boolean, signal?: AbortSignal) {
-    const { width, height } = tab.viewport
+  private async boxes(
+    tab: Tab, ref: string, frame: PageFrame, backendNodeId: number, scroll: boolean, signal?: AbortSignal,
+  ): Promise<Box[]> {
     try {
-      if (scroll) await this.tabs.send(tab, 'DOM.scrollIntoViewIfNeeded', { backendNodeId }, signal)
-      const { quads } = await this.tabs.send(tab, 'DOM.getContentQuads', { backendNodeId }, signal) as { quads: number[][] }
-      return quads.map((quad) => {
-        const xs = quad.filter((_, index) => index % 2 === 0)
-        const ys = quad.filter((_, index) => index % 2 === 1)
-        return {
-          left: Math.max(0, Math.min(...xs)), right: Math.min(width, Math.max(...xs)),
-          top: Math.max(0, Math.min(...ys)), bottom: Math.min(height, Math.max(...ys)),
-        }
-      }).filter(({ left, right, top, bottom }) => right - left >= 1 && bottom - top >= 1)
+      if (scroll) {
+        for (const { frame: outer, owner } of path(frame)) await this.tabs.sendTo(outer.sessionId, 'DOM.scrollIntoViewIfNeeded', { backendNodeId: owner }, signal)
+        await this.tabs.sendTo(frame.sessionId, 'DOM.scrollIntoViewIfNeeded', { backendNodeId }, signal)
+      }
+      const moves = scroll && path(frame).some(({ frame: outer }) => outer.sessionId !== frame.sessionId)
+      let before = ''
+      for (let attempt = 1; ; attempt++) {
+        const { clip, toPage } = await frameArea(this.tabs, tab, frame, signal)
+        const { quads } = await this.tabs.sendTo(frame.sessionId, 'DOM.getContentQuads', { backendNodeId }, signal) as { quads: number[][] }
+        const boxes = quads.map(quad => intersect(boundingBox(quadPoints(quad).map(toPage)), clip))
+          .filter(({ left, right, top, bottom }) => right - left >= 1 && bottom - top >= 1)
+        const now = JSON.stringify(boxes)
+        if (!moves || now === before || attempt === MEASURE_ATTEMPTS) return boxes
+        before = now
+        await sleep(100, undefined, { signal })
+      }
     } catch (error) {
       throw nodeFailure(ref, error)
     }
   }
 
-  /** Find the first point where a press reaches the element, or what is on top of it. */
+  /** Find the first point where a press reaches the element, or what is on top of it. Something can also cover the frame around it. */
   private async hitTest(
-    tab: Tab, ref: string, backendNodeId: number, points: readonly { x: number; y: number }[], signal?: AbortSignal,
-  ): Promise<{ index?: number; cover?: string }> {
-    const executionContextId = await this.world(tab, signal)
-    const objectId = await this.tabs.send(tab, 'DOM.resolveNode', { backendNodeId, executionContextId }, signal)
-      .then(answer => (answer.object as { objectId: string }).objectId, (error: unknown) => { throw nodeFailure(ref, error) })
-    try {
-      const { result } = await this.tabs.send(tab, 'Runtime.callFunctionOn', {
-        objectId, functionDeclaration: HIT_TEST, arguments: [{ value: points.slice(0, MAX_HIT_POINTS) }], returnByValue: true,
-      }, signal) as { result: { value?: { index?: number; cover?: string } } }
-      return result.value ?? { index: 0 }
-    } finally {
-      await this.tabs.send(tab, 'Runtime.releaseObject', { objectId }).catch(() => {})
+    tab: Tab, ref: string, frame: PageFrame, backendNodeId: number, points: readonly Point[], signal?: AbortSignal,
+  ): Promise<{ free?: Point; cover?: string }> {
+    let left = points
+    for (const { frame: at, owner } of [...path(frame), { frame, owner: backendNodeId }]) {
+      const { toFrame } = await frameArea(this.tabs, tab, at, signal)
+      const executionContextId = await this.world(at, signal)
+      const objectId = await this.tabs.sendTo(at.sessionId, 'DOM.resolveNode', { backendNodeId: owner, executionContextId }, signal)
+        .then(answer => (answer.object as { objectId: string }).objectId, (error: unknown) => { throw nodeFailure(ref, error) })
+      try {
+        const { result } = await this.tabs.sendTo(at.sessionId, 'Runtime.callFunctionOn', {
+          objectId, functionDeclaration: HIT_TEST, arguments: [{ value: left.map(toFrame) }], returnByValue: true,
+        }, signal) as { result: { value?: { reached: number[]; cover?: string } } }
+        const { reached, cover } = result.value ?? {}
+        if (reached !== undefined) left = reached.flatMap(index => left[index] ?? [])
+        if (left.length === 0) return cover === undefined ? {} : { cover }
+      } finally {
+        await this.tabs.sendTo(at.sessionId, 'Runtime.releaseObject', { objectId }).catch(() => {})
+      }
     }
+    return left[0] === undefined ? {} : { free: left[0] }
   }
+}
+
+/** The elements that embed a frame, outermost first, each with the document it is in. */
+function path(frame: PageFrame): { frame: PageFrame; owner: number }[] {
+  const { within } = frame
+  return within === undefined ? [] : [...path(within.frame), within]
+}
+
+function rootOf(nodes: readonly AXNode[] | undefined): AXNode | undefined {
+  return nodes?.find(node => node.parentId === undefined)
 }
 
 /** A node the browser no longer knows is a stale ref; one without a box is only hidden. */
@@ -664,14 +806,15 @@ const PAGE_TEXT = `(() => {
 })()`
 
 /**
- * Returns the first point where a press reaches `this`, or describes what is on top at the first one. A press on the
+ * Returns the points where a press reaches `this`, and describes what is on top at the first other one. A press on the
  * element's own label counts, because styled checkboxes hide the field behind it. The root's own hit test reports
  * nothing inside other shadow trees, only their hosts.
  */
 const HIT_TEST = `function (points) {
-  if (!(this instanceof Element)) return { index: 0 };
+  const all = [...points.keys()];
+  if (!(this instanceof Element)) return { reached: all };
   const root = this.getRootNode();
-  if (typeof root.elementFromPoint !== 'function') return { index: 0 };
+  if (typeof root.elementFromPoint !== 'function') return { reached: all };
   const control = 'a, button, input, select, textarea';
   const reaches = hit => {
     if (this.contains(hit)) return true;
@@ -684,14 +827,16 @@ const HIT_TEST = `function (points) {
     return getComputedStyle(this).pointerEvents === 'none' && hit.contains(this);
   };
   let cover;
-  for (const [index, { x, y }] of points.entries()) {
-    const hit = root.elementFromPoint(x, y);
-    if (!hit || reaches(hit)) return { index };
+  const reached = all.filter(index => {
+    const hit = root.elementFromPoint(points[index].x, points[index].y);
+    if (!hit || reaches(hit)) return true;
     cover ??= hit;
-  }
+    return false;
+  });
+  if (reached.length > 0) return { reached };
   const names = ['id', 'role', 'aria-label', 'class'].flatMap(name => cover.hasAttribute(name) ? [name + '=' + JSON.stringify(cover.getAttribute(name).slice(0, 100))] : []);
   const text = (cover.innerText ?? '').replace(/\\s+/g, ' ').trim().slice(0, 200);
-  return { cover: '<' + [cover.localName, ...names].join(' ') + '>' + (text && ' ' + JSON.stringify(text)) };
+  return { reached, cover: '<' + [cover.localName, ...names].join(' ') + '>' + (text && ' ' + JSON.stringify(text)) };
 }`
 
 /** Returns whether text or an element can be seen, or null while the document is still arriving. */

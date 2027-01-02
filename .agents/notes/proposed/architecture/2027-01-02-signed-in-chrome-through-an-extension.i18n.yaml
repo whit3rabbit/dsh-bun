@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for 2027-01-02-signed-in-chrome-through-an-extension.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2027-01-02-signed-in-chrome-through-an-extension.md
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension:
+  en: 5a3b7e78a271f212
+  zh: 193d187c58978dd3
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/problem:
+  en: 6318daae70a118d7
+  zh: 6bf6cac846554ef9
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/proposal:
+  en: ca7da2944d9776b9
+  zh: d3c510cec02e7159
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/proposal/what-was-tested:
+  en: 355d9c835ac62c20
+  zh: d757c2575ef76449
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/proposal/site-approval:
+  en: c8cef499af3b47f0
+  zh: 27b33409b21377c8
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/proposal/what-replaces-the-address-proxy:
+  en: 1bfb30a32e052eab
+  zh: e36731466cc50a1b
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/proposal/pairing:
+  en: 38db6fb0022ca197
+  zh: 6b5dfc196b045927
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/proposal/keeping-the-harness-out-of-reach:
+  en: 30383992822cb8a6
+  zh: dc34df6d88257c78
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/proposal/sessions-and-how-the-user-stops-it:
+  en: 0fa09058570dc970
+  zh: 5fc21ab8c0b7405b
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/proposal/permissions-distribution-and-updates:
+  en: daee8951978d4c56
+  zh: ce51f5db5f913301
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/proposal/what-it-cannot-do:
+  en: c0432abbdb0d16c5
+  zh: e054530077af45ad
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/proposal/steps:
+  en: c7308e58beae6488
+  zh: 5b2e183652fcf18f
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/alternatives-considered:
+  en: c149eae5c6fae481
+  zh: 9ff12c8253bf6607
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/acceptance-criteria:
+  en: c24d05b734919c12
+  zh: 4a3097905d156c1a
+/agent-note-let-an-agent-work-in-the-user-s-signed-in-chrome-through-an-extension/risks:
+  en: 76dbe1e4e2e9a44e
+  zh: 83d7bc3409877c82

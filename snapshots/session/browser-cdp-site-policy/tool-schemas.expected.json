@@ -348,7 +348,7 @@
     },
     {
       "name": "browser_javascript",
-      "description": "Run JavaScript in a page and get the value of the last expression as JSON. `await` works at the top level.",
+      "description": "Run JavaScript in a page and get the value of the last expression as JSON. `await` works at the top level. It runs in the page itself, not in its embedded frames.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -434,7 +434,7 @@
     },
     {
       "name": "browser_read_page",
-      "description": "Read a page as a list of elements with refs such as [e12] for other browser tools. Refs stay valid until the tab opens another page. Embedded frames are not included.",
+      "description": "Read a page as a list of elements with refs such as [e12] for other browser tools. Refs stay valid until the page or the embedded frame they are in opens another document.",
       "parameters": {
         "type": "object",
         "properties": {
