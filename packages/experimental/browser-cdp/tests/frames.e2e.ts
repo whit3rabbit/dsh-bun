@@ -112,6 +112,35 @@ describe.skipIf(executable === undefined)('frames', () => {
     expect(await page.text(tab)).not.toContain('Outer pressed')
   }, 40_000)
 
+  it('give up the element under a point, and the focused one', async () => {
+    const { page, tab, tabs, evaluate, refOf } = await setup(port => `<button id="pay"><span>Pay <b>now</b></span></button><div id="host"></div>
+      <ul><li>One</li><li>Two</li></ul><iframe title="Other" src="http://other.test:${port}/Outer" width="500" height="400"></iframe>
+      <script>host.attachShadow({ mode: 'open' }).innerHTML = '<button>Shadow</button>'; window.seen = []
+      for (const type of ['mousemove', 'mousedown', 'focusin']) addEventListener(type, event => seen.push(type), true)</script>`, NESTED)
+    const middle = async (script: string) => {
+      const [x, y] = await evaluate(tab, `(() => { const box = (${script}).getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2] })()`) as [number, number]
+      return { x, y }
+    }
+    const pay = await page.elementAt(tab, await middle('document.querySelector("b")'))
+    expect(pay).toMatchObject({ role: 'button', name: 'Pay now', tag: 'button', selector: '#pay', ref: await refOf('Pay now') })
+    expect(pay?.box.width).toBeGreaterThan(20)
+    expect(await page.elementAt(tab, await middle('host.shadowRoot.firstChild'))).toMatchObject({ name: 'Shadow', tag: 'button', selector: 'button' })
+    expect(await page.elementAt(tab, await middle('document.querySelectorAll("li")[1]'))).toMatchObject({ tag: 'li', selector: 'li:nth-of-type(2)' })
+
+    const frame = await evaluate(tab, '(() => { const { x, y } = document.querySelector("iframe").getBoundingClientRect(); return [x + 7, y + 7] })()') as [number, number]
+    const inFrame = await page.elementAt(tab, { x: frame[0] + 10, y: frame[1] + 68 })
+    expect(inFrame).toMatchObject({ name: 'Outer button', tag: 'button', frame: expect.stringContaining('other.test') as string, ref: await refOf('Outer button') })
+    expect(inFrame?.box).toMatchObject({ x: frame[0], y: frame[1] + 60 })
+
+    expect(await page.elementAt(tab, null)).toBeUndefined()
+    expect(await evaluate(tab, 'seen.join()')).toBe('')
+    for (const name of ['Pay now', 'Shadow', 'Outer button']) {
+      await page.key(tab, 'Tab')
+      expect((await page.elementAt(tab, null))?.name).toBe(name)
+    }
+    await tabs.close(tab.id)
+  }, 40_000)
+
   it('end their refs when they open another document, and only theirs', async () => {
     const { page, tab, refOf, evaluate } = await setup(THREE, NESTED)
     const refs = { same: await refOf('Same button'), outer: await refOf('Outer button') }

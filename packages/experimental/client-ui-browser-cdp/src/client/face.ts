@@ -1,7 +1,7 @@
 /** What the browser panel is given: one Session's browser and the operations on it. */
 
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { BrowserStatus } from '../types.ts'
+import type { BrowserElementView, BrowserStatus, BrowserTabView } from '../types.ts'
 import type { BrowserSnapshot } from './source.ts'
 
 /** Why an operation did not happen. */
@@ -27,6 +27,10 @@ export interface BrowserInjected {
   readonly openSettings?: () => void
   /** Re-run browser detection on the Host and refresh tool registration. */
   readonly redetect?: () => Promise<BrowserStatus | undefined>
+  /** Describe the element at a position of the page, or the focused one. Undefined when there is none. */
+  readonly describe: (tabId: string, at: { readonly x: number; readonly y: number } | null) => Promise<BrowserElementView | undefined>
+  /** Add an element to the message box. Nothing is sent. False when the box takes nothing now. */
+  readonly quote: (element: BrowserElementView, tab: Pick<BrowserTabView, 'id' | 'url'>) => boolean
   /** Address of the socket that shows a tab. */
   readonly pageAddress: (tabId: string) => string
 }

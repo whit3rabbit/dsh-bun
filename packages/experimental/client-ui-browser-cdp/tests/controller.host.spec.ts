@@ -21,6 +21,7 @@ async function setup() {
     open: vi.fn(async () => 't1'), openUrl: vi.fn(async () => 't1'), stop: vi.fn(async () => {}),
     status: vi.fn(async () => ({ available: true, mode: 'auto', target: '/opt/chrome' })),
     testEndpoint: vi.fn(async () => ({ ok: true, product: 'Chrome/136' })),
+    describeElement: vi.fn(async () => null),
     navigate: vi.fn(async () => {}), history: vi.fn(async () => {}), close: vi.fn(async () => {}), resize: vi.fn(async () => {}),
   }
   const ctx = new Context()
@@ -67,6 +68,8 @@ it('passes operations on and names the reason of a refusal', async () => {
   await ctx.browserUi.navigate(agent, 't1', 'https://example.com/', signal)
   await ctx.browserUi.history(S1, 't1', 'back', signal)
   await ctx.browserUi.resize(S1, 't1', 640, 480, signal)
+  await expect(ctx.browserUi.describeElement(S1, 't1', { x: 1, y: 2 }, signal)).resolves.toBeNull()
+  expect(browser.describeElement).toHaveBeenCalledWith(S1, 't1', { x: 1, y: 2 }, signal)
   await ctx.browserUi.closeTab(S1, 't1')
   expect(browser.openUrl).toHaveBeenCalledWith(agent, 'https://example.com/', signal)
   expect(browser.stop).toHaveBeenCalledWith(S1)

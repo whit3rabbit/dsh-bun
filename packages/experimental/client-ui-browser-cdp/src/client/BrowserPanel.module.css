@@ -77,6 +77,13 @@
   }
 }
 
+.tool[aria-pressed='true'] {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-active);
+  outline: 1px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+}
+
 .tool:disabled {
   color: var(--dsw-alias-label-dimmed);
   cursor: default;
@@ -197,6 +204,51 @@
 .page:focus-within .picture {
   outline: 1px solid var(--dsw-alias-state-business-primary);
   outline-offset: -1px;
+}
+
+.picking {
+  cursor: crosshair;
+}
+
+.pointed {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--dsw-alias-state-business-primary);
+  pointer-events: none;
+}
+
+.pointedName {
+  position: absolute;
+  top: 0;
+  left: -2px;
+  max-width: 260px;
+  padding: 2px 6px;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xxs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-state-business-primary);
+}
+
+.pointedName[data-side='below'] {
+  top: 100%;
+}
+
+.pointedName[data-side='above'] {
+  top: auto;
+  bottom: 100%;
+}
+
+/* Always there, because screen readers ignore a status that appears together with its text. */
+.status:not(:empty) {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
 }
 
 /* Holds the focus and the input method's window; the page draws the text. */
