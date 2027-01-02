@@ -43,17 +43,26 @@ export interface WindowsProcessInspectorInternals {
   taskkill(pid: number, force: boolean): void
 }
 
-/** Whether one `high:low` creation time is earlier than another; false when either is unknown. */
-function createdBefore(left: string | undefined, right: string | undefined): boolean {
-  const [leftHigh = NaN, leftLow = NaN] = (left ?? '').split(':').map(Number)
-  const [rightHigh = NaN, rightLow = NaN] = (right ?? '').split(':').map(Number)
-  return leftHigh < rightHigh || leftHigh === rightHigh && leftLow < rightLow
+/**
+ * Whether one creation identity is earlier than another.
+ * @param left - `high:low` halves of a FILETIME, as {@link WindowsProcessState.started} renders them.
+ * @param right - the identity to compare with.
+ * @returns false when either identity carries no creation time.
+ */
+function startedBefore(left: string, right: string): boolean {
+  const [a, b] = [left, right].map((value) => {
+    const [, high, low] = /^(\d+):(\d+)$/.exec(value) ?? []
+    return high === undefined || low === undefined ? undefined : (BigInt(high) << 32n) + BigInt(low)
+  })
+  return a !== undefined && b !== undefined && a < b
 }
 
 /**
  * Walk a process table from one root in children-first order, retaining only
  * members whose start identity is readable (unreadable members are detector
  * misses, exactly like an unreadable `/proc` entry on Linux).
+ * Windows keeps the PID of an exited parent and reuses PIDs, so a process that started
+ * before its recorded parent belongs to another tree and is omitted with its children.
  * @param entries - the process table snapshot.
  * @param rootPid - the tree root to descend from.
  * @param started - creation-time identity resolver for one member.
@@ -78,14 +87,13 @@ export function windowsProcessTree(
   }
   const visited = new Set<number>()
   const result: ProcessIdentity[] = []
-  const visit = (entry: ProcessEntry): void => {
+  const visit = (entry: ProcessEntry, parentStarted?: string): void => {
     if (visited.has(entry.pid)) return
-    visited.add(entry.pid)
     const identity = started(entry.pid)
-    for (const child of byParent.get(entry.pid) ?? []) {
-      // Windows keeps the parent PID of a process whose parent exited, and a later process can get that PID.
-      if (!createdBefore(started(child.pid), identity)) visit(child)
-    }
+    if (identity !== undefined && parentStarted !== undefined && startedBefore(identity, parentStarted)) return
+    visited.add(entry.pid)
+    // Below an unreadable member, the nearest readable ancestor still bounds the start time.
+    for (const child of byParent.get(entry.pid) ?? []) visit(child, identity ?? parentStarted)
     if (identity !== undefined) result.push({ pid: entry.pid, started: identity })
   }
   visit(root)

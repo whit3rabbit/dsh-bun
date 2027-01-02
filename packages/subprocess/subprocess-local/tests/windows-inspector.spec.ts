@@ -78,19 +78,6 @@ describe('windowsProcessTree', () => {
     ])
   })
 
-  it('leaves out a process whose parent had the PID before', () => {
-    const entries = [
-      { pid: 10, parentPid: 0 },
-      { pid: 11, parentPid: 10 },
-      { pid: 12, parentPid: 11 },
-      { pid: 13, parentPid: 10 },
-      { pid: 14, parentPid: 10 },
-    ]
-    // The halves are numbers: as text, 9 would come after 10.
-    const created = new Map([[10, '10:5'], [11, '9:7'], [12, '10:9'], [13, '10:12'], [14, '10:4']])
-    expect(windowsProcessTree(entries, 10, pid => created.get(pid)).map(({ pid }) => pid)).toEqual([13, 10])
-  })
-
   it('returns an empty walk for an absent root', () => {
     expect(windowsProcessTree([{ pid: 10, parentPid: 0 }], 99, () => 't')).toEqual([])
   })
@@ -101,6 +88,23 @@ describe('windowsProcessTree', () => {
       { pid: 11, parentPid: 10 },
     ]
     expect(windowsProcessTree(entries, 10, () => 't')).toHaveLength(2)
+  })
+
+  it('omits a process that started before its parent, whose recorded parent PID was reused', () => {
+    const times: Record<number, string> = { 10: '5:100', 11: '5:100', 12: '5:99', 13: '5:200', 14: '4:900', 15: '6:1' }
+    expect(windowsProcessTree([
+      { pid: 10, parentPid: 0 },
+      { pid: 11, parentPid: 10 },
+      { pid: 12, parentPid: 10 },
+      { pid: 13, parentPid: 12 },
+      { pid: 14, parentPid: 16 },
+      { pid: 15, parentPid: 16 },
+      { pid: 16, parentPid: 10 },
+    ], 10, pid => times[pid])).toEqual([
+      { pid: 11, started: '5:100' },
+      { pid: 15, started: '6:1' },
+      { pid: 10, started: '5:100' },
+    ])
   })
 })
 

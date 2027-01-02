@@ -171,11 +171,14 @@ export function sessionRejected(error: unknown): boolean {
 /** JSON-RPC codes of a server's own errors; -32600 is an invalid request. */
 const isServerErrorCode = (code: number): boolean => code === -32_600 || code <= -32_000 && code >= -32_099
 
-/** A whole message about the session itself, which a tool can also say about a session of its own, such as a login. */
+/**
+ * A whole message about the session itself. A tool that names one of its own sessions, as in `Session 42 not found` or
+ * `Session not found: 42`, does not match. One can still say the same about a session of its own, such as a login.
+ */
 const SESSION_EXPIRY = new RegExp('^(?:bad request: |not found: )?(?:'
   + '(?:the |your )?(?:mcp[ -])?session(?:[ -]id)? (?:has |is |was )?(?:not found|expired|invalid|unknown|terminated|no longer valid)(?: or (?:not found|expired|invalid|unknown|terminated))?'
   + '|(?:invalid|unknown|expired|no valid)(?: or (?:invalid|unknown|expired))? (?:mcp[ -])?session(?:[ -]id)?(?: provided)?'
-  + ')(?:[.,;:!] ?.*)?$', 'i')
+  + ')(?:[.,;!] ?.*)?$', 'i')
 
 /**
  * Whether the server answered a request with a JSON-RPC error that says the Streamable HTTP session is gone. Some
