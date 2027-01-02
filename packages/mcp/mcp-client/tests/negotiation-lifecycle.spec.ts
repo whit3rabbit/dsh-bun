@@ -2,11 +2,13 @@
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -116,6 +118,37 @@ describe('SDK negotiation lifecycle', () => {
     expect(helpers).toHaveLength(2)
     await handle.dispose()
     for (const item of helpers) expectEnded(item.pid)
+  }, 20_000)
+
+  it.skipIf(process.platform === 'win32')('ends a server that its wrapper starts while it closes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-mcp-late-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const file = join(root, 'pid')
+    const transport = new McpStdioTransport({
+      command: '/bin/sh', env: {},
+      args: ['-c', 'read line; "$@"; exit $?', 'sh', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(file)}, String(process.pid)); process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)`],
+    })
+    await transport.start()
+    await transport.close()
+    expectEnded(Number(await readFile(file, 'utf8')))
+  }, 20_000)
+
+  it.skipIf(process.platform === 'win32')('does not touch a process that has the PID of a server that exited', async () => {
+    const other = spawn('/bin/sh', ['-c', 'sleep 30; exit $?'], { stdio: 'ignore' })
+    onTestFinished(() => { other.kill('SIGKILL') })
+    await once(other, 'spawn')
+    const children = (): string => spawnSync('/bin/ps', ['-axo', 'pid=,ppid=']).stdout.toString().split('\n')
+      .map(line => line.trim().split(/\s+/)).find(([, parent]) => parent === String(other.pid))?.[0] ?? ''
+    await expect.poll(children).not.toBe('')
+    const child = Number(children())
+    onTestFinished(() => { try { process.kill(child, 'SIGKILL') } catch { /* It ended. */ } })
+    // The helper keeps the pipes, so the SDK still reports the server as its process.
+    const transport = new McpStdioTransport({ command: '/bin/sh', args: ['-c', 'sleep 3 & exit 0'], env: {} })
+    await transport.start()
+    await delay(300)
+    vi.spyOn(transport, 'pid', 'get').mockReturnValue(other.pid!)
+    await transport.close()
+    expect(() => process.kill(child, 0)).not.toThrow()
   }, 20_000)
 
   it('disposes during a probe without starting or retaining a serving process', async () => {
